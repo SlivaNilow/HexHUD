@@ -1,0 +1,12 @@
+# WoW writes these next to the addon; they are not source.
+*.bak
+*.orig
+.DS_Store
+Thumbs.db
+
+# Working notes: mine, not the addon's.
+PUBLISHING.md
+
+# Built release archives and per-release changelog extracts.
+HexHUD-*.zip
+changelog-*.md

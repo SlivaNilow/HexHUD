@@ -1,0 +1,16 @@
+# Packaging manifest for CurseForge / Wago automatic packaging.
+#
+# The repository root IS the addon folder, so the packager only needs to know
+# what to call it and what to leave out.
+
+package-as: HexHUD
+
+ignore:
+    - .github
+    - .gitignore
+    - .gitattributes
+    - .pkgmeta
+    - PUBLISHING.md
+    - release.ps1
+    - sync.ps1
+    - CHANGELOG.md

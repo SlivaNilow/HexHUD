@@ -1,0 +1,46 @@
+-- Select (PADBACK) opens and closes the world map. In the Gamepad UI the game's own gamepad bindings win over
+-- the key bindings from the settings, so a plain binding of Select to the map does nothing there. HexHUD sets a
+-- priority override binding instead: Select -> the game's own TOGGLEWORLDMAP command (run by the game, so it
+-- also works in combat and taints nothing). Only while no other window is open: with a window open the binding
+-- is dropped and Select switches windows as before. Bindings can only change out of combat, so in combat it
+-- stays as it was when the fight began. A press opens, the next press closes (bindings cannot act on release).
+-- /hexhud selectmap on|off.
+
+local _, ns = ...
+
+local owner = CreateFrame("Frame", "HexHUDSelectMap", UIParent)
+local bound
+
+local PANELS = { "left", "center", "right", "doublewide", "fullscreen" }
+
+-- another window open (the map itself does not count: Select closes it)
+local function OtherWindowOpen()
+  local map = _G.WorldMapFrame
+  for _, area in ipairs(PANELS) do
+    local ok, frame = pcall(GetUIPanel, area)
+    if ok and frame and frame ~= map then return true end
+  end
+  for _, name in ipairs({ "GameMenuFrame", "SettingsPanel", "HexHUDOptions" }) do
+    local f = _G[name]
+    if f and f.IsShown and f:IsShown() then return true end
+  end
+  return false
+end
+
+local function Sync()
+  if InCombatLockdown() then return end
+  local want = ns.db and ns.db.selectMap and not OtherWindowOpen() or false
+  if want == bound then return end
+  bound = want
+  if want then
+    SetOverrideBinding(owner, true, "PADBACK", "TOGGLEWORLDMAP")
+  else
+    ClearOverrideBindings(owner)
+  end
+end
+ns.ApplySelectMap = Sync
+
+function ns.InitSelectMap()
+  Sync()
+  C_Timer.NewTicker(0.1, Sync)
+end

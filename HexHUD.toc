@@ -1,0 +1,31 @@
+## Interface: 16001, 120105, 120100, 120005, 120001, 120000
+## Title: |cffffc54dHex|rHUD
+## Notes: Honeycomb HUD for WoW Forever's Gamepad UI: your gamepad bar, unit frames, minimap and consumables as hexagons. A fork of HexPad.
+## Notes-ruRU: Шестиугольный HUD для геймпадного интерфейса WoW Forever: панель геймпада, рамки, миникарта и расходники в сотах. Форк HexPad.
+## Author: SLCode (fork of HexPad by Jun54 / Robert-Jan)
+## X-Website: https://github.com/SlivaNilow/HexHUD
+## X-License: MIT
+## Version: 1.0.0
+## IconTexture: Interface\AddOns\HexHUD\Media\hex
+## Category: Action Bars
+## Category-ruRU: Панели команд
+## OptionalDeps: EllesmereUI, EllesmereUIChat, EllesmereUIQuestTracker, EllesmereUIActionBars
+## SavedVariables: HexHUDDB
+
+Core.lua
+Layout.lua
+Hider.lua
+Buttons.lua
+Units.lua
+Party.lua
+Auras.lua
+BarSkin.lua
+Consumables.lua
+JunkSale.lua
+Minimap.lua
+CastBar.lua
+Config.lua
+Options.lua
+MapButtons.lua
+MapKey.lua
+Ellesmere.lua

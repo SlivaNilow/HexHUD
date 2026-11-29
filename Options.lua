@@ -1,0 +1,418 @@
+local _, ns = ...
+
+local modules = {
+  { "Рамки игрока и цели", "units", "units" },
+  { "Цель цели", "targetTarget", "tot" },
+  { "Портрет питомца", "pet", "pet" },
+  { "Очки серии приёмов", "comboPoints", "combo" },
+  { "Полоса каста цели", "targetCast", "tcast" },
+  { "Эффекты цели", "targetAuras", "auras" },
+  { "Информация о цели", "targetInfo", "info" },
+  { "Эффекты игрока в сотах", "skinBuffs", "buffskin" },
+  { "Опыт вокруг миникарты", "xpRing", "xp" },
+  { "Часы", "clock", "clock" },
+  { "Координаты", "coords", "coords" },
+  { "Почта, календарь и отслеживание", "mapIcons", "mapicons" },
+  { "Полоса каста игрока", "castBar", "castbar" },
+  { "Панель расходников", "consumables", "consumables" },
+  { "Панель значков аддонов", "mapButtonTray", "mapbuttontray" },
+  { "Расходники столбиком", "consumVertical", "consumvertical" },
+  { "Соты на панелях без геймпада", "skinBars", "barskin" },
+  { "Рамки группы в стиле HexHUD", "partyFrames", "party" },
+  { "Расположение миникарты", "minimapPlacement", "minimap" },
+}
+
+local fadeParts = {
+  { "Кнопки", "buttons" }, { "Портреты", "units" }, { "Миникарта", "minimap" },
+  { "Расходники", "consumables" }, { "Чат", "chat" }, { "Задания", "quests" },
+  { "Кнопки миникарты", "mapbuttons" },
+}
+
+local fadeConditions = {
+  { "Всегда", "always" }, { "При наведении", "hover" }, { "В бою", "combat" },
+  { "Когда есть цель", "target" }, { "Во время каста", "casting" },
+  { "Пока зажата LB / L1", "lb" }, { "Пока зажата Select", "select" },
+  { "При новом сообщении", "messages" },
+}
+
+local panel, reload, reset, status
+local loadedModules = {}
+local refreshers = {}
+local refreshing, confirmReset
+local fadeKey = "buttons"
+
+local function Text(parent, value, style)
+  local label = parent:CreateFontString(nil, "OVERLAY", style or "GameFontHighlight")
+  label:SetText(value)
+  return label
+end
+
+local function Button(parent, value, width)
+  local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  button:SetSize(width, 24)
+  button:SetText(value)
+  return button
+end
+
+local function Command(command, value)
+  if value ~= nil then command = command .. " " .. tostring(value) end
+  ns.RunConfigCommand(command, true)
+end
+
+local function UpdateFooter()
+  local changed = false
+  for _, module in ipairs(modules) do
+    local key = module[2]
+    if ns.db[key] ~= loadedModules[key] then
+      changed = true
+      break
+    end
+  end
+  local inCombat = InCombatLockdown()
+  reload:SetEnabled(changed and not inCombat)
+  reset:SetEnabled(not inCombat)
+  reset:SetText(confirmReset and "Подтвердить сброс" or "Сбросить настройки")
+  if confirmReset then
+    status:SetText("Повторное нажатие восстановит значения по умолчанию.")
+  elseif changed then
+    status:SetText(inCombat and "Перезагрузка доступна после боя." or "Для применения изменений нужна перезагрузка интерфейса.")
+  else
+    status:SetText("")
+  end
+end
+
+function ns.RefreshOptions()
+  if not panel or not panel:IsShown() then return end
+  refreshing = true
+  for _, refresh in ipairs(refreshers) do refresh() end
+  refreshing = false
+  UpdateFooter()
+end
+
+local function Check(parent, x, y, name, read, write, available)
+  local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  check:SetSize(26, 26)
+  check:SetPoint("TOPLEFT", x, y)
+  check:SetHitRectInsets(0, -201, 0, 0)
+  local label = Text(check, name)
+  label:SetPoint("LEFT", check, "RIGHT", 4, 0)
+  check:SetScript("OnClick", function(self)
+    confirmReset = nil
+    write(self:GetChecked() and true or false)
+    ns.RefreshOptions()
+  end)
+  refreshers[#refreshers + 1] = function()
+    local enabled = not available or available()
+    check:SetShown(enabled)
+    if enabled then check:SetChecked(read()) end
+  end
+end
+
+local function Toggle(parent, x, y, name, key, command, group, inverted)
+  Check(parent, x, y, name, function()
+    local db = group and ns.db[group] or ns.db
+    if inverted then return not db[key] end
+    return db[key]
+  end, function(checked)
+    Command(command, checked and "on" or "off")
+  end)
+end
+
+local function Slider(parent, x, y, name, min, max, step, format, read, write)
+  local label = Text(parent, name)
+  label:SetPoint("TOPLEFT", x, y)
+  local value = Text(parent, "", "GameFontNormal")
+  value:SetPoint("RIGHT", label, "LEFT", 220, 0)
+  local slider = CreateFrame("Slider", nil, parent, "BackdropTemplate")
+  slider:SetPoint("TOPLEFT", x, y - 18)
+  slider:SetSize(220, 16)
+  slider:SetOrientation("HORIZONTAL")
+  slider:EnableMouse(true)
+  slider:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", insets = { left = 0, right = 0, top = 6, bottom = 6 } })
+  slider:SetBackdropColor(0.34, 0.36, 0.42, 1)
+  local thumb = slider:CreateTexture(nil, "ARTWORK")
+  thumb:SetTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  thumb:SetSize(22, 22)
+  slider:SetThumbTexture(thumb)
+  slider:SetMinMaxValues(min, max)
+  slider:SetValueStep(step)
+  if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+  slider:SetScript("OnValueChanged", function(_, amount)
+    value:SetFormattedText(format, amount)
+    if not refreshing then
+      confirmReset = nil
+      write(amount)
+      UpdateFooter()
+    end
+  end)
+  refreshers[#refreshers + 1] = function()
+    local amount = read()
+    slider:SetValue(amount)
+    value:SetFormattedText(format, amount)
+  end
+end
+
+local function Cycle(parent, x, y, name, key, command, choices)
+  local label = Text(parent, name)
+  label:SetPoint("TOPLEFT", x, y)
+  local button = Button(parent, "", 220)
+  button:SetPoint("TOPLEFT", x, y - 18)
+  local function Current()
+    for i, choice in ipairs(choices) do
+      if ns.db[key] == choice[1] then return i end
+    end
+    return 1
+  end
+  button:SetScript("OnClick", function()
+    confirmReset = nil
+    Command(command, choices[Current() % #choices + 1][1])
+    ns.RefreshOptions()
+  end)
+  refreshers[#refreshers + 1] = function()
+    button:SetText(choices[Current()][2] .. "   ›")
+  end
+end
+
+local function BuildGeneral(page)
+  local right = 266
+  local function Number(x, y, name, key, command, min, max, step, format)
+    Slider(page, x, y, name, min, max, step, format, function() return ns.db[key] end,
+      function(value) Command(command, value) end)
+  end
+  Number(0, -6, "Масштаб HUD", "scale", "scale", 0.5, 2, 0.05, "%.2f")
+  Number(right, -6, "Масштаб информации о цели", "targetInfoScale", "infoscale", 0.6, 2, 0.05, "%.2f")
+  Cycle(page, 0, -55, "Тип геймпада", "glyphs", "glyphs",
+    { { "auto", "Авто" }, { "xbox", "Xbox" }, { "ps", "PlayStation" } })
+  Cycle(page, right, -55, "Значки кнопок геймпада", "glyphStyle", "icons",
+    { { "color", "Цветные" }, { "mono", "Одноцветные" }, { "small", "Маленькие" }, { "off", "Выключены" } })
+
+  Check(page, 0, -106, "Разблокировать HUD для перемещения", function() return not ns.db.locked end,
+    function(checked)
+      Command(checked and "unlock" or "lock")
+      if checked then panel:Hide() end
+    end)
+  Toggle(page, 0, -133, "Фон чата", "hideChatBg", "chatbg", nil, true)
+  Toggle(page, 0, -160, "Бинты на панели расходников", "consumBandages", "bandages")
+  Toggle(page, 0, -187, "Свитки на панели расходников", "consumScrolls", "scrolls")
+  Check(page, 0, -214, "Автопродажа серого хлама", function() return ns.db.autoSellJunk end,
+    function(checked) ns.db.autoSellJunk = checked end)
+  Cycle(page, 0, -244, "Расположение миникарты", "minimapPlacement", "minimap",
+    { { "center", "В центре HUD" }, { "corner", "HexHUD справа сверху" } })
+  Cycle(page, 0, -291, "Положение рамок игрока и цели", "unitPlacement", "unitposition",
+    { { "top", "Сверху" }, { "middle", "Посередине" }, { "bottom", "Снизу" } })
+  Toggle(page, 0, -345, "Панели пета на LB+LT и RB+RT (эксперимент)", "petPanel", "petpanel")
+  Toggle(page, right, -321, "Select открывает карту", "selectMap", "selectmap")
+  Check(page, 0, -372, "Показать панель LB+LT для настройки", function() return ns.petEditOn end,
+    function(checked) Command("petedit", checked and "on" or "off") end)
+
+  Toggle(page, right, -106, "Скрыть штатную панель геймпада", "gamepadBar", "gamepadbar", "hide")
+  Toggle(page, right, -133, "Скрыть штатные рамки персонажей", "unitFrames", "frames", "hide")
+  Toggle(page, right, -160, "Скрыть штатную полосу каста", "castBar", "gamecast", "hide")
+  Toggle(page, right, -187, "Скрыть штатную полосу опыта", "xpBar", "xpbar", "hide")
+  Toggle(page, right, -214, "Полоски над чужими питомцами", "hideOtherPets", "otherpets", nil, true)
+  Toggle(page, right, -241, "Сузить полоску над своим питомцем", "petPlate", "petplate")
+  Number(right, -274, "Ширина полоски питомца", "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
+end
+
+local function BuildModules(page)
+  local info = Text(page, "Изменения на этой вкладке вступят в силу после перезагрузки интерфейса.")
+  info:SetPoint("TOPLEFT", 0, -6)
+  for i, module in ipairs(modules) do
+    local x = i <= 9 and 0 or 266
+    local y = -35 - ((i - 1) % 9) * 30
+    if module[2] ~= "minimapPlacement" then
+      Toggle(page, x, y, module[1], module[2], module[3])
+    end
+  end
+end
+
+local function BuildVisibility(page)
+  for i, part in ipairs(fadeParts) do
+    local key = part[2]
+    local mapButtons = key == "mapbuttons"
+    local button = Button(page, part[1], mapButtons and 145 or 82)
+    if mapButtons then
+      button:SetPoint("TOPLEFT", 0, -36)
+    else
+      button:SetPoint("TOPLEFT", (i - 1) * 86, -6)
+    end
+    button:SetScript("OnClick", function()
+      confirmReset = nil
+      fadeKey = key
+      ns.RefreshOptions()
+    end)
+    refreshers[#refreshers + 1] = function() button:SetEnabled(key ~= fadeKey) end
+  end
+  Check(page, 160, -35, "Прозрачность как у миникарты", function() return ns.db.fadeCfg.mapbuttons.followMinimap end,
+    function(checked)
+      ns.db.fadeCfg.mapbuttons.followMinimap = checked
+      ns.UpdateFade()
+    end, function() return fadeKey == "mapbuttons" end)
+
+  local controls = CreateFrame("Frame", nil, page)
+  controls:SetAllPoints()
+  refreshers[#refreshers + 1] = function()
+    controls:SetShown(fadeKey ~= "mapbuttons" or not ns.db.fadeCfg.mapbuttons.followMinimap)
+  end
+  local title = Text(controls, "Показывать при любом из выбранных условий", "GameFontNormal")
+  title:SetPoint("TOPLEFT", 0, -76)
+  for i, condition in ipairs(fadeConditions) do
+    local key = condition[2]
+    local x = i <= 4 and 0 or 266
+    local y = -94 - ((i - 1) % 4) * 27
+    Check(controls, x, y, condition[1], function() return ns.db.fadeCfg[fadeKey][key] end, function(checked)
+      ns.db.fadeCfg[fadeKey][key] = checked
+      ns.UpdateFade()
+    end, function() return key ~= "messages" or fadeKey == "chat" end)
+  end
+  Slider(controls, 0, -226, "Непрозрачность при скрытии", 0, 1, 0.05, "%.2f",
+    function() return ns.db.fadeCfg[fadeKey].faded end, function(value)
+      ns.db.fadeCfg[fadeKey].faded = value
+      ns.UpdateFade()
+    end)
+  Slider(controls, 266, -226, "Задержка скрытия (сек.)", 0, 60, 1, "%.0f",
+    function() return ns.db.fadeCfg[fadeKey].delay end, function(value)
+      ns.db.fadeCfg[fadeKey].delay = value
+      ns.UpdateFade()
+    end)
+end
+
+local function CreateOptions()
+  panel = CreateFrame("Frame", "HexHUDOptions", UIParent, "BackdropTemplate")
+  panel:Hide()
+  panel:SetSize(556, 540)
+  panel:SetPoint("CENTER")
+  panel:SetFrameStrata("DIALOG")
+  panel:SetClampedToScreen(true)
+  panel:SetMovable(true)
+  panel:EnableMouse(true)
+  panel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+  panel:SetBackdropColor(0.06, 0.07, 0.10, 0.98)
+  panel:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
+  tinsert(UISpecialFrames, panel:GetName())
+
+  local header = CreateFrame("Frame", nil, panel)
+  header:SetPoint("TOPLEFT", 0, 0)
+  header:SetPoint("TOPRIGHT", -40, 0)
+  header:SetHeight(42)
+  header:EnableMouse(true)
+  header:RegisterForDrag("LeftButton")
+  header:SetScript("OnDragStart", function() panel:StartMoving() end)
+  header:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
+  local title = Text(header, "HexHUD", "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", 18, -16)
+  local close = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -3, -3)
+  close:SetScript("OnClick", function() panel:Hide() end)
+
+  local tabs, pages = {}, {}
+  local function Select(index)
+    confirmReset = nil
+    for i, page in ipairs(pages) do
+      page:SetShown(i == index)
+      tabs[i]:SetEnabled(i ~= index)
+    end
+    ns.RefreshOptions()
+  end
+  for i, entry in ipairs({
+    { "Оформление", BuildGeneral }, { "Модули", BuildModules }, { "Видимость", BuildVisibility },
+  }) do
+    local index = i
+    local page = CreateFrame("Frame", nil, panel)
+    page:SetPoint("TOPLEFT", 20, -78)
+    page:SetPoint("BOTTOMRIGHT", -20, 50)
+    entry[2](page)
+    pages[i] = page
+    local tab = Button(panel, entry[1], 125)
+    tab:SetPoint("TOPLEFT", 18 + (i - 1) * 130, -44)
+    tab:SetScript("OnClick", function() Select(index) end)
+    tabs[i] = tab
+  end
+
+  status = Text(panel, "", "GameFontNormalSmall")
+  status:SetPoint("BOTTOMLEFT", 20, 43)
+  reset = Button(panel, "Сбросить настройки", 180)
+  reset:SetPoint("BOTTOMLEFT", 18, 12)
+  reset:SetScript("OnClick", function()
+    if InCombatLockdown() then return end
+    if confirmReset then
+      confirmReset = nil
+      Command("reset")
+      ns.RefreshOptions()
+    else
+      confirmReset = true
+      UpdateFooter()
+    end
+  end)
+  reload = Button(panel, "Перезагрузить интерфейс", 192)
+  reload:SetPoint("BOTTOMRIGHT", -18, 12)
+  reload:SetScript("OnClick", function()
+    if not InCombatLockdown() then ReloadUI() end
+  end)
+  panel:SetScript("OnShow", ns.RefreshOptions)
+  panel:SetScript("OnHide", function()
+    panel:StopMovingOrSizing()
+    confirmReset = nil
+  end)
+  Select(1)
+end
+
+function ns.ToggleOptions()
+  if not panel then CreateOptions() end
+  panel:SetShown(not panel:IsShown())
+end
+
+function ns.InitOptions()
+  for _, module in ipairs(modules) do
+    local key = module[2]
+    loadedModules[key] = ns.db[key]
+  end
+  for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+    ns.On(event, function()
+      if panel and panel:IsShown() then UpdateFooter() end
+    end)
+  end
+
+  local map = _G.HexHUDMap
+  if not (map or Minimap) then return end
+  local button = CreateFrame("Button", "HexHUDMinimapButton", map and ns.root or UIParent)
+  local controls = ns.L.mapControls
+  local size = controls.size
+  button:SetSize(size, size)
+  button:EnableMouse(true)
+  button:SetFrameStrata("HIGH")
+  if map then
+    button:SetPoint("CENTER", map, "CENTER", ns.L.mapR * controls.x, ns.L.mapR * controls.y)
+  else
+    button:SetPoint("CENTER", Minimap, "TOPLEFT", 12, -12)
+  end
+  ns.Tex(button, "BACKGROUND", "hex", size, size, 0.06, 0.07, 0.10, 1)
+  ns.Tex(button, "OVERLAY", ns.HexBorder(size), size, size, 1, 0.77, 0.3)
+  ns.Tex(button, "HIGHLIGHT", "hex", size, size, 1, 0.77, 0.3, 0.18, "ADD")
+  ns.FadeRegister("mapbuttons", button)
+  local letter = Text(button, "H", "GameFontNormal")
+  letter:SetPoint("CENTER")
+  button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  button:SetScript("OnClick", function(_, mouseButton)
+    if mouseButton == "RightButton" then
+      if InCombatLockdown() then
+        ns.Print("Перезагрузка интерфейса доступна после боя.")
+      else
+        ReloadUI()
+      end
+    else
+      ns.ToggleOptions()
+    end
+  end)
+  button:SetScript("OnEnter", function(self)
+    if GameTooltip:IsForbidden() then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText("Настройки HexHUD")
+    GameTooltip:AddLine("ЛКМ — открыть настройки", 0.85, 0.88, 0.95)
+    GameTooltip:AddLine("ПКМ — перезагрузить интерфейс", 0.85, 0.88, 0.95)
+    GameTooltip:Show()
+  end)
+  button:SetScript("OnLeave", function()
+    if not GameTooltip:IsForbidden() then GameTooltip:Hide() end
+  end)
+end

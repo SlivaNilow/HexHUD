@@ -1,0 +1,6 @@
+# Text in the repository is LF; textures are binary.
+* text=auto eol=lf
+*.tga binary
+*.png binary
+*.zip binary
+*.ps1 text eol=crlf
