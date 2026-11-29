@@ -1,3 +1,5 @@
+<img src="logo.png" alt="HexHUD" width="128" align="right">
+
 # HexHUD
 
 A honeycomb HUD for **WoW Forever** played with a **gamepad** (the game's Gamepad UI). Your gamepad action
