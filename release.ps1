@@ -74,7 +74,18 @@ foreach ($p in @('*.lua', '*.xml', '*.toc', 'README.md', 'LICENSE')) {
 Get-ChildItem -Path 'Media' -Filter '*.tga' -File | Copy-Item -Destination (Join-Path $addon 'Media')
 $zip = Join-Path $PSScriptRoot "HexHUD-$Version.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path $addon -DestinationPath $zip
+# Not Compress-Archive: Windows PowerShell 5.1 writes "HexHUD\file" entry names, which other unzippers
+# (and CurseForge) can take as one file name. Entries need forward slashes.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+try {
+    foreach ($f in Get-ChildItem -Path $addon -Recurse -File) {
+        $name = 'HexHUD/' + $f.FullName.Substring($addon.Length + 1).Replace('\', '/')
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $name, 'Optimal') | Out-Null
+    }
+} finally {
+    $archive.Dispose()
+}
 Remove-Item $stage -Recurse -Force
 Write-Host "Built $zip" -ForegroundColor Green
 if ($ReleaseDir -and (Test-Path $ReleaseDir)) {
