@@ -29,10 +29,9 @@ local fadeParts = {
 }
 
 local fadeConditions = {
-  { "Всегда", "always" }, { "При наведении", "hover" }, { "В бою", "combat" },
-  { "Когда есть цель", "target" }, { "Во время каста", "casting" },
-  { "Пока зажата LB / L1", "lb" }, { "Пока зажата Select", "select" },
-  { "При новом сообщении", "messages" },
+  { "Всегда", "always" }, { "При наведении", "hover" }, { "Когда есть цель", "target" },
+  { "Во время каста", "casting" }, { "При новом сообщении", "messages" },
+  { "В бою", "combat" }, { "Вне боя", "outofcombat" }, { "В группе", "party" }, { "В рейде", "raid" },
 }
 
 local panel, reload, reset, status
@@ -226,6 +225,50 @@ local function BuildModules(page)
   end
 end
 
+local function BuildHoldButton(parent)
+  local label = Text(parent, "Показывать, пока зажата кнопка")
+  label:SetPoint("LEFT", parent, "TOPLEFT", 0, -288)
+  local picker = Button(parent, "", 220)
+  picker:SetPoint("TOPLEFT", 266, -276)
+
+  local menu = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  menu:SetPoint("BOTTOMRIGHT", picker, "TOPRIGHT", 0, 3)
+  menu:SetSize(486, 156)
+  menu:SetFrameLevel(parent:GetFrameLevel() + 10)
+  menu:EnableMouse(true)
+  menu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+  menu:SetBackdropColor(0.06, 0.07, 0.10, 1)
+  menu:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
+  menu:Hide()
+  picker:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
+  parent:HookScript("OnHide", function() menu:Hide() end)
+
+  local function AddChoice(index, key, name)
+    local button = Button(menu, name, 154)
+    local slot = index - 1
+    button:SetPoint("TOPLEFT", 6 + (slot % 3) * 160, -6 - math.floor(slot / 3) * 24)
+    button:SetScript("OnClick", function()
+      local cfg = ns.db.fadeCfg[fadeKey]
+      cfg.holdButton = key
+      cfg.lb, cfg.select = false, false
+      confirmReset = nil
+      ns.UpdateFade()
+      ns.RefreshOptions()
+    end)
+  end
+  AddChoice(1, nil, "Нет")
+  for i, choice in ipairs(ns.FADE_BUTTONS) do AddChoice(i + 1, choice[1], choice[2]) end
+  refreshers[#refreshers + 1] = function()
+    menu:Hide()
+    local cfg = ns.db.fadeCfg[fadeKey]
+    local buttons = {}
+    if ns.FADE_BUTTON_NAMES[cfg.holdButton] then buttons[#buttons + 1] = ns.FADE_BUTTON_NAMES[cfg.holdButton] end
+    if cfg.lb and cfg.holdButton ~= "PADLSHOULDER" then buttons[#buttons + 1] = "LB / L1" end
+    if cfg.select and cfg.holdButton ~= "PADBACK" then buttons[#buttons + 1] = "Select" end
+    picker:SetText(#buttons > 0 and table.concat(buttons, " или ") or "Нет")
+  end
+end
+
 local function BuildVisibility(page)
   for i, part in ipairs(fadeParts) do
     local key = part[2]
@@ -258,23 +301,24 @@ local function BuildVisibility(page)
   title:SetPoint("TOPLEFT", 0, -76)
   for i, condition in ipairs(fadeConditions) do
     local key = condition[2]
-    local x = i <= 4 and 0 or 266
-    local y = -94 - ((i - 1) % 4) * 27
+    local x = i <= 5 and 0 or 266
+    local y = -94 - ((i - 1) % 5) * 27
     Check(controls, x, y, condition[1], function() return ns.db.fadeCfg[fadeKey][key] end, function(checked)
       ns.db.fadeCfg[fadeKey][key] = checked
       ns.UpdateFade()
     end, function() return key ~= "messages" or fadeKey == "chat" end)
   end
-  Slider(controls, 0, -226, "Непрозрачность при скрытии", 0, 1, 0.05, "%.2f",
+  Slider(controls, 0, -235, "Непрозрачность при скрытии", 0, 1, 0.05, "%.2f",
     function() return ns.db.fadeCfg[fadeKey].faded end, function(value)
       ns.db.fadeCfg[fadeKey].faded = value
       ns.UpdateFade()
     end)
-  Slider(controls, 266, -226, "Задержка скрытия (сек.)", 0, 60, 1, "%.0f",
+  Slider(controls, 266, -235, "Задержка скрытия (сек.)", 0, 60, 1, "%.0f",
     function() return ns.db.fadeCfg[fadeKey].delay end, function(value)
       ns.db.fadeCfg[fadeKey].delay = value
       ns.UpdateFade()
     end)
+  BuildHoldButton(controls)
 end
 
 local function CreateOptions()

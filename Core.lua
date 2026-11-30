@@ -364,8 +364,23 @@ end
 --   select    the Select / View / Share button is held
 --   messages  (chat) a person wrote in chat a moment ago
 -- delay: seconds an element stays fully shown after its last condition stopped.
--- Holding a button is only read (IsKeyDown), never bound: the game keeps what LB and Select do.
-ns.FADE_CONDITIONS = { "always", "hover", "combat", "target", "casting", "lb", "select", "messages" }
+-- Controller buttons are read without changing their bindings. The lb and select flags support
+-- existing settings and slash commands.
+ns.FADE_CONDITIONS = {
+  "always", "hover", "combat", "outofcombat", "party", "raid", "target", "casting", "lb", "select", "messages",
+}
+ns.FADE_BUTTONS = {
+  { "PADLSHOULDER", "LB / L1" }, { "PADRSHOULDER", "RB / R1" },
+  { "PADLTRIGGER", "LT / L2" }, { "PADRTRIGGER", "RT / R2" },
+  { "PADBACK", "Select / View" }, { "PADFORWARD", "Start / Menu" },
+  { "PADLSTICK", "LS / L3" }, { "PADRSTICK", "RS / R3" },
+  { "PAD1", "A / Крест" }, { "PAD2", "B / Круг" },
+  { "PAD3", "X / Квадрат" }, { "PAD4", "Y / Треугольник" },
+  { "PADDUP", "Стрелка вверх" }, { "PADDDOWN", "Стрелка вниз" },
+  { "PADDLEFT", "Стрелка влево" }, { "PADDRIGHT", "Стрелка вправо" },
+}
+ns.FADE_BUTTON_NAMES = {}
+for _, choice in ipairs(ns.FADE_BUTTONS) do ns.FADE_BUTTON_NAMES[choice[1]] = choice[2] end
 ns.FADE_ELEMENTS = {
   { key = "buttons", name = "Action buttons" },
   { key = "units", name = "Player and target" },
@@ -431,6 +446,8 @@ local function Tick()
   local combat = InCombatLockdown() or UnitAffectingCombat("player")
   local target = UnitExists("target")
   local casting = UnitCastingInfo("player") or UnitChannelInfo("player")
+  local raid = IsInRaid()
+  local party = not raid and IsInGroup()
   local lb, selectHeld = KeyDown("PADLSHOULDER"), KeyDown("PADBACK")
   for _, element in ipairs(ns.FADE_ELEMENTS) do
     local key = element.key
@@ -445,8 +462,11 @@ local function Tick()
       local recentlyShown = e.shownAt and now - e.shownAt < (cfg.delay or 0)
       want = (hovered or recentlyShown) and 1 or elements.minimap.alpha
     elseif cfg and db.locked and not cfg.always and not (e.force and e.force()) then
-      local show = (cfg.combat and combat) or (cfg.target and target) or (cfg.casting and casting)
-        or (cfg.lb and lb) or (cfg.select and selectHeld) or (cfg.hover and Hovered(e))
+      local show = (cfg.combat and combat) or (cfg.outofcombat and not combat)
+        or (cfg.party and party) or (cfg.raid and raid)
+        or (cfg.target and target) or (cfg.casting and casting) or (cfg.hover and Hovered(e))
+        or (cfg.lb and lb) or (cfg.select and selectHeld)
+        or (ns.FADE_BUTTON_NAMES[cfg.holdButton] and KeyDown(cfg.holdButton))
       local now = GetTime()
       if show then
         e.shownAt = now

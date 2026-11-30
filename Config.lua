@@ -30,7 +30,8 @@ local function Help()
   print("  when each part shows (/hexhud show lists them):")
   print("    /hexhud show <part> <conditions>  - e.g. /hexhud show chat lb hover messages, /hexhud show minimap always")
   print("      parts: buttons units minimap mapbuttons consumables chat quests")
-  print("      conditions: always hover combat target casting lb select messages (or none)")
+  print("      conditions: always hover combat outofcombat party raid target casting lb select messages (or none)")
+  print("      controller: add one key such as PADRSHOULDER or PADLTRIGGER")
   print("    /hexhud faded <part> 0-1  - opacity while hidden;  /hexhud delay <part> <seconds>  - stays up this long")
   print("  /hexhud chatbg on|off  - background behind the chat windows (" .. onoff(not db.hideChatBg) .. ")")
   print("  nameplates (outside dungeons; the game locks them inside):")
@@ -73,6 +74,7 @@ local function ShowConditions()
     if cfg then
       local on = {}
       for _, c in ipairs(ns.FADE_CONDITIONS) do if cfg[c] then on[#on + 1] = c end end
+      if ns.FADE_BUTTON_NAMES[cfg.holdButton] then on[#on + 1] = cfg.holdButton end
       print(("  %s: %s; %.2f; %ds"):format(el.key, #on > 0 and table.concat(on, " ") or "none",
         cfg.faded or 0, cfg.delay or 0))
     end
@@ -85,11 +87,18 @@ local function SetConditions(part, words)
   if not cfg then return ns.Print("unknown part: " .. tostring(part)) end
   local valid = {}
   for _, c in ipairs(ns.FADE_CONDITIONS) do valid[c] = true end
+  local holdButton
   for _, w in ipairs(words) do
-    if w ~= "none" and not valid[w] then return ns.Print("unknown condition: " .. w) end
+    if w ~= "none" and not valid[w] then
+      local button = w:upper()
+      if not ns.FADE_BUTTON_NAMES[button] then return ns.Print("unknown condition: " .. w) end
+      if holdButton and holdButton ~= button then return ns.Print("choose one controller button") end
+      holdButton = button
+    end
   end
   for c in pairs(valid) do cfg[c] = false end
   for _, w in ipairs(words) do if valid[w] then cfg[w] = true end end
+  cfg.holdButton = holdButton
   ns.UpdateFade()
   ShowConditions()
 end
