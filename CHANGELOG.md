@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- Declare compatibility with WoW Forever 1.60.1 so CurseForge lists the correct game version.
+- Includes the visibility options from 1.0.1: party, raid and combat status, plus a configurable controller button.
+
 ## 1.0.1
 
 - Add visibility conditions for normal parties, raids, and being out of combat.
