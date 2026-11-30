@@ -2,8 +2,10 @@
 
 ## 1.0.2
 
-- Declare compatibility with WoW Forever 1.60.1 so CurseForge lists the correct game version.
-- Includes the visibility options from 1.0.1: party, raid and combat status, plus a configurable controller button.
+- Choose when each HUD element appears, including in a party, in a raid, in combat, or out of combat.
+- Choose which controller button to hold to show an element. Existing LB and Select settings carry over.
+- The Visibility tab remembers the last section you selected after /reload.
+- This release supports WoW Forever 1.60.1.
 
 ## 1.0.1
 

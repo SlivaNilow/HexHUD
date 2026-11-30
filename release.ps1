@@ -5,8 +5,8 @@
         .\release.ps1 1.0.1
 
     The zip (HexHUD-<version>.zip, one HexHUD folder inside, without the repository paperwork) is written
-    next to this script and copied to E:\World of Warcraft\CurseForge. changelog-<version>.md is the one
-    CHANGELOG.md section to paste into CurseForge's per-file changelog.
+    next to this script and copied to E:\World of Warcraft\CurseForge. The current CHANGELOG.md section
+    is written to CHANGELOG-CurseForge.txt for the auto-packager and to changelog-<version>.md for manual uploads.
 #>
 
 param(
@@ -34,34 +34,29 @@ if ((git tag -l $tag)) {
     exit 1
 }
 
+# Require the current release notes so the auto-packager never gets notes from an older tag.
+$lines = @(Get-Content -LiteralPath 'CHANGELOG.md' -Encoding UTF8)
+$start = [Array]::IndexOf($lines, "## $Version") + 1
+if ($start -eq 0) { throw "Add a '## $Version' section to CHANGELOG.md before releasing." }
+$end = $start
+while ($end -lt $lines.Count -and $lines[$end] -notmatch '^## ') { $end++ }
+while ($start -lt $end -and [string]::IsNullOrWhiteSpace($lines[$start])) { $start++ }
+while ($end -gt $start -and [string]::IsNullOrWhiteSpace($lines[$end - 1])) { $end-- }
+if ($start -ge $end) { throw "The CHANGELOG.md section for $Version is empty." }
+$notes = $lines[$start..($end - 1)]
+
 $toc = 'HexHUD.toc'
-$text = Get-Content $toc -Raw
+$packagerChangelog = 'CHANGELOG-CurseForge.txt'
+$manualChangelog = "changelog-$Version.md"
+$encoding = [Text.UTF8Encoding]::new($false)
+$text = Get-Content -LiteralPath $toc -Raw -Encoding UTF8
 $updated = [regex]::Replace($text, '(?m)^## Version:.*$', "## Version: $Version")
 if ($updated -ne $text) {
-    [IO.File]::WriteAllText((Join-Path $PSScriptRoot $toc), $updated, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot $toc), $updated, $encoding)
 }
-
-# The one section for this release, ready to paste into CurseForge.
-$log = 'CHANGELOG.md'
-if (Test-Path $log) {
-    $lines = Get-Content $log -Encoding UTF8
-    $start = -1
-    $end = $lines.Count
-    for ($i = 0; $i -lt $lines.Count; $i++) {
-        if ($start -lt 0) {
-            if ($lines[$i] -eq "## $Version") { $start = $i + 1 }
-        } elseif ($lines[$i] -match '^## ') { $end = $i; break }
-    }
-    if ($start -lt 0) {
-        Write-Host "No '## $Version' section in $log - skipping the extract." -ForegroundColor Yellow
-    } else {
-        $slice = $lines[$start..($end - 1)]
-        while ($slice.Count -gt 0 -and $slice[0].Trim() -eq '') { $slice = $slice[1..($slice.Count - 1)] }
-        while ($slice.Count -gt 0 -and $slice[-1].Trim() -eq '') { $slice = $slice[0..($slice.Count - 2)] }
-        Set-Content -Path "changelog-$Version.md" -Value $slice -Encoding utf8
-        Write-Host "Wrote changelog-$Version.md" -ForegroundColor Green
-    }
-}
+[IO.File]::WriteAllLines((Join-Path $PSScriptRoot $packagerChangelog), [string[]]$notes, $encoding)
+[IO.File]::WriteAllLines((Join-Path $PSScriptRoot $manualChangelog), [string[]]$notes, $encoding)
+Write-Host "Wrote $packagerChangelog and $manualChangelog" -ForegroundColor Green
 
 # The zip: one HexHUD folder with what ships (the same set as sync.ps1).
 $stage = Join-Path $env:TEMP "HexHUD-release-$Version"
@@ -93,12 +88,20 @@ if ($ReleaseDir -and (Test-Path $ReleaseDir)) {
     Write-Host "Copied to $ReleaseDir" -ForegroundColor Green
 }
 
-if ((git status --porcelain $toc)) { git add $toc; git commit -m "Release $Version" }
-git tag -a $tag -m $Version
-if (-not $NoPush) {
-    git push
-    git push origin $tag
+if ((git status --porcelain -- $toc $packagerChangelog)) {
+    git add -- $toc $packagerChangelog
+    if ($LASTEXITCODE -ne 0) { throw "Could not stage release $Version." }
+    git commit -m "Release $Version" -- $toc $packagerChangelog
+    if ($LASTEXITCODE -ne 0) { throw "Could not commit release $Version." }
 }
-
-Write-Host ""
-Write-Host "Released $tag. Upload the zip to CurseForge by hand (automatic packaging is off)." -ForegroundColor Green
+git tag -a $tag -m $Version
+if ($LASTEXITCODE -ne 0) { throw "Could not create $tag." }
+if ($NoPush) {
+    Write-Host "Created $tag locally." -ForegroundColor Green
+} else {
+    git push
+    if ($LASTEXITCODE -ne 0) { throw "Could not push the release commit." }
+    git push origin $tag
+    if ($LASTEXITCODE -ne 0) { throw "Could not push $tag." }
+    Write-Host "Pushed $tag. CurseForge can now package it through the repository webhook." -ForegroundColor Green
+}

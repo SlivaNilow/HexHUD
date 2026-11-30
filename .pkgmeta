@@ -4,6 +4,7 @@
 # what to call it and what to leave out.
 
 package-as: HexHUD
+manual-changelog: CHANGELOG-CurseForge.txt
 
 ignore:
     - .github
