@@ -1,4 +1,4 @@
-## Interface: 16001, 120105, 120100, 120005, 120001, 120000
+## Interface: 16001
 ## Title: |cffffc54dHex|rHUD
 ## Notes: Honeycomb HUD for WoW Forever's Gamepad UI: your gamepad bar, unit frames, minimap and consumables as hexagons. A fork of HexPad.
 ## Notes-ruRU: Шестиугольный HUD для геймпадного интерфейса WoW Forever: панель геймпада, рамки, миникарта и расходники в сотах. Форк HexPad.
