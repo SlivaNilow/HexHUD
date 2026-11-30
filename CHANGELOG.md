@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Add visibility conditions for normal parties, raids, and being out of combat.
+- Let each HUD element use a chosen controller button as a show condition. Preserve existing LB and Select settings.
+- Remember the selected Visibility section across UI reloads and identify the section next to the button setting.
+
 ## 1.0.0
 
 First public release.
