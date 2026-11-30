@@ -37,9 +37,9 @@ moved.
   mail / tracking / calendar, addon buttons collected in a tray.
 - **Consumables strip**: one hexagon per food, drink, potion, elixir and flask in your bags, clickable (also in
   combat), as a row or a column.
-- **Fading per part**: every part shows on its own conditions — combat, target, casting, mouse over, LB held,
-  Select held, a new chat message — and fades otherwise. Chat and the quest list (also EllesmereUI's) can
-  stay hidden until you hold LB.
+- **Fading per part**: in the Visibility tab, choose when each part shows at full opacity. Conditions include
+  in or out of combat, in a party or raid, mouse over, target, casting, holding a chosen controller button,
+  and a new chat message for chat. Chat and the quest list use LB by default, including with EllesmereUI.
 - **Six layouts**: minimap in the middle or in the corner × unit frames top / middle / bottom.
 - **Select opens the world map** while no other window is open (the game's own map command).
 - **Hexagon look for the standard action bars** when the Gamepad UI is off.
@@ -116,9 +116,9 @@ HexPad забирал себе кнопки геймпада и прятал ф�
   отслеживание / календарь, кнопки аддонов в лотке.
 - **Панель расходников**: по соте на каждую еду, питьё, зелье, эликсир и настой в сумках, нажимаются и в
   бою; рядом или столбиком.
-- **Прозрачность по частям**: каждая часть показывается по своим условиям — бой, цель, каст, наведение,
-  зажатая LB, зажатая Select, новое сообщение в чате — и гаснет в остальное время. Чат и список заданий (и у
-  EllesmereUI) можно держать скрытыми до зажатия LB.
+- **Прозрачность по частям**: во вкладке «Видимость» для каждого элемента можно выбрать условия показа.
+  Среди них нахождение в бою или вне боя, группа, рейд, наведение, цель, каст, удержание выбранной кнопки геймпада
+  и новое сообщение для чата. Для чата и списка заданий по умолчанию назначена LB, в том числе с EllesmereUI.
 - **Шесть компоновок**: карта в центре или в углу × рамки сверху / посередине / снизу.
 - **Select открывает карту мира**, пока не открыто другое окно (командой самой игры).
 - **Соты на обычных панелях** при выключенном геймпадном интерфейсе.

@@ -225,8 +225,8 @@ local function BuildModules(page)
   end
 end
 
-local function BuildHoldButton(parent)
-  local label = Text(parent, "Показывать, пока зажата кнопка")
+local function BuildHoldButton(parent, partNames)
+  local label = Text(parent, "")
   label:SetPoint("LEFT", parent, "TOPLEFT", 0, -288)
   local picker = Button(parent, "", 220)
   picker:SetPoint("TOPLEFT", 266, -276)
@@ -252,11 +252,11 @@ local function BuildHoldButton(parent)
       cfg.holdButton = key
       cfg.lb, cfg.select = false, false
       confirmReset = nil
-      ns.UpdateFade()
       ns.RefreshOptions()
+      ns.UpdateFade()
     end)
   end
-  AddChoice(1, nil, "Нет")
+  AddChoice(1, nil, "Не назначена")
   for i, choice in ipairs(ns.FADE_BUTTONS) do AddChoice(i + 1, choice[1], choice[2]) end
   refreshers[#refreshers + 1] = function()
     menu:Hide()
@@ -265,13 +265,20 @@ local function BuildHoldButton(parent)
     if ns.FADE_BUTTON_NAMES[cfg.holdButton] then buttons[#buttons + 1] = ns.FADE_BUTTON_NAMES[cfg.holdButton] end
     if cfg.lb and cfg.holdButton ~= "PADLSHOULDER" then buttons[#buttons + 1] = "LB / L1" end
     if cfg.select and cfg.holdButton ~= "PADBACK" then buttons[#buttons + 1] = "Select" end
-    picker:SetText(#buttons > 0 and table.concat(buttons, " или ") or "Нет")
+    label:SetText("Кнопка показа · " .. partNames[fadeKey])
+    picker:SetText(#buttons > 0 and table.concat(buttons, " или ") or "Не назначена")
   end
 end
 
 local function BuildVisibility(page)
+  local partNames = {}
+  refreshers[#refreshers + 1] = function()
+    local savedPart = ns.db.visibilityPart
+    fadeKey = partNames[savedPart] and savedPart or fadeParts[1][2]
+  end
   for i, part in ipairs(fadeParts) do
     local key = part[2]
+    partNames[key] = part[1]
     local mapButtons = key == "mapbuttons"
     local button = Button(page, part[1], mapButtons and 145 or 82)
     if mapButtons then
@@ -281,7 +288,7 @@ local function BuildVisibility(page)
     end
     button:SetScript("OnClick", function()
       confirmReset = nil
-      fadeKey = key
+      ns.db.visibilityPart = key
       ns.RefreshOptions()
     end)
     refreshers[#refreshers + 1] = function() button:SetEnabled(key ~= fadeKey) end
@@ -318,7 +325,7 @@ local function BuildVisibility(page)
       ns.db.fadeCfg[fadeKey].delay = value
       ns.UpdateFade()
     end)
-  BuildHoldButton(controls)
+  BuildHoldButton(controls, partNames)
 end
 
 local function CreateOptions()
