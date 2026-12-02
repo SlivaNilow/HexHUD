@@ -43,7 +43,14 @@ moved.
 - **Six layouts**: minimap in the middle or in the corner × unit frames top / middle / bottom.
 - **Select opens the world map** while no other window is open (the game's own map command).
 - **Hexagon look for the standard action bars** when the Gamepad UI is off.
-- Optional: **pet panels** on LB+LT / RB+RT instead of the game's pet wheels (experimental, off by default).
+- **Gamepad navigation in the settings window**: D-pad moves, A presses, B closes, LB / RB switch tabs.
+  The window has its own scale slider and a **HexHUD** button in the game menu (Esc).
+- Optional: **button engine** (beta, off by default). Instead of the game's pages, HexHUD picks a set of
+  panels by your target — no target, enemy, friend — with four layers each (base, LT, RT, LT+RT): 12 panels.
+  Any button can also be Jump, Interact, Cancel or the target menu. A set with nothing bound shows the one
+  before it. The engine steps aside for vehicles, possess, pet battles and while a game window is open.
+  Set it up on the **Binds** tab: drag spells and macros from the list (spellbook groups, ranks, tooltips)
+  onto the buttons, or click a button for its menu.
 
 ## Requirements
 
@@ -65,7 +72,8 @@ Install, log in, done. `/hexhud` opens the settings window. To move things: `/he
 | `/hexhud unitposition top` · `middle` · `bottom` | player and target frame placement |
 | `/hexhud consumvertical on` · `off` | consumables as a column (`/reload`) |
 | `/hexhud selectmap on` · `off` | Select opens the world map |
-| `/hexhud petpanel on` · `off` | pet panels instead of the pet wheels (experimental) |
+| `/hexhud engine on` · `off` | button engine (beta) |
+| `/hexhud binds` | settings window on the Binds tab |
 | `/hexhud layersreset` | default spots for this layout |
 | `/hexhud dump` | diagnostic report, saved to SavedVariables |
 | `/hexhud reset` | all defaults |
@@ -76,14 +84,14 @@ HexHUD binds keys in exactly two places, both of which you can turn off:
 
 - **Select → world map**, only while no other window is open (with a window open Select switches windows as
   the game does).
-- **Pet panels** (off by default): while the game's pet wheel is open, the D-pad and X / Y / B / A press
-  HexHUD's pet buttons; the bindings go away when the wheel closes. Done with Blizzard's secure handlers, so
-  it also works in combat.
+- **Button engine** (off by default): the D-pad, X / Y / B / A and the triggers press HexHUD's buttons
+  for the current set and layer. Done with Blizzard's secure handlers, so it also works in combat; LB / RB
+  and the LB+LT / RB+RT wheels stay the game's.
 
 ## Status
 
 Built and played on one setup: WoW Forever 1.60, ruRU client, Xbox controller, a few characters. The
-party frames, the pet panels and the standard bar skin are written from the game's code and only lightly
+party frames, the button engine and the standard bar skin are written from the game's code and only lightly
 tested. Bug reports with the output of `/hexhud dump` are very welcome.
 
 ## Credits and license
@@ -122,7 +130,14 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 - **Шесть компоновок**: карта в центре или в углу × рамки сверху / посередине / снизу.
 - **Select открывает карту мира**, пока не открыто другое окно (командой самой игры).
 - **Соты на обычных панелях** при выключенном геймпадном интерфейсе.
-- По желанию: **панели пета** на LB+LT / RB+RT вместо колёс игры (эксперимент, по умолчанию выключено).
+- **Управление окном настроек с геймпада**: D-pad — перемещение, A — нажать, B — закрыть, LB / RB —
+  вкладки. У окна свой ползунок масштаба, а в меню игры (Esc) есть кнопка **HexHUD**.
+- По желанию: **движок кнопок** (бета, по умолчанию выключен). Вместо страниц игры HexHUD выбирает набор
+  панелей по цели — без цели, враг, союзник — по четыре слоя в каждом (база, LT, RT, LT+RT): 12 панелей.
+  На любую кнопку можно поставить Прыжок, Взаимодействие, Отмену или меню цели. Пустой набор показывает
+  предыдущий. Движок уступает транспорту, контролю, битвам питомцев и открытым окнам игры. Настраивается на
+  вкладке **«Бинды»**: заклинания и макросы перетаскиваются из списка (группы как в книге, ранги,
+  подсказки) на кнопки, или клик по кнопке открывает её меню.
 
 ## Требования
 
@@ -141,14 +156,14 @@ HexHUD назначает клавиши ровно в двух местах, о
 
 - **Select → карта мира**, только пока не открыто другое окно (с открытым окном Select переключает окна,
   как в игре).
-- **Панели пета** (выключены по умолчанию): пока открыто колесо пета игры, D-pad и X / Y / B / A нажимают
-  кнопки HexHUD; бинды снимаются, когда колесо закрывается. Сделано через безопасные обработчики Blizzard,
-  работает и в бою.
+- **Движок кнопок** (выключен по умолчанию): D-pad, X / Y / B / A и курки нажимают кнопки HexHUD текущего
+  набора и слоя. Сделано через безопасные обработчики Blizzard, работает и в бою; LB / RB и колёса
+  LB+LT / RB+RT остаются игровыми.
 
 ## Состояние
 
 Сделано и опробовано на одной конфигурации: WoW Forever 1.60, клиент ruRU, геймпад Xbox, несколько
-персонажей. Рамки группы, панели пета и соты на обычных панелях написаны по коду игры и проверены мало. Сообщения
+персонажей. Рамки группы, движок кнопок и соты на обычных панелях написаны по коду игры и проверены мало. Сообщения
 об ошибках с выводом `/hexhud dump` очень помогают.
 
 ## Авторы и лицензия

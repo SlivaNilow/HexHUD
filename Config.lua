@@ -51,11 +51,10 @@ local function Help()
     .. ", info " .. onoff(db.targetInfo) .. ", buffskin " .. onoff(db.skinBuffs) .. ", mapbuttontray " .. onoff(db.mapButtonTray)
     .. ", consumvertical " .. onoff(db.consumVertical) .. ", barskin " .. onoff(db.skinBars) .. ", party " .. onoff(db.partyFrames))
   print("  /hexhud minimap center | corner  - position of the HexHUD minimap")
+  print("  /hexhud binds  - the binds window: every panel with its buttons, spells and macros to drag on")
+  print("  /hexhud engine on|off  - button engine: pages by target (1 none, 2 enemy, 3 friend), L2 / R2 layers (beta)")
   print("  /hexhud selectmap on|off  - Select opens the world map (" .. onoff(db.selectMap) .. ")")
   print("  /hexhud layersreset  - LB+LT / RB+RT buttons and consumables back to their default spots (for this layout)")
-  print("  pet panels on LB + LT and RB + RT instead of the pet wheels (experimental, " .. onoff(db.petPanel) .. "):")
-  print("    /hexhud petpanel on|off   /hexhud petedit on|off (show it to drag spells / macros on)")
-  print("    /hexhud petmacros (pet command macros onto it)   /hexhud petslot 1-173 (now " .. db.petSlot .. ")")
   print("  /hexhud infoscale 0.6-2  - text size of the target info under the target portrait (now " .. db.targetInfoScale .. ")")
   print("  consumables strip (" .. onoff(db.consumables) .. ", /hexhud consumables on|off and /reload):")
   print("    /hexhud bandages on|off  - include bandages (" .. onoff(db.consumBandages) .. ")")
@@ -254,20 +253,24 @@ function ns.RunConfigCommand(msg, quiet)
   elseif HIDE_TOGGLES[cmd] and (a == "on" or a == "off") then
     db.hide[HIDE_TOGGLES[cmd]] = (a == "on")
     ns.ApplyHider()
+  elseif cmd == "enginedebug" then
+    if ns.EngineDebug then ns.EngineDebug() end
+  elseif cmd == "binds" then
+    if ns.ToggleBinds then ns.ToggleBinds() end
+  elseif cmd == "engine" then
+    if a == "on" or a == "off" then
+      if InCombatLockdown() then return ns.Print("not in combat.") end
+      if type(db.engine) ~= "table" then db.engine = {} end
+      db.engine.enabled = (a == "on")
+      if ns.ApplyEngine then ns.ApplyEngine() end
+      if ns.UpdateAllButtons then ns.UpdateAllButtons() end
+      if not quiet then ns.Print("button engine " .. a .. ".") end
+    else
+      ns.Print("/hexhud engine on|off")
+    end
   elseif cmd == "selectmap" and (a == "on" or a == "off") then
     db.selectMap = (a == "on")
     if ns.ApplySelectMap then ns.ApplySelectMap() end
-  elseif cmd == "petpanel" and (a == "on" or a == "off") then
-    if InCombatLockdown() then return ns.Print("not in combat.") end
-    db.petPanel = (a == "on")
-    if ns.ApplyPetPanel then ns.ApplyPetPanel() end
-  elseif cmd == "petedit" and (a == "on" or a == "off") then
-    if not (ns.SetPetEdit and ns.SetPetEdit(a == "on")) then ns.Print("not in combat.") end
-  elseif cmd == "petmacros" then
-    if ns.CreatePetMacros then ns.CreatePetMacros() end
-  elseif cmd == "petslot" and tonumber(a) and tonumber(a) >= 1 and tonumber(a) <= 173 then
-    db.petSlot = math.floor(tonumber(a))
-    if ns.ApplyPetPanel then ns.ApplyPetPanel() end
   elseif cmd == "layersreset" then
     if InCombatLockdown() then return ns.Print("not in combat.") end
     if ns.ResetLayersPos then ns.ResetLayersPos() end

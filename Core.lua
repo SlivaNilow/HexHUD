@@ -2,8 +2,8 @@
 --
 -- Rules this addon keeps, so it can never break the game the way HexPad did:
 --   * no key bindings, with two opt-outs you can turn off: Select opens the world map (MapKey.lua) and the
---     experimental pet panels on LB+LT / RB+RT (Buttons.lua, off by default); every other gamepad button
---     stays the game's
+--     button engine (Engine.lua, beta, off by default: enemy / friendly panels); everything else stays the
+--     game's, LB / RB and the pet and stance wheels always
 --   * secure buttons only for the mouse (click a portrait to target it / right-click for its menu, click a
 --     hex to cast what it shows); they are only changed out of combat, and the root only moves out of combat
 --   * no SetParent / UnregisterAllEvents / hooksecurefunc on the game's frames, no global functions replaced
@@ -55,11 +55,12 @@ ns.defaults = {
   consumBandages = false, -- ... with bandages
   consumScrolls = false,  -- ... with scrolls
   autoSellJunk = false,  -- sell poor-quality vendor trash when opening a merchant
-  petPanel = false,     -- experimental: LB + LT shows HexHUD's pet panel instead of the game's pet wheel
-  petSlot = 169,        -- first of its eight action slots (169-176 = action bar 8)
   consumSpots = {},     -- the consumables strip per layout: ["center:top"] = { x, y }
   classSpots = {},      -- the LB+LT / RB+RT buttons per layout: ["corner:middle"].lblt = { x, y }
   consumPos = { x = 0, y = -108 }, -- center of the strip, relative to the minimap center (under the map)
+  bindsScale = 1.15,
+  optionsScale = 1,     -- size of the settings window (/hexhud)
+  bindsTopRank = true,  -- the binds window lists only the highest rank of each spell    -- size of the binds window (/hexhud binds)
   selectMap = true,     -- Select opens / closes the world map while no other window is open
   partyFrames = true,   -- party frames in HexHUD's look (when the game's party frames are not raid-style)
   partyPos = { x = 30, y = -300 }, -- top-left of that column, from the screen's top-left
@@ -508,6 +509,8 @@ ns.On("ADDON_LOADED", function(_, name)
   HexHUDDB.skinQuests, HexHUDDB.questBackdropOpacity = nil, nil
   -- the full layout (all layers at once) was tried and removed: it did not fit with readable hexes
   HexHUDDB.fullLayout, HexHUDDB.layersPos, HexHUDDB.layerSpots = nil, nil, nil
+  -- the pet panels (replacing the game's pet wheels) were removed: the wheels stay the game's
+  HexHUDDB.petPanel, HexHUDDB.petSlot = nil, nil
   merge(HexHUDDB, ns.defaults)
   ns.db = HexHUDDB
 end)
@@ -521,7 +524,7 @@ ns.On("PLAYER_LOGIN", function()
   ns.ApplyPosition()
   ns.ApplyUnitPlacement()
   ns.SetLocked(ns.db.locked)
-  for _, init in ipairs({ "InitMinimap", "InitButtons", "InitUnits", "InitParty", "InitAuras", "InitConsumables", "InitCastBar",
+  for _, init in ipairs({ "InitMinimap", "InitButtons", "InitEngine", "InitUnits", "InitParty", "InitAuras", "InitConsumables", "InitCastBar",
     "InitHider", "InitBarSkin", "InitJunkSale", "InitOptions", "InitMapButtons", "InitSelectMap" }) do
     if ns[init] then
       local ok, err = pcall(ns[init])

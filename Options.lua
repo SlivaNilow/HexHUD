@@ -199,10 +199,9 @@ local function BuildGeneral(page)
     { { "center", "В центре HUD" }, { "corner", "HexHUD справа сверху" } })
   Cycle(page, 0, -291, "Положение рамок игрока и цели", "unitPlacement", "unitposition",
     { { "top", "Сверху" }, { "middle", "Посередине" }, { "bottom", "Снизу" } })
-  Toggle(page, 0, -345, "Панели пета на LB+LT и RB+RT (эксперимент)", "petPanel", "petpanel")
   Toggle(page, right, -321, "Select открывает карту", "selectMap", "selectmap")
-  Check(page, 0, -372, "Показать панель LB+LT для настройки", function() return ns.petEditOn end,
-    function(checked) Command("petedit", checked and "on" or "off") end)
+  Check(page, right, -372, "Движок кнопок: панели по цели (бета)", function() return type(ns.db.engine) == "table" and ns.db.engine.enabled end,
+    function(checked) Command("engine", checked and "on" or "off") end)
 
   Toggle(page, right, -106, "Скрыть штатную панель геймпада", "gamepadBar", "gamepadbar", "hide")
   Toggle(page, right, -133, "Скрыть штатные рамки персонажей", "unitFrames", "frames", "hide")
@@ -333,7 +332,7 @@ local function CreateOptions()
   panel:Hide()
   panel:SetSize(556, 540)
   panel:SetPoint("CENTER")
-  panel:SetFrameStrata("DIALOG")
+  panel:SetFrameStrata("FULLSCREEN_DIALOG") -- above the game menu it can be opened from
   panel:SetClampedToScreen(true)
   panel:SetMovable(true)
   panel:EnableMouse(true)
@@ -356,9 +355,44 @@ local function CreateOptions()
   close:SetPoint("TOPRIGHT", -3, -3)
   close:SetScript("OnClick", function() panel:Hide() end)
 
+  -- window size (db.optionsScale), applied when the slider is let go (the window would slide away under the
+  -- mouse while dragging); above the header strip like the binds button
+  local function Scale() return math.min(2, math.max(0.8, tonumber(ns.db.optionsScale) or 1)) end
+  panel:SetScale(Scale())
+  local slider = CreateFrame("Slider", nil, panel, "BackdropTemplate")
+  slider:SetOrientation("HORIZONTAL")
+  slider:SetSize(90, 10)
+  slider:SetPoint("TOPRIGHT", -44, -20)
+  slider:SetFrameLevel(header:GetFrameLevel() + 5)
+  slider:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+  slider:SetBackdropColor(0.10, 0.11, 0.14, 1)
+  slider:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
+  local thumb = slider:CreateTexture(nil, "OVERLAY")
+  thumb:SetColorTexture(1, 0.77, 0.3, 1)
+  thumb:SetSize(8, 16)
+  slider:SetThumbTexture(thumb)
+  slider:SetMinMaxValues(0.8, 2)
+  slider:SetValueStep(0.05)
+  slider:SetObeyStepOnDrag(true)
+  local scaleLabel = Text(panel, "")
+  scaleLabel:SetPoint("RIGHT", slider, "LEFT", -8, 0)
+  local function ShowScale(v) scaleLabel:SetText(("Масштаб %d%%"):format(math.floor(v * 100 + 0.5))) end
+  slider:SetValue(Scale())
+  ShowScale(Scale())
+  slider:SetScript("OnValueChanged", function(_, v) ShowScale(v) end)
+  slider:SetScript("OnMouseUp", function(self)
+    local v = math.floor(self:GetValue() * 20 + 0.5) / 20
+    ns.db.optionsScale = v
+    panel:SetScale(v)
+  end)
+
   local tabs, pages = {}, {}
+  local selected = 1
   local function Select(index)
+    selected = index
     confirmReset = nil
+    -- the binds tab needs room for the spell list and eight buttons a row
+    if index == 4 then panel:SetSize(740, 660) else panel:SetSize(556, 540) end
     for i, page in ipairs(pages) do
       page:SetShown(i == index)
       tabs[i]:SetEnabled(i ~= index)
@@ -367,6 +401,7 @@ local function CreateOptions()
   end
   for i, entry in ipairs({
     { "Оформление", BuildGeneral }, { "Модули", BuildModules }, { "Видимость", BuildVisibility },
+    { "Бинды", function(page) if ns.BuildBindsPage then ns.BuildBindsPage(page) end end },
   }) do
     local index = i
     local page = CreateFrame("Frame", nil, panel)
@@ -376,8 +411,37 @@ local function CreateOptions()
     pages[i] = page
     local tab = Button(panel, entry[1], 125)
     tab:SetPoint("TOPLEFT", 18 + (i - 1) * 130, -44)
-    tab:SetScript("OnClick", function() Select(index) end)
+    tab:SetScript("OnClick", function(self)
+      if self.locked then
+        if status then status:SetText("Вкладка «Бинды» работает с движком кнопок: включите его на вкладке «Оформление».") end
+        return
+      end
+      Select(index)
+    end)
     tabs[i] = tab
+  end
+
+  -- gamepad: D-pad / A / B, LB / RB for the tabs (Nav.lua)
+  -- LB / RB: the next shown tab (the binds tab is there only with the button engine on)
+  panel.navTab = function(delta)
+    local index = selected
+    for _ = 1, #pages do
+      index = (index - 1 + delta) % #pages + 1
+      if not tabs[index].locked then break end
+    end
+    Select(index)
+  end
+  -- the binds tab is active only while the button engine is on (the general tab's checkbox); greyed otherwise
+  refreshers[#refreshers + 1] = function()
+    local on = type(ns.db.engine) == "table" and ns.db.engine.enabled and true or false
+    tabs[4].locked = not on
+    tabs[4]:SetAlpha(on and 1 or 0.4)
+    if not on and selected == 4 then Select(1) end
+  end
+  panel.navMenu = function() return ns.BindsMenu and ns.BindsMenu() end
+  ns.ShowOptionsTab = function(index)
+    if not panel:IsShown() then panel:Show() end
+    Select(index)
   end
 
   status = Text(panel, "", "GameFontNormalSmall")
@@ -405,12 +469,77 @@ local function CreateOptions()
     panel:StopMovingOrSizing()
     confirmReset = nil
   end)
+  -- after the window's own show / hide scripts, which would replace its hooks (Nav.lua)
+  if ns.NavAttach then ns.NavAttach(panel) end
   Select(1)
 end
 
 function ns.ToggleOptions()
   if not panel then CreateOptions() end
   panel:SetShown(not panel:IsShown())
+end
+
+-- /hexhud binds: the settings window on its "Бинды" tab
+function ns.ToggleBinds()
+  if not panel then CreateOptions() end
+  ns.ShowOptionsTab(4)
+end
+
+-- A HexHUD button in the game menu (Esc / Start), under EllesmereUI's buttons when they are there, the way
+-- EllesmereUI adds its own: a child of GameMenuFrame placed by a post-hook on its Layout, the buttons after it
+-- moved down. It opens the settings on top of the menu; the menu is not closed from addon code (closing a
+-- Blizzard panel from an addon taints the Gamepad UI's binding stack): B closes the settings, B again the menu.
+local function AddGameMenuButton()
+  local gm = _G.GameMenuFrame
+  if not (gm and gm.buttonPool and gm.Layout) then return end
+  local btn = CreateFrame("Button", "HexHUD_GameMenuButton", gm, "MainMenuFrameButtonTemplate")
+  btn:SetSize(200, 35)
+  btn:SetText("|cffffc54dHex|r|cffffffffHUD|r")
+  btn:SetScript("OnClick", function()
+    if InCombatLockdown() then return end
+    ns.ToggleOptions()
+  end)
+  local baseHeight
+  hooksecurefunc(gm, "Layout", function()
+    if InCombatLockdown() then btn:Hide() return end
+    -- the shop (or options) button: Blizzard's buttons after it move down
+    local shop
+    for menuBtn in gm.buttonPool:EnumerateActive() do
+      local text = menuBtn:GetText()
+      if text == BLIZZARD_STORE then shop = menuBtn break elseif text == GAMEMENU_OPTIONS then shop = menuBtn end
+    end
+    if not shop then btn:Hide() return end
+    local above = shop
+    for _, name in ipairs({ "EllesmereUI_UnlockMenuButton", "EllesmereUI_GameMenuButton" }) do
+      local b = _G[name]
+      if b and b:IsShown() then above = b break end
+    end
+    local w, h = shop:GetWidth(), shop:GetHeight()
+    if w and w > 0 then btn:SetSize(w, h or 35) end
+    btn:ClearAllPoints()
+    btn:SetPoint("TOP", above, "BOTTOM", 0, above == shop and -12 or -4)
+    btn:Show()
+    local shopIndex = shop.layoutIndex
+    if shopIndex then
+      for menuBtn in gm.buttonPool:EnumerateActive() do
+        local idx = menuBtn.layoutIndex
+        if idx and idx > shopIndex then
+          local p, rel, rp, x, y = menuBtn:GetPoint(1)
+          if p then
+            menuBtn:ClearAllPoints()
+            menuBtn:SetPoint(p, rel, rp, x, (y or 0) - 40)
+          end
+        end
+      end
+    end
+    -- EllesmereUI sets the height again on every layout; without it, keep our own base
+    if _G.EllesmereUI_GameMenuButton then
+      gm:SetHeight(gm:GetHeight() + 40)
+    else
+      baseHeight = baseHeight or gm:GetHeight()
+      gm:SetHeight(baseHeight + 40)
+    end
+  end)
 end
 
 function ns.InitOptions()
@@ -423,6 +552,7 @@ function ns.InitOptions()
       if panel and panel:IsShown() then UpdateFooter() end
     end)
   end
+  pcall(AddGameMenuButton)
 
   local map = _G.HexHUDMap
   if not (map or Minimap) then return end

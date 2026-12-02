@@ -16,6 +16,7 @@ Core.lua
 Layout.lua
 Hider.lua
 Buttons.lua
+Engine.lua
 Units.lua
 Party.lua
 Auras.lua
@@ -25,7 +26,9 @@ JunkSale.lua
 Minimap.lua
 CastBar.lua
 Config.lua
+Nav.lua
 Options.lua
+Binds.lua
 MapButtons.lua
 MapKey.lua
 Ellesmere.lua

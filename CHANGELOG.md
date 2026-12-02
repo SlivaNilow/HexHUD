@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0
+
+- New optional button engine (beta, off by default, turn it on in the Appearance tab): 12 panels picked by
+  your target (none, enemy, friend) and the triggers, with Jump, Interact, Cancel and the target menu
+  available on any button.
+- New Binds tab in the settings: drag spells and macros onto the buttons, spells grouped like the
+  spellbook, with ranks and tooltips.
+- The settings window works with the gamepad: D-pad, A, B, and LB / RB for tabs.
+- HexHUD button in the game menu, and a scale slider for the settings window.
+- Removed the experimental pet panels; the game's pet wheels are used.
+
 ## 1.0.2
 
 - Choose when each HUD element appears, including in a party, in a raid, in combat, or out of combat.

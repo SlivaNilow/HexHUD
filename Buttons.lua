@@ -1,7 +1,7 @@
 -- The honeycomb: eight hexagons that show what the game's own gamepad action bar shows right now.
 --
--- The honeycomb binds nothing (the one exception in this file: the experimental pet panels further down, off by
--- default). The game keeps every gamepad button: its L2 / R2 layers, its pages, the targeting
+-- The honeycomb binds nothing (the optional button engine, Engine.lua, is where HexHUD binds keys). The game
+-- keeps every gamepad button: its L2 / R2 layers, its pages, the targeting
 -- bars on L1 / R1, and the fixed actions on the face buttons of its top bar (X interact / loot, Y target menu,
 -- B back, A jump). We only read its frames and draw them as hexagons. For the mouse, each hex is also a
 -- secure action button that casts the slot it shows (see SyncClick).
@@ -99,6 +99,7 @@ end
 ns.BarLayer = BarLayer
 ns.GamepadPageUnit = PageUnit
 ns.GameButton = GameButton
+ns.ButtonSlot = ButtonSlot
 
 -- ---------- controller glyphs ----------
 
@@ -211,7 +212,7 @@ end
 
 -- Usable / out of mana / out of range: the game already works this out for its own button and tints that
 -- button's icon, so the hex copies exactly that (tint and grey). Only a hex with no game button behind it
--- (the pet panels) asks the action API itself, the way the game's buttons do.
+-- (an engine slot) asks the action API itself, the way the game's buttons do.
 local function UpdateUsable(h, slot)
   local icon = h.icon
   local source = h.btn and (h.btn.icon or h.btn.Icon)
@@ -379,6 +380,19 @@ end
 
 -- What hex h should show for the game's button btn on bar (layer = BarLayer). Full redraw.
 local function UpdateHex(h)
+  if h.eslot then -- a slot of HexHUD's button engine (Engine.lua)
+    h.actionSlot, h.clickSlot = nil, nil
+    if ShowSlot(h, h.eslot) then h.actionSlot, h.clickSlot = h.eslot, h.eslot end
+    SyncClick(h)
+    return
+  end
+  if h.sbtn then -- an engine key set to one of the game's standard actions: that game button's look
+    h.actionSlot, h.clickSlot = nil, nil
+    local icon = h.sbtn.SpecialActionIcon
+    ShowCopy(h, h.sbtn, icon and icon:IsShown() and icon or nil)
+    SyncClick(h)
+    return
+  end
   local btn, layer, bar = h.btn, h.layer, h.bar
   h.actionSlot = nil
   h.clickSlot = nil
@@ -413,7 +427,6 @@ local minis = {}     -- the LB+LT / RB+RT hexes, see below
 
 local function UpdateAll()
   for _, h in ipairs(hexes) do UpdateHex(h) end
-  if ns.UpdatePetPanel then ns.UpdatePetPanel() end
 end
 ns.UpdateAllButtons = UpdateAll
 
@@ -700,314 +713,17 @@ local function CreateLayers()
   ns.SetLayersUnlocked(not ns.db.locked)
 end
 
--- ---------- pet panels on LB + LT and RB + RT (experimental, off by default: /hexhud petpanel on) ----------
--- For a pet class the game opens two wheels: LB + LT the pet commands (GamepadPetActionFlyout), RB + RT the
--- pet's spells (GamepadPetSpellFlyout). Both are protected frames. With this on, HexHUD wraps their OnShow /
--- OnHide with Blizzard's secure handlers (they also run in combat): while a wheel is open it is made
--- invisible, and the D-pad and X / Y / B / A are bound (priority override bindings) to eight HexHUD buttons
--- shown where the main hexes are. One press = one action: the game closes the wheel on any button, and the
--- bindings go with it. This is the one place HexHUD binds keys; the wheels and their buttons are never
--- touched from normal (insecure) code, only read.
---   LB + LT: eight action slots of HexHUD's own (db.petSlot .. +7, bar 8 by default). Fill them with
---            /hexhud petmacros (pet command macros) or /hexhud petedit and drag spells / macros on.
---   RB + RT: filled by itself with the spells on the game's pet bar (a new pet in combat: after combat).
-
-local PET_KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" } -- SLOTS order
-local PANEL_DEFS = {
-  { flyout = "GamepadPetActionFlyout", prefix = "HexHUDPetButton", label = "PET  ·  LB + LT",
-    color = { 0.45, 1.00, 0.70 }, mode = "slots" },
-  { flyout = "GamepadPetSpellFlyout", prefix = "HexHUDPetSpellButton", label = "PET  ·  RB + RT",
-    color = { 1.00, 0.62, 0.30 }, mode = "pet" },
-}
-local panels = {}
-local petShown, petEdit = false, false
-local openPanel
-
-local function PetSlot(i) return (tonumber(ns.db.petSlot) or 169) + i - 1 end
-
--- the spells on the game's pet bar (not the commands), in its order
-local function PetSpells()
-  local list = {}
-  for i = 1, NUM_PET_ACTION_SLOTS or 10 do
-    local ok, name, _, isToken = pcall(GetPetActionInfo, i)
-    if ok and name and not isToken then list[#list + 1] = i end
-  end
-  return list
-end
-
-local function ShowPetAction(h, index)
-  local ok, name, texture, isToken, isActive = pcall(GetPetActionInfo, index)
-  if not (ok and name and texture) then
-    ClearHex(h)
-    return
-  end
-  h.icon:SetTexture(isToken and _G[texture] or texture)
-  h.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-  h.icon:Show()
-  h.count:SetText("")
-  SetProc(h, false)
-  h.active:SetShown(isActive and true or false)
-  local cdOK = pcall(function()
-    local start, duration = GetPetActionCooldown(index)
-    if start and duration and duration > 0 then h.cooldown:SetCooldown(start, duration) else h.cooldown:Clear() end
-  end)
-  if not cdOK then h.cooldown:Clear() end
-  local usable = true
-  pcall(function() if GetPetActionSlotUsable then usable = GetPetActionSlotUsable(index) and true or false end end)
-  local shade = usable and 1 or 0.55
-  h.icon:SetVertexColor(shade, shade, shade)
-  h.icon:SetDesaturated(not usable)
-end
-
-local function UpdatePanel(p)
-  if p.def.mode == "slots" then
-    for i, h in ipairs(p.hexes) do
-      local slot = PetSlot(i)
-      if ShowSlot(h, slot) then h.actionSlot = slot else h.actionSlot = nil end
-      h.clickSlot = slot
-      SyncClick(h)
-    end
-    return
-  end
-  local spells = PetSpells()
-  for i, h in ipairs(p.hexes) do
-    local index = spells[i]
-    if index then ShowPetAction(h, index) else ClearHex(h) end
-    h.petIndex = index
-    -- secure attributes: out of combat only (a pet summoned in combat is set up when it ends)
-    if not InCombatLockdown() and h.securePet ~= (index or false) then
-      h.securePet = index or false
-      if index then
-        h:SetAttribute("type", "pet")
-        h:SetAttribute("action", index)
-      else
-        h:SetAttribute("type", "macro")
-        h:SetAttribute("action", nil)
-      end
-    end
-  end
-end
-
-local function UpdatePet()
-  for _, p in ipairs(panels) do UpdatePanel(p) end
-end
-ns.UpdatePetPanel = UpdatePet
-
-local function SetPanelVisible(p, on)
-  p.frame:SetAlpha(on and 1 or 0)
-  if InCombatLockdown() then return end
-  for _, h in ipairs(p.hexes) do h:EnableMouse(on and petEdit and p.def.mode == "slots" or false) end
-end
-
--- the secure part: a header per wheel + wraps, set up once out of combat
-local function SetupHeader(p, index)
-  if p.header or InCombatLockdown() then return end
-  local fly = _G[p.def.flyout]
-  if not (fly and SecureHandlerWrapScript) then return end
-  local header = CreateFrame("Frame", "HexHUDPetHeader" .. index, UIParent, "SecureHandlerBaseTemplate")
-  local n = 0
-  local function AddKey(key, i)
-    n = n + 1
-    header:SetAttribute("key" .. n, key)
-    header:SetAttribute("btn" .. n, p.def.prefix .. i)
-  end
-  for i, key in ipairs(PET_KEYS) do
-    AddKey(key, i)
-    -- the game may send the key with its shoulder prefix while a shoulder is still held
-    for _, mod in ipairs({ _G.GAMEPAD_MOD_LEFT, _G.GAMEPAD_MOD_RIGHT }) do
-      if type(mod) == "string" and mod ~= "" then AddKey(mod .. "-" .. key, i) end
-    end
-  end
-  header:SetAttribute("nkeys", n)
-  header:SetAttribute("enabled", ns.db.petPanel and true or false)
-  SecureHandlerWrapScript(fly, "OnShow", header, [[
-    if not owner:GetAttribute("enabled") then return end
-    self:SetAlpha(0)
-    owner:SetAttribute("held", false)
-    for i = 1, owner:GetAttribute("nkeys") do
-      owner:SetBindingClick(true, owner:GetAttribute("key" .. i), owner:GetAttribute("btn" .. i))
-    end
-    owner:SetAttribute("open", true)
-  ]])
-  SecureHandlerWrapScript(fly, "OnHide", header, [[
-    self:SetAlpha(1)
-    owner:SetAttribute("open", false)
-    if not owner:GetAttribute("held") then owner:ClearBindings() end
-  ]])
-  for _, h in ipairs(p.hexes) do
-    -- a key still held when the wheel closes: drop the bindings on its release, so the release reaches us
-    -- (the post-body only runs when the pre-body returns a message: its second value)
-    SecureHandlerWrapScript(h, "OnClick", header,
-      [[ owner:SetAttribute("held", down and true or false) return nil, "held" ]],
-      [[ if not down and not owner:GetAttribute("open") then owner:ClearBindings() end ]])
-  end
-  p.header = header
-end
-
-function ns.ApplyPetPanel()
-  if InCombatLockdown() then return end
-  for i, p in ipairs(panels) do
-    if ns.db.petPanel then SetupHeader(p, i) end -- no wraps on the game's wheels until it is turned on
-    if p.header then
-      p.header:SetAttribute("enabled", ns.db.petPanel and true or false)
-      if not ns.db.petPanel then ClearOverrideBindings(p.header) end
-    end
-  end
-  UpdatePet()
-end
-
-function ns.SetPetEdit(on)
-  if InCombatLockdown() then return false end
-  petEdit = on and true or false
-  ns.petEditOn = petEdit
-  UpdatePet()
-  return true
-end
-
--- pet command macros (per character) on the empty LB + LT slots
-local PET_MACROS = {
-  { "HexPet Stay", "/petstay", "PET_WAIT_TEXTURE" },        -- D-pad left
-  { "HexPet Attack", "/petattack", "PET_ATTACK_TEXTURE" },  -- D-pad up
-  { "HexPet Move", "/petmoveto", "PET_MOVE_TO_TEXTURE" },   -- D-pad right
-  { "HexPet Follow", "/petfollow", "PET_FOLLOW_TEXTURE" },  -- D-pad down
-  { "HexPet Passive", "/petpassive", "PET_PASSIVE_TEXTURE" },   -- X
-  { "HexPet Defend", "/petdefensive", "PET_DEFENSIVE_TEXTURE" }, -- Y
-  { "HexPet Assist", "/petassist", "PET_ASSIST_TEXTURE" },  -- B
-}                                                           -- A: free for a spell of your own
-
-function ns.CreatePetMacros()
-  if InCombatLockdown() then return ns.Print("not in combat.") end
-  local made, placed = 0, 0
-  for i, m in ipairs(PET_MACROS) do
-    local name, body = m[1], m[2]
-    if (GetMacroIndexByName(name) or 0) == 0 then
-      local icon = _G[m[3]]
-      icon = type(icon) == "string" and icon:gsub("^[Ii]nterface\\[Ii]cons\\", "") or 134400
-      local ok = pcall(CreateMacro, name, icon, body, true)
-      if ok and (GetMacroIndexByName(name) or 0) ~= 0 then made = made + 1 end
-    end
-    local slot = PetSlot(i)
-    if (GetMacroIndexByName(name) or 0) ~= 0 and not HasAction(slot) then
-      PickupMacro(name)
-      api("PlaceAction")(slot)
-      ClearCursor()
-      placed = placed + 1
-    end
-  end
-  UpdatePet()
-  ns.Print(made .. " macros made, " .. placed .. " put on the LB + LT pet panel (slots " .. PetSlot(1) .. "-" .. PetSlot(8) .. ").")
-end
-
-local function CreatePetPanel()
-  for pi, def in ipairs(PANEL_DEFS) do
-    local p = { def = def, hexes = {} }
-    p.frame = CreateFrame("Frame", nil, cluster)
-    p.frame:SetAllPoints()
-    p.frame:SetAlpha(0)
-    local c = def.color
-    for i, info in ipairs(SLOTS) do
-      local h = CreateHex(def.prefix .. i, info, L.btnR * 2, p.frame)
-      local x, y = ns.ClusterPos(info.side, info.pos)
-      ns.AnchorForUnitPlacement(h, x, y, { actionButton = true })
-      -- bindings press it: act on the key as the game's buttons do (ActionButtonUseKeyDown)
-      h:RegisterForClicks("AnyDown", "AnyUp")
-      h:SetAttribute("useOnKeyDown", nil)
-      h:EnableMouse(false)
-      h.border:SetVertexColor(c[1], c[2], c[3])
-      h.glow:SetVertexColor(c[1], c[2], c[3])
-      if def.mode == "slots" then
-        -- filling it in edit mode: drop a spell / macro on it, drag one off it
-        h:RegisterForDrag("LeftButton")
-        h:SetScript("OnReceiveDrag", function(self)
-          if InCombatLockdown() or not petEdit then return end
-          api("PlaceAction")(self.clickSlot)
-          UpdatePet()
-        end)
-        h:SetScript("OnDragStart", function(self)
-          if InCombatLockdown() or not petEdit then return end
-          api("PickupAction")(self.clickSlot)
-          UpdatePet()
-        end)
-      else
-        h:HookScript("OnEnter", function(self)
-          if self.petIndex and not GameTooltip:IsForbidden() then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetPetAction(self.petIndex)
-            GameTooltip:Show()
-          end
-        end)
-      end
-      p.hexes[i] = h
-    end
-    local label = p.frame:CreateFontString(nil, "OVERLAY")
-    label:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-    label:SetPoint("BOTTOM", p.hexes[2], "TOP", 0, 4)
-    label:SetText(def.label)
-    label:SetTextColor(c[1], c[2], c[3])
-    panels[pi] = p
-  end
-  ns.ApplyPetPanel()
-  ns.On("PLAYER_REGEN_ENABLED", ns.ApplyPetPanel)
-  ns.On("UNIT_PET", function(_, unit) if unit == "player" then UpdatePet() end end)
-  for _, e in ipairs({ "PET_BAR_UPDATE", "PET_BAR_UPDATE_COOLDOWN", "PET_BAR_UPDATE_USABLE" }) do
-    ns.On(e, UpdatePet)
-  end
-end
-
--- every frame from Follow: show a pet panel instead of the main hexes while its wheel is open
-local lastPetOpen = 0
-local function FollowPet(shown)
-  local want
-  if petEdit then
-    want = panels[1]
-  elseif ns.db.petPanel and shown then
-    for _, p in ipairs(panels) do
-      local fly = _G[p.def.flyout]
-      if fly and fly:IsShown() then want = p break end
-    end
-  end
-  if want then lastPetOpen = GetTime() end
-  if want ~= openPanel then
-    if openPanel then SetPanelVisible(openPanel, false) end
-    openPanel = want
-    petShown = want and true or false
-    if want then
-      UpdatePanel(want)
-      SetPanelVisible(want, true)
-    end
-    vis:SetAlpha((shown and not petShown) and 1 or 0)
-  end
-  -- safety: bindings left behind (a release that never came) are cleared a moment later out of combat
-  if not InCombatLockdown() and GetTime() - lastPetOpen > 3 then
-    for _, p in ipairs(panels) do
-      if p.header and p.header:GetAttribute("held") then
-        p.header:SetAttribute("held", false)
-        ClearOverrideBindings(p.header)
-      end
-    end
-  end
-  if openPanel then
-    for i, h in ipairs(openPanel.hexes) do
-      local down = openPanel.header and IsKeyDown(PET_KEYS[i]) or false
-      if down ~= h.down then
-        h.down = down
-        h.pushed:SetShown(down)
-        if down then h.flash:Stop(); h.flash:Play() end
-      end
-    end
-  end
-end
-
 -- ---------- following the game (main honeycomb) ----------
 
 local lastBar, lastLayer, lastShown
+local ENGINE_KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
 local wait = 0
 
 -- The honeycomb is shown while the game's gamepad bar is (not in vehicles, not without the gamepad UI).
 -- The hexes are secure buttons, so their container cannot be shown or hidden in combat: it only changes its
 -- alpha, and the hexes stop taking mouse clicks while hidden (that part out of combat).
 local function SetVisible(shown)
-  vis:SetAlpha((shown and not petShown) and 1 or 0)
+  vis:SetAlpha(shown and 1 or 0)
   if InCombatLockdown() then return end
   for _, h in ipairs(hexes) do h:EnableMouse(shown) end
 end
@@ -1025,14 +741,23 @@ local function Follow(elapsed)
     layersShown = layersOn
     SetLayersVisible(layersOn)
   end
-  FollowPet(shown)
   if not shown then return end
 
   local bar = pu.activeBar
-  -- every frame: flash a hex when the game presses its button (short taps are only a few frames long)
-  for _, h in ipairs(hexes) do
-    local btn = GameButton(bar, h.info)
-    local down = btn and btn.GetButtonState and btn:GetButtonState() == "PUSHED" or false
+  -- HexHUD's button engine (Engine.lua): its panel; a standard action shows the game's own top-bar button
+  local view = ns.EngineView and ns.EngineView()
+  local topBar = pu.actionBars and pu.actionBars.topBar
+  if view and topBar then bar = topBar end
+  -- every frame: flash a hex when its button is pressed (short taps are only a few frames long)
+  for i, h in ipairs(hexes) do
+    local down
+    if view then
+      local ok, isDown = pcall(IsKeyDown, ENGINE_KEYS[i])
+      down = ok and isDown and true or false
+    else
+      local btn = GameButton(bar, h.info)
+      down = btn and btn.GetButtonState and btn:GetButtonState() == "PUSHED" or false
+    end
     if down ~= h.down then
       h.down = down
       h.pushed:SetShown(down)
@@ -1047,27 +772,49 @@ local function Follow(elapsed)
 
   local layer = BarLayer(bar, pu)
   if layersShown then UpdateLayers(pu) end
-  if bar ~= lastBar or layer ~= lastLayer then
-    lastBar, lastLayer = bar, layer
-    SetLayerVisual(layer)
+  local visual = view and ns.EngineColor(view) or layer
+  if bar ~= lastBar or visual ~= lastLayer then
+    lastBar, lastLayer = bar, visual
+    SetLayerVisual(visual)
   end
-  for _, h in ipairs(hexes) do
-    local btn = GameButton(bar, h.info)
-    local special = btn and btn.SpecialActionIcon
-    local slot = btn and ButtonSlot(btn)
-    local key = (special and special:IsShown()) and "special" or slot
-    if btn ~= h.btn or key ~= h.key or bar ~= h.bar then
-      h.btn, h.bar, h.layer, h.key = btn, bar, layer, key
-      UpdateHex(h)
-    elseif (layer == 1 and h.info.face) or key == "special" or not slot or not bar.supportsActionButtonPaging then
-      UpdateHex(h) -- copied icons change without events (interact target, party portraits, ...)
+  if view then
+    for i, h in ipairs(hexes) do
+      local special = ns.EngineSpecial(view, i)
+      local slot = ns.EngineSlot(view, i)
+      local what = special and ("special:" .. special) or (slot > 0 and slot) or "empty"
+      if special then
+        h.eslot, h.btn, h.bar, h.key = nil, nil, nil, nil
+        h.sbtn = topBar and GameButton(topBar, SLOTS[ns.ENGINE_SPECIAL_FACE[special]])
+        UpdateHex(h) -- a copied icon: it changes without events (the interact target)
+      elseif what ~= h.what then
+        h.sbtn, h.btn, h.bar, h.key = nil, nil, nil, nil
+        h.eslot = slot > 0 and slot or nil
+        UpdateHex(h)
+      end
+      h.what = what
+    end
+  else
+    for _, h in ipairs(hexes) do
+      if h.what then h.what, h.eslot, h.sbtn, h.btn = nil, nil, nil, nil end -- back from the engine: redraw
+      local btn = GameButton(bar, h.info)
+      local special = btn and btn.SpecialActionIcon
+      local slot = btn and ButtonSlot(btn)
+      local key = (special and special:IsShown()) and "special" or slot
+      if btn ~= h.btn or key ~= h.key or bar ~= h.bar then
+        h.btn, h.bar, h.layer, h.key = btn, bar, layer, key
+        UpdateHex(h)
+      elseif (layer == 1 and h.info.face) or key == "special" or not slot or not bar.supportsActionButtonPaging then
+        UpdateHex(h) -- copied icons change without events (interact target, party portraits, ...)
+      end
     end
   end
 
   -- the game's page (LB + D-pad), shown when it is not page 1 or while the game's page tracker is open
   local tracker = pu.PageTracker
   local page = tracker and tracker.currentPage
-  if page and (page ~= 1 or tracker:IsShown()) then
+  if view then
+    pageLabel:SetText("") -- the engine picks the page itself; the border colour shows the panel
+  elseif page and (page ~= 1 or tracker:IsShown()) then
     pageLabel:SetText("PAGE " .. page)
   else
     pageLabel:SetText("")
@@ -1088,7 +835,6 @@ function ns.InitButtons()
     hexes[i] = h
   end
   CreateLayers()
-  CreatePetPanel()
   -- the game's page number, inside the minimap under the clock (below the map is the consumables strip);
   -- on a frame above the minimap so the map does not cover it
   local pageFrame = CreateFrame("Frame", nil, vis)
