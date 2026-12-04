@@ -1,8 +1,2 @@
-- New optional button engine (beta, off by default, turn it on in the Appearance tab): 12 panels picked by
-  your target (none, enemy, friend) and the triggers, with Jump, Interact, Cancel and the target menu
-  available on any button.
-- New Binds tab in the settings: drag spells and macros onto the buttons, spells grouped like the
-  spellbook, with ranks and tooltips.
-- The settings window works with the gamepad: D-pad, A, B, and LB / RB for tabs.
-- HexHUD button in the game menu, and a scale slider for the settings window.
-- Removed the experimental pet panels; the game's pet wheels are used.
+- Fixed "ADDON_ACTION_BLOCKED: Frame:Show()" errors from the party frames when someone joined, left or
+  went offline during combat.
