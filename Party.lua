@@ -108,9 +108,11 @@ local function CreateMember(i)
   m.name:SetJustifyH("LEFT")
   m.name:SetWordWrap(false)
 
-  -- clicks: one secure unit button over portrait and bars
+  -- clicks: one secure unit button over portrait and bars. Anchored to the column, not to m: a frame a
+  -- secure button is anchored to becomes protected too, and m:Show() / m:Hide() would be blocked in combat.
   local click = CreateFrame("Button", nil, column, "SecureUnitButtonTemplate")
-  click:SetAllPoints(m)
+  click:SetSize(PORTRAIT + 6 + BAR_W, PORTRAIT)
+  click:SetPoint("TOPLEFT", column, "TOPLEFT", 0, -(i - 1) * GAP)
   click:SetFrameLevel(pf.over:GetFrameLevel() + 6)
   click:SetAttribute("unit", unit)
   click:SetAttribute("*type1", "target")
@@ -133,11 +135,11 @@ end
 local function UpdateMember(m)
   local unit = m.unit
   if not UnitExists(unit) then
-    m:Hide()
+    if m:IsShown() then m:Hide() end
     m.key = nil
     return
   end
-  m:Show()
+  if not m:IsShown() then m:Show() end
   local r, g, b = ClassColor(unit)
   m.health:SetStatusBarColor(r, g, b)
   m.pf.border:SetVertexColor(r, g, b)

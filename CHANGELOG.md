@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed "ADDON_ACTION_BLOCKED: Frame:Show()" errors from the party frames when someone joined, left or
+  went offline during combat.
+
 ## 1.1.0
 
 - New optional button engine (beta, off by default, turn it on in the Appearance tab): 12 panels picked by
