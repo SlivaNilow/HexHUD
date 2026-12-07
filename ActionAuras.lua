@@ -382,6 +382,20 @@ local function MatchAura(spell, buffs, debuffs)
   return nil, "unreadable"
 end
 
+-- The source belongs to Blizzard. Forward its values into another StatusBar,
+-- which can render them even when addon Lua cannot use them in arithmetic.
+local function CopyTrackerProgress(rim)
+  -- Tracker rows are pooled and can be reassigned between action-button updates.
+  if not rim.owner or rim.owner:GetCooldownID() ~= rim.cooldownID then
+    rim:Hide()
+    rim.sourceBar, rim.owner = nil, nil
+    return
+  end
+  local low, high = rim.sourceBar:GetMinMaxValues()
+  rim:SetMinMaxValues(low, high)
+  rim:SetValue(rim.sourceBar:GetValue())
+end
+
 local function CreateAuraArt(button, mask, outline)
   local art = CreateFrame("Frame", nil, button)
   art:SetAllPoints(mask or button)
@@ -397,10 +411,24 @@ local function CreateAuraArt(button, mask, outline)
   art.full:SetAllPoints()
   art.full:SetTexture(texture)
   art.full:Hide()
-  art.countdown = art.active:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-  art.countdown:SetPoint("TOP", art.active, "TOP", 0, -2)
-  art.countdown:SetTextColor(1, 1, 1)
-  art.countdown:Hide()
+  local rim = CreateFrame("StatusBar", nil, art.active)
+  rim:SetAllPoints()
+  rim:EnableMouse(false)
+  local radial = Enum and Enum.StatusBarRenderMode and Enum.StatusBarRenderMode.Radial
+  if radial and rim.SetRenderMode then
+    rim:SetStatusBarTexture(texture)
+    rim:SetRenderMode(radial)
+    rim.mode = "trackerRadial"
+  else
+    -- Clients with only linear bars still drain the outline in step with the tracker.
+    rim:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    ns.Mask(rim, outline, rim:GetStatusBarTexture()):SetAllPoints(rim)
+    rim.mode = "trackerMasked"
+  end
+  rim:SetStatusBarColor(present[1], present[2], present[3], 1)
+  rim:Hide()
+  rim:SetScript("OnUpdate", CopyTrackerProgress)
+  art.trackerRim = rim
   art.absent = art:CreateTexture(nil, "ARTWORK")
   art.absent:SetAllPoints()
   art.absent:SetTexture(texture)
@@ -494,20 +522,6 @@ local function ArmAuraTimer(art, match)
       restricted = restricted or not Plain(startMS) or not Plain(durationMS)
     end
   end
-  local bar = frame and frame.Bar
-  if bar and bar.GetMinMaxValues and bar.GetValue then
-    local low, high = bar:GetMinMaxValues()
-    local remaining = bar:GetValue()
-    if Number(low) and Number(high) and Number(remaining) then
-      if low == 0 and remaining > 0 and remaining <= high then
-        local start = GetTime() + remaining - high
-        if art.start and art.duration == high and math.abs(start - art.start) < 0.15 then start = art.start end
-        return FromStart(start, high, nil, "barTime")
-      end
-    else
-      restricted = true
-    end
-  end
   local instance = match.instance
   if not instance and frame and frame.GetAuraSpellInstanceID then instance = Number(frame:GetAuraSpellInstanceID()) end
   if instance and UA.GetAuraDuration and timer.SetCooldownFromDurationObject then
@@ -523,7 +537,7 @@ local function ArmAuraTimer(art, match)
   return instance and "noDuration" or "noInstance"
 end
 
-local clockRuns = { duration = true, trackerDuration = true, auraTime = true, viewerTime = true, barTime = true, iconTime = true }
+local clockRuns = { duration = true, trackerDuration = true, auraTime = true, viewerTime = true, iconTime = true }
 local function ViewerLabel(candidate)
   if not candidate or not candidate.viewer then return end
   if not candidate.auraOnly then return "панель способностей" end
@@ -543,22 +557,22 @@ local function ChooseClock(art, match)
   return failure, nil, viewer
 end
 
--- Buff bars expose their formatted count directly; icons expose it on their Cooldown.
--- Forward the display string to our label. Its contents are never used as timer data.
-local function MirrorText(art, candidate)
-  local frame = AuraClockFrame(candidate)
-  if not frame then return end
-  local label = frame.GetDurationFontString and frame:GetDurationFontString()
-  if not label then
-    local cd = frame.Cooldown
-    label = cd and cd.GetCountdownFontString and cd:GetCountdownFontString()
+local function TrackerBar(candidate)
+  local frame = candidate.viewer
+  if not candidate.auraOnly or not frame or candidate.duration == 0 then return end
+  local bar = frame.GetBarFrame and frame:GetBarFrame() or frame.Bar
+  if bar and bar.GetMinMaxValues and bar.GetValue then
+    local low, high = bar:GetMinMaxValues()
+    if Plain(low) and Plain(high) and low == high then return end
+    return bar, frame
   end
-  if not label or not label:IsVisible() then return end
-  local ok, value = pcall(label.GetText, label)
-  if not ok or (Plain(value) and (type(value) ~= "string" or value == "")) then return end
-  if pcall(art.countdown.SetText, art.countdown, value) then
-    art.countdown:Show()
-    return true
+end
+
+local function FindTrackerBar(match)
+  if not match.sources then return TrackerBar(match) end
+  for _, candidate in ipairs(match.sources) do
+    local bar, owner = TrackerBar(candidate)
+    if bar then return bar, owner end
   end
 end
 
@@ -566,11 +580,17 @@ local function UpdateAuraArt(art, match)
   if art.match == match and not (match and (match.sources or match.viewer or match.absentIfInactive)) then return end
   art.match = match
   art.full:Hide()
-  art.countdown:Hide()
   art.absent:Hide()
   art.full:SetAlpha(1)
   local timer = art.timer
   timer:SetAlpha(1)
+  local rim = art.trackerRim
+  local sourceBar, owner
+  if match and match ~= missing then sourceBar, owner = FindTrackerBar(match) end
+  if not sourceBar then
+    rim:Hide()
+    rim.sourceBar, rim.owner = nil, nil
+  end
   art.timeSource, art.clockViewer = nil, nil
   if not match or match == missing or match.absentIfInactive then
     timer:Clear()
@@ -591,27 +611,29 @@ local function UpdateAuraArt(art, match)
 
   art.full:SetVertexColor(unpack(present))
   timer:SetSwipeColor(present[1], present[2], present[3], 1)
-  local source, data, viewer = ChooseClock(art, match)
-  art.timeSource, art.clockViewer = source, viewer
-  if clockRuns[source] then
-    -- A zero duration object represents a permanent aura and has no drawable swipe.
-    if data and data.IsZero and art.full.SetAlphaFromBoolean then
-      art.full:SetAlphaFromBoolean(data:IsZero(), 1, 0)
-      art.full:Show()
+  if sourceBar then
+    local cooldownID = owner:GetCooldownID()
+    if rim.sourceBar ~= sourceBar or rim.cooldownID ~= cooldownID then
+      rim.sourceBar, rim.owner, rim.cooldownID = sourceBar, owner, cooldownID
+      art.start = nil
+      timer:Clear()
+      CopyTrackerProgress(rim)
     end
+    rim:Show()
+    art.timeSource, art.clockViewer = rim.mode, "полоса эффектов"
   else
-    art.start = nil
-    timer:Clear()
-    art.full:Show()
-    if source ~= "permanent" then
-      if match.sources then
-        for _, candidate in ipairs(match.sources) do
-          if MirrorText(art, candidate) then
-            art.timeSource, art.clockViewer = "trackerText", ViewerLabel(candidate)
-            break
-          end
-        end
-      elseif MirrorText(art, match) then art.timeSource = "trackerText" end
+    local source, data, viewer = ChooseClock(art, match)
+    art.timeSource, art.clockViewer = source, viewer
+    if clockRuns[source] then
+      -- A zero duration object represents a permanent aura and has no drawable swipe.
+      if data and data.IsZero and art.full.SetAlphaFromBoolean then
+        art.full:SetAlphaFromBoolean(data:IsZero(), 1, 0)
+        art.full:Show()
+      end
+    else
+      art.start = nil
+      timer:Clear()
+      art.full:Show()
     end
   end
   if match.indicator then
@@ -637,6 +659,7 @@ local stateLabels = { aura = "эффект прочитан", viewerAura = "эф
   viewerState = "состояние ведёт трекер", unreadable = "данные недоступны", unclassified = "тип эффекта неизвестен",
   noTarget = "нет подходящей цели" }
 local timeLabels = { duration = "таймер ауры", auraTime = "время ауры", viewerTime = "время эффекта из трекера",
+  trackerRadial = "рамка по кругу от полосы Blizzard", trackerMasked = "рамка по заполнению полосы Blizzard",
   trackerDuration = "рамка по объекту таймера Blizzard",
   trackerText = "отсчёт с виджета Blizzard",
   iconTime = "таймер иконки", barTime = "таймер полосы", permanent = "без срока",
