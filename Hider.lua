@@ -196,6 +196,8 @@ end
 local function RegisterActionBars()
   local _, bars = ns.DesktopBarOptions(1)
   for _, bar in ipairs(bars) do RegisterNativeFade("actionbars", _G[bar[5]]) end
+  RegisterNativeFade("actionbars", _G.PetActionBar or _G.PetActionBarFrame)
+  RegisterNativeFade("actionbars", _G.StanceBar or _G.StanceBarFrame or _G.ShapeshiftBarFrame)
   if not ns.isRetail then RegisterNativeFade("actionbars", _G.GamepadMainActionBarFrame) end
 end
 
@@ -254,7 +256,7 @@ function ns.InitHider()
   ns.On("PLAYER_ENTERING_WORLD", RegisterActionBars)
   ns.On("PLAYER_ENTERING_WORLD", RegisterAuraDisplays)
   ns.On("ADDON_LOADED", function(_, name)
-    if name == "Blizzard_GamepadActionBars" then RegisterActionBars() end
+    if name == "Blizzard_GamepadActionBars" or name == "Blizzard_ActionBar" then RegisterActionBars() end
     if name == "Blizzard_CooldownViewer" then RegisterAuraDisplays() end
   end)
 end
