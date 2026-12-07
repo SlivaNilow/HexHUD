@@ -140,6 +140,7 @@ local english = {
   ["Имя профиля"] = "Profile name",
   ["Профиль %d"] = "Profile %d",
   ["Профиль с таким именем уже есть."] = "A profile with that name already exists.",
+  ["Удалить профиль «%s»?"] = "Delete the profile ‘%s’?",
   ["Имя до 24 символов. Русские и латинские буквы, цифры, пробел, дефис и подчёркивание."] = "Use up to 24 characters. Russian or Latin letters, digits, spaces, hyphens and underscores.",
   ["Выберите раскладку и нажмите «Новый профиль»."] = "Choose a layout and select New profile.",
   ["Включите панели HexHUD во вкладке «Бинды»."] = "Enable HexHUD panels on the Bindings tab.",

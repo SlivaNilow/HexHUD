@@ -30,7 +30,7 @@ local fadeConditions = {
   { "В бою", "combat" }, { "Вне боя", "outofcombat" }, { "В группе", "party" }, { "В рейде", "raid" },
 }
 
-local panel, reload, reset, status
+local panel, reload, reset, status, profileDeletePrompt
 local loadedModules = {}
 local refreshers = {}
 local refreshing, confirmReset
@@ -358,12 +358,53 @@ local function BuildGamepadProfiles(page, SelectLayout)
   empty:SetPoint("TOPLEFT", 0, -269)
   local buttons, lastSelected = {}, nil
 
+  local prompt = CreateFrame("Frame", nil, page)
+  prompt:SetAllPoints()
+  prompt:SetFrameLevel(page:GetFrameLevel() + 60)
+  prompt:EnableMouse(true)
+  prompt:Hide()
+  profileDeletePrompt = prompt
+  page:HookScript("OnHide", function() prompt:Hide() end)
+
+  local dialog = CreateFrame("Frame", nil, prompt, "BackdropTemplate")
+  dialog:SetSize(364, 100)
+  dialog:SetPoint("CENTER")
+  dialog:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+  dialog:SetBackdropColor(0.06, 0.07, 0.10, 1)
+  dialog:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
+  local question = Text(dialog, "", "GameFontNormalLarge")
+  question:SetPoint("TOP", 0, -13)
+  question:SetWidth(334)
+  question:SetWordWrap(true)
+  local cancel = Button(dialog, "Отмена", 113)
+  cancel:SetPoint("BOTTOM", -62, 12)
+  cancel:SetScript("OnClick", function() prompt:Hide() end)
+  local confirm = Button(dialog, "Удалить", 113)
+  confirm:SetPoint("BOTTOM", 62, 12)
+  local pendingID, pendingProfile
+  prompt:SetScript("OnHide", function() pendingID, pendingProfile = nil, nil end)
+  confirm:SetScript("OnClick", function()
+    local id, profile = pendingID, pendingProfile
+    prompt:Hide()
+    local profiles = ns.db.gamepadCustomProfiles
+    if InCombatLockdown() or not id or profiles[id] ~= profile then return end
+    local selected = ns.SelectedGamepadProfile()
+    table.remove(profiles, id)
+    if selected == id then
+      SelectLayout(profile.layout)
+    elseif selected and selected > id then
+      SelectLayout("custom", selected - 1)
+    else
+      ns.RefreshOptions()
+    end
+  end)
+
   local function ProfileButton(id)
     local index = id - 1
-    local button = Button(content, "", 166)
+    local button = Button(content, "", 138)
     button:SetPoint("TOPLEFT", (index % columns) * stepX, -math.floor(index / columns) * stepY)
     local caption = button:GetFontString()
-    caption:SetWidth(152)
+    caption:SetWidth(126)
     caption:SetWordWrap(false)
     button:SetScript("OnClick", function() SelectLayout("custom", id) end)
     button:SetScript("OnEnter", function(self)
@@ -375,6 +416,16 @@ local function BuildGamepadProfiles(page, SelectLayout)
     button:SetScript("OnLeave", function()
       if not GameTooltip:IsForbidden() then GameTooltip:Hide() end
     end)
+    local remove = Button(button, "×", 24)
+    remove:SetPoint("LEFT", button, "RIGHT", 4, 0)
+    remove:SetScript("OnClick", function()
+      local profile = ns.db.gamepadCustomProfiles[id]
+      if not profile or InCombatLockdown() then return end
+      pendingID, pendingProfile = id, profile
+      question:SetText(T("Удалить профиль «%s»?"):format(ns.GamepadProfileName(profile)))
+      prompt:Show()
+    end)
+    button.remove = remove
     return button
   end
 
@@ -394,6 +445,7 @@ local function BuildGamepadProfiles(page, SelectLayout)
       button.profileName = ns.GamepadProfileName(profile)
       button:SetText(button.profileName)
       button:SetEnabled(enabled)
+      button.remove:SetEnabled(not InCombatLockdown())
       if id == selected then button:LockHighlight() else button:UnlockHighlight() end
       button:Show()
     end
@@ -734,7 +786,10 @@ local function CreateOptions()
     Select(index)
   end
   refreshers[#refreshers + 1] = RefreshTabs
-  panel.navMenu = function() return ns.BindsMenu and ns.BindsMenu() end
+  panel.navMenu = function()
+    if profileDeletePrompt and profileDeletePrompt:IsVisible() then return profileDeletePrompt end
+    return ns.BindsMenu and ns.BindsMenu()
+  end
   ns.ShowOptionsTab = function(index)
     if not panel:IsShown() then panel:Show() end
     Select(index)
