@@ -57,6 +57,8 @@ local function GamepadFailureState()
     input = InputState(),
     page = TraceValue(pu and pu.PageTracker and pu.PageTracker.currentPage),
     layer = TraceValue(pu and ns.BarLayer(pu.activeBar, pu)),
+    savedLayout = TraceValue(ns.db.gamepadPanelLayout),
+    appliedLayout = TraceValue(ns.GetGamepadPanelLayout and ns.GetGamepadPanelLayout()),
     customPanel = TraceValue(ns.EngineView and ns.EngineView()),
     coreBindingsOnly = ReadGamepadValue(manager and manager.IsOnlyCoreBindingSetActive, manager),
     rbBinding = ReadGamepadValue(GetBindingAction, "PADRSHOULDER", true),

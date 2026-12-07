@@ -21,6 +21,7 @@ ns.ENGINE_SPECIAL_KEYS, ns.ENGINE_SPECIAL_FACE, ns.ENGINE_SPECIAL_LABEL = SPECIA
 local header, pending, yielding
 local slotRefreshQueued
 local slots, specials = {}, {}
+local mouseButtons = {}
 
 local function Setting(name, create)
   local engine = ns.db.engine
@@ -155,7 +156,6 @@ local UPDATE = [[
     end
     self:SetAttribute("l2", nil)
     self:SetAttribute("r2", nil)
-    self:RunAttribute("mouse-row")
     for i = 1, 8 do self:GetFrameRef("action" .. i):EnableMouse(false) end
     self:SetAttribute("view", nil)
     return
@@ -170,8 +170,6 @@ local UPDATE = [[
   local layer = "base"
   if l2 and r2 then layer = "LR" elseif l2 then layer = "L" elseif r2 then layer = "R" end
   local key = (self:GetAttribute("use-" .. mode) or mode) .. "-" .. layer
-  local full = self:GetAttribute("full-layout")
-  self:RunAttribute("mouse-row", full and layer or nil)
   for i = 1, 8 do
     local pad = self:GetAttribute("key" .. i)
     local special = self:GetAttribute("special-" .. key .. "-" .. i)
@@ -179,7 +177,7 @@ local UPDATE = [[
     local slot = not special and (self:GetAttribute("slot-" .. key .. "-" .. i) or 0) or 0
     proxy:SetAttribute("type", slot > 0 and "action" or nil)
     proxy:SetAttribute("action", slot > 0 and slot or nil)
-    proxy:EnableMouse(not full and proxy:GetAttribute("mouse-ready") == true)
+    proxy:EnableMouse(proxy:GetAttribute("mouse-ready") == true)
     if special == "jump" then
       self:SetBinding(false, pad, "JUMP")
     elseif special and self:GetAttribute("gamebutton-" .. special) then
@@ -191,21 +189,6 @@ local UPDATE = [[
     end
   end
   self:SetAttribute("view", key)
-]]
-
--- The display rows keep fixed anchors. Only the live row delegates mouse clicks
--- to the same secure action buttons used by the controller.
-local MOUSE_ROW = [[
-  local layer = ...
-  local previous = self:GetAttribute("mouse-layer")
-  if layer == previous then return end
-  for i = 1, 8 do
-    local old = previous and self:GetFrameRef("mouse-" .. previous .. i)
-    local new = layer and self:GetFrameRef("mouse-" .. layer .. i)
-    if old then old:EnableMouse(false) end
-    if new then new:EnableMouse(true) end
-  end
-  self:SetAttribute("mouse-layer", layer or nil)
 ]]
 
 local TRIGGER = [[
@@ -224,7 +207,12 @@ local REFRESH = [[
 ]]
 
 local function Push()
-  header:SetAttribute("full-layout", ns.GetGamepadPanelLayout() ~= "single")
+  -- The full layouts are artwork. Keep the original mouse hitboxes from
+  -- intercepting clicks while their cells are covered by the full layout.
+  local mouseReady = ns.GetGamepadPanelLayout() == "single"
+  for _, button in ipairs(mouseButtons) do
+    if button:GetAttribute("mouse-ready") ~= mouseReady then button:SetAttribute("mouse-ready", mouseReady) end
+  end
   for set in pairs(PAGES) do
     header:SetAttribute("use-" .. set, ns.GamepadPageInUse(set))
     for layer in pairs(LAYERS) do
@@ -245,11 +233,10 @@ local function Create()
   if header then return true end
   local pu = ns.GamepadPageUnit()
   local bars = pu and pu.actionBars
-  if not (bars and bars.topBar and ns.EngineDisplayButtons and ns.EngineFullRows and RegisterStateDriver) then return false end
+  if not (bars and bars.topBar and ns.EngineDisplayButtons and RegisterStateDriver) then return false end
 
   header = CreateFrame("Frame", "HexHUDEngine", UIParent, "SecureHandlerStateTemplate")
   header:SetAttribute("update", UPDATE)
-  header:SetAttribute("mouse-row", MOUSE_ROW)
   header:SetAttribute("_onstate-mode", [[ self:RunAttribute("update") ]])
   header:SetAttribute("_onstate-refresh", [[ self:RunAttribute("update") ]])
   header:SetFrameRef("triggers", CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate"))
@@ -265,22 +252,10 @@ local function Create()
       button:SetAllPoints(cell)
       button:SetFrameStrata("MEDIUM")
       button:SetFrameLevel(30)
-      button:SetAttribute("mouse-ready", true)
+      mouseButtons[#mouseButtons + 1] = button
     end
     button:EnableMouse(false)
     header:SetFrameRef("action" .. i, button)
-    for layer, row in pairs(ns.EngineFullRows) do
-      local target = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
-      target:SetAllPoints(row[i])
-      target:SetFrameStrata("MEDIUM")
-      target:SetFrameLevel(30)
-      target:RegisterForClicks("AnyDown", "AnyUp")
-      target:SetAttribute("useOnKeyDown", true)
-      target:SetAttribute("type", "click")
-      target:SetAttribute("clickbutton", button)
-      target:EnableMouse(false)
-      header:SetFrameRef("mouse-" .. layer .. i, target)
-    end
   end
   for special, i in pairs(SPECIAL_FACE) do
     local button = ns.GameButton(bars.topBar, ns.SLOTS[i])

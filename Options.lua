@@ -281,15 +281,23 @@ local function BuildGamepad(page)
       ns.db.gamepadScale = percent / 100
       ns.ApplyGamepadScale()
     end)
-  Dropdown(page, 266, -48, "Раскладка панели", {
-    { "single", "Одна панель" },
-    { "matrix", "Матрица 4×8" },
-    { "cross", "Компактный крест" },
-  }, function() return ns.db.gamepadPanelLayout end, function(layout)
-    ns.db.gamepadPanelLayout = layout
-    ns.ApplyGamepadPanelLayout()
-    ns.RefreshOptions()
-  end)
+  Text(page, "Раскладка панели"):SetPoint("TOPLEFT", 0, -54)
+  for _, choice in ipairs({
+    { "single", "Одна панель", 135, 112 },
+    { "matrix", "Матрица 4×8", 254, 112 },
+    { "cross", "Компактный крест", 373, 136 },
+  }) do
+    local layout = choice[1]
+    local button = Button(page, choice[2], choice[4])
+    button:SetPoint("TOPLEFT", choice[3], -50)
+    button:SetScript("OnClick", function()
+      ns.db.gamepadPanelLayout = layout
+      ns.RefreshOptions()
+    end)
+    refreshers[#refreshers + 1] = function()
+      if ns.db.gamepadPanelLayout == layout then button:LockHighlight() else button:UnlockHighlight() end
+    end
+  end
   local binds = CreateFrame("Frame", nil, page)
   binds:SetPoint("TOPLEFT", 0, -99)
   binds:SetPoint("BOTTOMRIGHT")
@@ -574,6 +582,7 @@ local function CreateOptions()
   panel:SetScript("OnHide", function()
     panel:StopMovingOrSizing()
     confirmReset = nil
+    if not ns.isRetail and ns.ApplyGamepadPanelLayout then C_Timer.After(0, ns.ApplyGamepadPanelLayout) end
   end)
   -- after the window's own show / hide scripts, which would replace its hooks (Nav.lua)
   if ns.NavAttach then ns.NavAttach(panel) end

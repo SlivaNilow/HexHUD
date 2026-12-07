@@ -138,6 +138,10 @@ function ns.ApplyGamepadShoulderArt()
   end
 end
 
+local function CustomPanelsEnabled()
+  return type(ns.db.engine) == "table" and ns.db.engine.enabled
+end
+
 local scaleFrame, nativeScale, appliedScale
 function ns.ApplyGamepadScale()
   if InCombatLockdown() then return end
@@ -151,6 +155,7 @@ function ns.ApplyGamepadScale()
     cluster:SetPoint("CENTER", main, "CENTER")
     panelAnchor = main
   end
+  if CustomPanelsEnabled() then return end
   local scale = main:GetScale()
   if type(scale) ~= "number" or (issecretvalue and issecretvalue(scale)) then return end
   if main ~= scaleFrame or not appliedScale or math.abs(scale - appliedScale) > 0.001 then
@@ -246,6 +251,7 @@ end
 local function SkinNativeGamepadBar()
   if InCombatLockdown() then return end
   ns.ApplyGamepadScale()
+  if CustomPanelsEnabled() then return end
   local pu = PageUnit()
   if not pu then return end
   local function SkinBar(bar)
@@ -763,6 +769,7 @@ end
 
 function ns.ApplyGamepadPanelLayout()
   if not fullFrame or InCombatLockdown() then return end
+  if HexHUDOptions and HexHUDOptions:IsShown() then return end
   local desired = ns.db.gamepadPanelLayout
   if desired ~= "matrix" and desired ~= "cross" then desired = "single" end
   if desired == panelLayout then return end
@@ -1049,8 +1056,7 @@ local function Follow(elapsed)
   local editing = ns.IsLayoutEditing()
   local topBar = pu and pu.actionBars and pu.actionBars.topBar
   local bar = pu and (pu.activeBar or (editing and topBar))
-  local enabled = type(ns.db.engine) == "table" and ns.db.engine.enabled
-  local useHoneycomb = enabled and main and main == panelAnchor and main:IsVisible() and pu
+  local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor and main:IsVisible() and pu
   if not useHoneycomb or (not bar and not editing) then
     -- A gap between native bars leaves the cells empty without flashing the stock artwork.
     NativeArtwork(useHoneycomb and pu or nil)
