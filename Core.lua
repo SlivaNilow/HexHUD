@@ -41,6 +41,7 @@ ns.defaults = {
   locked = true,
   gamepadScale = 1,
   gamepadPanelLayout = "single",
+  gamepadPanelSpots = {},
   glyphs = "auto",
   glyphStyle = "color",
   classSpots = {},

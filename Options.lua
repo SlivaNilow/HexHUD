@@ -302,10 +302,10 @@ local function BuildGamepad(page)
       end
     end
   end
-  local positionShortcuts = Button(page, "Двигать LB+LT и RB+RT", 192)
-  positionShortcuts:SetPoint("TOPLEFT", 470, -63)
-  positionShortcuts:SetScript("OnClick", function()
-    if ns.BeginClassButtonPlacement() then panel:Hide() end
+  local positionPanels = Button(page, "Расставить панели и метки", 194)
+  positionPanels:SetPoint("TOPLEFT", 470, -63)
+  positionPanels:SetScript("OnClick", function()
+    if ns.BeginPanelPlacement() then panel:Hide() end
   end)
   local binds = CreateFrame("Frame", nil, page)
   binds:SetPoint("TOPLEFT", 0, -125)
@@ -315,7 +315,7 @@ local function BuildGamepad(page)
   refreshers[#refreshers + 1] = function()
     local enabled = CustomGamepadPanelsEnabled()
     binds:SetShown(enabled)
-    positionShortcuts:SetShown(enabled)
+    positionPanels:SetShown(enabled)
   end
 end
 
