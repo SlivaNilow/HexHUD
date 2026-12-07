@@ -99,13 +99,14 @@ local fullRows = {}
 local panelLayout = "single"
 local singlePanelMouse = true
 local FULL_SIZE = 34
+local BASE_ROW_OFFSET = 0.43
 -- Cross panel centers from the sketch, in units of the distance between
 -- the D-pad and face-button groups within a panel.
 local FULL_LAYERS = {
-  { "base", "База", 0, 0.43 },
+  { "base", "База", 0, BASE_ROW_OFFSET },
   { "L", "L2", -1.74, 0 },
   { "R", "R2", 1.74, 0 },
-  { "LR", "L2+R2", 0, -0.43 },
+  { "LR", "L2+R2", 0, -BASE_ROW_OFFSET },
 }
 local DIAMOND_X, DIAMOND_Y = { -0.83, 0, 0.83, 0 }, { 0, 0.48, 0, -0.48 }
 local CROSS_PAIR_X = 1.39
@@ -747,7 +748,7 @@ local function PlaceFullRows()
       y = (2.5 - i) * step
     elseif raised then
       if layer == "L" then x = -LOWER_PANEL_STEP elseif layer == "R" then x = LOWER_PANEL_STEP end
-      y = (layer == "base" and 0.43 or -0.43) * CROSS_PAIR_DISTANCE
+      y = (layer == "base" and BASE_ROW_OFFSET or -BASE_ROW_OFFSET) * CROSS_PAIR_DISTANCE
     else
       x = crossX * CROSS_PAIR_DISTANCE
       y = crossY * CROSS_PAIR_DISTANCE
@@ -907,14 +908,11 @@ end
 local function ElementPos(e)
   local p = Spots()[e.id]
   if type(p) == "table" and p.x and p.y then return p.x, p.y end
-  if panelLayout == "raised" then
-    return e.x < 0 and -LOWER_PANEL_STEP or LOWER_PANEL_STEP, FULL_SIZE - CLASS_OFFSET_Y
-  end
-  if panelLayout == "cross" then
-    -- Fit the class buttons just outside the bottom panel, below the wings.
-    local bottomPanelHalfWidth = (CROSS_PAIR_X + DIAMOND_X[3] + 0.5) * FULL_SIZE
-    local x = bottomPanelHalfWidth + e.frame.size / 2 + 6
-    return e.x < 0 and -x or x, -56 - CLASS_OFFSET_Y
+  if panelLayout == "cross" or panelLayout == "raised" then
+    local baseHalfWidth = (CROSS_PAIR_X + DIAMOND_X[3] + 0.5) * FULL_SIZE
+    local x = baseHalfWidth + e.frame.size / 2 + 6
+    local y = BASE_ROW_OFFSET * CROSS_PAIR_DISTANCE + DIAMOND_Y[2] * FULL_SIZE
+    return e.x < 0 and -x or x, y - CLASS_OFFSET_Y
   end
   if panelLayout ~= "single" then
     return e.x < 0 and -193 or 193, -56 - CLASS_OFFSET_Y
