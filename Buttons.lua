@@ -631,7 +631,6 @@ local function SetLayerVisual(layer)
   local c = ns.LAYER_COLORS[layer] or ns.LAYER_COLORS.other
   for _, h in ipairs(hexes) do
     h.border:SetVertexColor(c[1], c[2], c[3])
-    h.glow:SetVertexColor(c[1], c[2], c[3])
   end
 end
 
@@ -649,9 +648,6 @@ local function CreateHex(name, info, size, parent)
   h.proc:SetDrawLayer("BACKGROUND", -2)
   h.proc:Hide()
   h.procAnim = ns.AddPulse(h.proc)
-  h.glow = ns.Tex(h, "BACKGROUND", "hex_glow", size * 1.6, size * 1.6, 1, 1, 1, 0, "ADD")
-  h.glow:SetDrawLayer("BACKGROUND", -1)
-  h.flash = ns.AddFlash(h.glow)
 
   h.icon = h:CreateTexture(nil, "ARTWORK")
   h.icon:SetSize(size - 5, size - 5)
@@ -680,6 +676,10 @@ local function CreateHex(name, info, size, parent)
   h.pushed = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.14, "ADD")
   h.pushed:Hide()
   h.border = ns.Tex(over, "OVERLAY", ns.HexBorder(size), size, size, 1, 0.77, 0.3)
+  h.pressRim = ns.Tex(over, "OVERLAY", ns.HexBorder(size), size, size, 1, 1, 1, 0.65, "ADD")
+  h.pressRim:SetDrawLayer("OVERLAY", 1)
+  h.pressRim:SetAlpha(0)
+  h.flash = ns.AddFlash(h.pressRim)
 
   h.count = over:CreateFontString(nil, "OVERLAY", size < 40 and "NumberFontNormalSmall" or "NumberFontNormal")
   h.count:SetPoint("TOP", 0, -4)
@@ -721,7 +721,7 @@ local function SetFullCellShape(h, octagonal)
   h.border:SetTexture(ns.MEDIA .. border)
   h.active:SetTexture(ns.MEDIA .. border)
   h.proc:SetTexture(ns.MEDIA .. glow)
-  h.glow:SetTexture(ns.MEDIA .. glow)
+  h.pressRim:SetTexture(ns.MEDIA .. border)
   h.sheen:SetTexture(ns.MEDIA .. (octagonal and "minimap_8_sheen" or "hex_sheen"))
   h.inner:SetShown(not octagonal)
   h.auraOutline = octagonal and "minimap_8_ring" or "hex_border_s"
@@ -990,6 +990,7 @@ end
 local lastBar, lastLayer, lastView, lastShown
 local wait = 0
 local hiddenPageUnit, pageAlpha
+local lootOpen
 
 -- Hide the native artwork together (buttons, class prompts and shoulder decorations).
 -- The game still owns the frame, page and bindings.
@@ -1037,8 +1038,8 @@ local function ControllerDown(i)
   return ok and not (issecretvalue and issecretvalue(down)) and down == true
 end
 
-local function ShowFullRows(view, topBar)
-  local set, activeLayer = view:match("^(%a+)%-(%a+)$")
+local function ShowFullRows(view, topBar, activeLayer)
+  local set = view:match("^(%a+)%-")
   for layer, row in pairs(fullRows) do
     local key = set .. "-" .. layer
     local color = ns.LAYER_COLORS[ns.EngineColor(key)]
@@ -1047,7 +1048,6 @@ local function ShowFullRows(view, topBar)
     if active then row.label:SetTextColor(unpack(color)) else row.label:SetTextColor(0.8, 0.83, 0.88) end
     for _, h in ipairs(row) do
       h.border:SetVertexColor(unpack(color))
-      h.glow:SetVertexColor(unpack(color))
     end
     RenderEngineRow(row, key, topBar)
   end
@@ -1056,8 +1056,9 @@ end
 local function Follow(elapsed)
   local pu, main = PageUnit()
   local editing = ns.IsLayoutEditing()
+  local looting = lootOpen or (LootFrame and LootFrame:IsShown())
   local topBar = pu and pu.actionBars and pu.actionBars.topBar
-  local bar = pu and (pu.activeBar or (editing and topBar))
+  local bar = pu and (pu.activeBar or ((editing or looting) and topBar))
   local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor and main:IsVisible() and pu
   if not useHoneycomb or (not bar and not editing) then
     -- A gap between native bars leaves the cells empty without flashing the stock artwork.
@@ -1083,7 +1084,10 @@ local function Follow(elapsed)
   local layer = BarLayer(bar, pu)
   local view = not editing and type(layer) == "number" and ns.EngineView() or nil
   if view and topBar then bar = topBar end
-  local fullView = panelLayout ~= "single" and (view or (editing and ns.EnginePreviewView())) or nil
+  -- A window can temporarily own the keys even though the player is still
+  -- using the same normal action bar. Keep the selected artwork in place.
+  local showFull = panelLayout ~= "single" and (editing or looting or type(layer) == "number")
+  local fullView = showFull and (view or ns.EnginePreviewView()) or nil
   local full = fullView ~= nil
   if full ~= ns.EngineFullPanelVisible then
     ns.EngineFullPanelVisible = full
@@ -1096,10 +1100,11 @@ local function Follow(elapsed)
   if not (issecretvalue and issecretvalue(alpha)) then cluster:SetAlpha(alpha) end
   NativeArtwork(pu)
   -- Short taps are only visible for a few frames.
+  local activeLayer
   if full then
-    local active = view and view:match("%-(%a+)$")
+    if not looting and view then activeLayer = view:match("%-(%a+)$") end
     for key, row in pairs(fullRows) do
-      for i, h in ipairs(row) do SetPressed(h, key == active and ControllerDown(i) or false) end
+      for i, h in ipairs(row) do SetPressed(h, key == activeLayer and ControllerDown(i) or false) end
     end
   else
     for i, h in ipairs(hexes) do
@@ -1118,7 +1123,7 @@ local function Follow(elapsed)
   UpdateLayers(pu)
   if full then
     lastBar = bar
-    ShowFullRows(fullView, topBar)
+    ShowFullRows(fullView, topBar, activeLayer or (editing and "base"))
     pageLabel:SetText("")
     return
   end
@@ -1179,6 +1184,9 @@ function ns.InitNativeGamepadSkin()
   CreateLayers()
   ns.ApplyGamepadPanelLayout()
   ns.On("PLAYER_REGEN_ENABLED", ns.ApplyGamepadPanelLayout)
+  ns.On("LOOT_OPENED", function() lootOpen = true end)
+  ns.On("LOOT_CLOSED", function() lootOpen = nil end)
+  ns.On("PLAYER_ENTERING_WORLD", function() lootOpen = nil end)
   pageLabel = cluster:CreateFontString(nil, "OVERLAY")
   pageLabel:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
   pageLabel:SetPoint("BOTTOM", hexes[2], "TOP", 0, 2)
