@@ -901,6 +901,12 @@ local function ElementPos(e)
   if panelLayout == "raised" then
     return e.x < 0 and -LOWER_PANEL_STEP or LOWER_PANEL_STEP, FULL_SIZE - CLASS_OFFSET_Y
   end
+  if panelLayout == "cross" then
+    -- Fit the class buttons just outside the bottom panel, below the wings.
+    local bottomPanelHalfWidth = (CROSS_PAIR_X + DIAMOND_X[3] + 0.5) * FULL_SIZE
+    local x = bottomPanelHalfWidth + e.frame.size / 2 + 6
+    return e.x < 0 and -x or x, -56 - CLASS_OFFSET_Y
+  end
   if panelLayout ~= "single" then
     return e.x < 0 and -193 or 193, -56 - CLASS_OFFSET_Y
   end
