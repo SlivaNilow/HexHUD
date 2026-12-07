@@ -847,7 +847,7 @@ end
 
 -- ---------- following the game (main honeycomb) ----------
 
-local lastBar, lastLayer, lastShown
+local lastBar, lastLayer, lastView, lastShown
 local wait = 0
 local hiddenPageUnit, pageAlpha
 
@@ -874,16 +874,13 @@ local function Follow(elapsed)
   local pu, main = PageUnit()
   local bar = pu and pu.activeBar
   local enabled = type(ns.db.engine) == "table" and ns.db.engine.enabled
-  local view = ns.EngineView()
-  local shown = enabled and main and main:IsVisible() and bar and not ns.IsLayoutEditing()
-    and not (GameMenuFrame and GameMenuFrame:IsShown()) and not (HexHUDOptions and HexHUDOptions:IsShown())
-  -- Give native targeting, possession and the other special bars their own presentation.
-  shown = shown and (view ~= nil or type(BarLayer(bar, pu)) == "number") or false
-  if not shown then
+  local useHoneycomb = enabled and main and main:IsVisible() and pu and not ns.IsLayoutEditing()
+  if not useHoneycomb or not bar then
+    -- A gap between native bars leaves the cells empty without flashing the stock artwork.
+    NativeArtwork(useHoneycomb and pu or nil)
     if lastShown ~= false then
       cluster:SetAlpha(0)
-      NativeArtwork(nil)
-      ns.EnginePanelVisible, lastShown, lastBar = nil, false, nil
+      ns.EnginePanelVisible, lastShown, lastBar, lastView = nil, false, nil, nil
       ns.SetLayersUnlocked(layersUnlocked)
     end
     return
@@ -897,6 +894,10 @@ local function Follow(elapsed)
       h.eslot, h.sbtn, h.btn = nil, nil, nil
     end
   end
+  -- LB/RB and the class wheels give input back to the game. The honeycomb
+  -- mirrors that active bar even if the secure engine still reports its old view.
+  local layer = BarLayer(bar, pu)
+  local view = type(layer) == "number" and ns.EngineView() or nil
   local topBar = pu.actionBars and pu.actionBars.topBar
   if view and topBar then bar = topBar end
   -- Follow the native fade without inheriting the alpha used to suppress PageUnit.
@@ -922,10 +923,9 @@ local function Follow(elapsed)
 
   -- 20 times a second: did the bar, a slot or a special icon change?
   wait = wait - elapsed
-  if wait > 0 then return end
+  if wait > 0 and bar == lastBar and view == lastView then return end
   wait = 0.05
-
-  local layer = BarLayer(bar, pu)
+  lastView = view
   UpdateLayers(pu)
   local visual = view and ns.EngineColor(view) or layer
   if bar ~= lastBar or visual ~= lastLayer then
