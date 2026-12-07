@@ -418,10 +418,12 @@ local function CreateAuraArt(button, mask, outline)
   if radial and rim.SetRenderMode then
     rim:SetStatusBarTexture(texture)
     rim:SetRenderMode(radial)
+    rim:GetStatusBarTexture():SetRadialProgressBarReverse(true)
     rim.mode = "trackerRadial"
   else
     -- Clients with only linear bars still drain the outline in step with the tracker.
     rim:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    rim:SetReverseFill(true)
     ns.Mask(rim, outline, rim:GetStatusBarTexture()):SetAllPoints(rim)
     rim.mode = "trackerMasked"
   end
