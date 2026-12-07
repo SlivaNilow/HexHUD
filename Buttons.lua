@@ -438,6 +438,15 @@ end
 
 -- ---------- appearance ----------
 
+local function PlaceGlyphBadge(h)
+  local badge = h.badge
+  -- Keep matrix badges clear of the lower rim, including the thicker aura outline.
+  local drop = h.octagonal and 0.24 or 0.31
+  badge:ClearAllPoints()
+  -- Anchor offsets are in the badge's own scaled units.
+  badge:SetPoint("CENTER", h, "CENTER", 0, -h.size * drop / badge:GetScale())
+end
+
 local function SetGlyph(h)
   local s, badge = h.info, h.badge
   if s.noBadge then -- the small LB+LT / RB+RT hexes: no glyph
@@ -468,11 +477,9 @@ local function SetGlyph(h)
   badge.tex:SetVertexColor(r, g, bl)
   badge.text:SetTextColor(r, g, bl)
   badge.ring:SetVertexColor(r, g, bl, style == "mono" and 0.5 or 0.9)
-  -- smaller badge: its anchor offset is in its own (scaled) units, so divide to keep it in place
   local scale = style == "small" and 0.75 or 1
   badge:SetScale(scale)
-  badge:ClearAllPoints()
-  badge:SetPoint("CENTER", h, "CENTER", 0, -h.size * 0.31 / scale)
+  PlaceGlyphBadge(h)
   badge:SetAlpha(style == "off" and 0 or 1)
 end
 
@@ -820,7 +827,7 @@ end
 
 local function SetFullCellShape(h, octagonal)
   local shape = octagonal and "minimap_8_mask" or "hex"
-  local border = octagonal and "minimap_8_border" or ns.HexBorder(h.size)
+  local border = octagonal and "action_octagon_border" or ns.HexBorder(h.size)
   local glow = octagonal and "minimap_8_glow" or "hex_glow"
   h.bg:SetTexture(ns.MEDIA .. shape)
   h.SquareMask:SetTexture(ns.MEDIA .. shape, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
@@ -832,7 +839,9 @@ local function SetFullCellShape(h, octagonal)
   h.pressRim:SetTexture(ns.MEDIA .. border)
   h.sheen:SetTexture(ns.MEDIA .. (octagonal and "minimap_8_sheen" or "hex_sheen"))
   h.inner:SetShown(not octagonal)
-  h.auraOutline = octagonal and "minimap_8_ring" or "hex_border_s"
+  h.auraOutline = octagonal and "action_octagon_aura" or "hex_border_s"
+  h.octagonal = octagonal
+  PlaceGlyphBadge(h)
 end
 
 local function PlaceSinglePanel()
