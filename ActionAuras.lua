@@ -157,7 +157,11 @@ function ns.InitActionAuras()
     end
 
     local pu = ns.GamepadPageUnit()
-    if pu then
+    if ns.EnginePanelVisible then
+      for _, button in ipairs(ns.EngineDisplayButtons) do
+        Visit(button, button.SquareMask, "hex", button.actionSlot)
+      end
+    elseif pu then
       local function VisitGamepad(bar)
         for _, info in ipairs(ns.SLOTS) do
           local button = ns.GameButton(bar, info)

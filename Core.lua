@@ -1,11 +1,9 @@
 -- HexHUD: HexPad's honeycomb look as a pure skin over the game's own gamepad UI.
 --
 -- Rules this addon keeps, so it can never break the game the way HexPad did:
---   * no key bindings, with two opt-outs you can turn off: Select opens the world map (MapKey.lua) and the
---     automatic selection of native gamepad pages by target (Engine.lua); everything else stays the
---     game's, LB / RB and the pet and stance wheels always
---   * secure buttons only for the mouse (click a portrait to target it / right-click for its menu, click a
---     hex to cast what it shows); they are only changed out of combat, and the root only moves out of combat
+--   * the optional Select binding (MapKey.lua) and gamepad panels (Engine.lua) use override bindings.
+--     The panel engine uses its own state and releases the controls for native targeting and special bars.
+--   * the HUD root moves out of combat; protected actions go through secure buttons and state handlers.
 --   * no SetParent / UnregisterAllEvents / hooksecurefunc on the game's frames, no global functions replaced
 --   * game frames we draw over are only made transparent (SetAlpha), see Hider.lua
 --   * the only game frames that move are the Minimap (into the hexagon) and its tracking button; the minimap

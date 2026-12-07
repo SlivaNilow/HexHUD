@@ -1,4 +1,4 @@
--- The binds window edits the game's three gamepad pages, each with four trigger layers.
+-- Edit HexHUD's three target sets, with four trigger layers per set.
 
 local _, ns = ...
 local T = ns.OptionsText
@@ -25,10 +25,9 @@ local ROWS = {
   { layer = "LR", title = "L2+R2", desc = "зажаты оба триггера", color = 4 },
 }
 local KEY_NAMES = { "влево", "вверх", "вправо", "вниз", "X", "Y", "B", "A" }
-local BASE_ACTIONS = { [5] = "Взаимод.", [6] = "Меню цели", [7] = "Отмена", [8] = "Прыжок" }
-
 local window, status, listChild
 local copyButton, copyPicker, copyMenu
+local actionMenu, ShowActionMenu
 local copySources = {}
 local copying
 local slotButtons, tabButtons, listRows = {}, {}, {}
@@ -84,16 +83,16 @@ end
 
 local function UpdateSlot(b, set, inherited)
   local layer, i = b.row.layer, b.index
-  local special = layer == "base" and BASE_ACTIONS[i]
+  local special = ns.EngineSpecialOf(set, layer, i)
   local slot = ns.GamepadPageSlot(set, layer, i)
-  b.special, b.slot, b.inherited = special, slot, inherited
+  b.special, b.slot, b.inherited = special, not special and slot or nil, inherited
   b.navSkip = inherited
-  b.navRightClick = not inherited and slot ~= nil
+  b.navRightClick = not inherited and (slot ~= nil or special ~= nil)
   b:SetAlpha(inherited and 0.7 or 1)
-  b.label:SetText(special and T(special) or "")
+  b.label:SetText(special and T(ns.ENGINE_SPECIAL_LABEL[special]) or "")
   b.icon:Hide()
   if special then
-    if SetIconFrom(b.icon, SpecialIcon(i)) then b.icon:Show() end
+    if SetIconFrom(b.icon, SpecialIcon(ns.ENGINE_SPECIAL_FACE[special])) then b.icon:Show() end
     b.icon:SetVertexColor(0.8, 0.8, 0.8)
   elseif slot and HasAction(slot) then
     b.icon:SetTexture(GetActionTexture(slot))
@@ -126,20 +125,31 @@ end
 local function PlaceOn(b)
   if not CanEdit() or not GetCursorInfo() then return end
   if b.inherited then return Say(T("Скопируйте привязки, чтобы изменить их на этой вкладке."), 1, 0.8, 0.4) end
-  if not b.slot then return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3) end
-  PlaceAction(b.slot)
+  local set, layer = TABS[currentTab].set, b.row.layer
+  local slot, allocated = ns.EngineSlotForSpell(set, layer, b.index)
+  if not slot then return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3) end
+  if not pcall(PlaceAction, slot) or not HasAction(slot) then
+    if allocated then ns.EngineReleaseSlot(set, layer, b.index, slot) end
+    return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3)
+  end
   ClearCursor()
+  ns.EngineSetSpecial(set, layer, b.index, nil)
+  ns.EngineChanged()
   Say(T("Назначена кнопка %s (%s)."):format(b.key, T(b.row.title)))
   RefreshTab()
 end
 
 local function Clear(b)
-  if b.inherited or not b.slot or not CanEdit() then return end
-  if HasAction(b.slot) then
-    ClearCursor()
-    PickupAction(b.slot)
+  if b.inherited or not CanEdit() or GetCursorInfo() then return end
+  local set, layer = TABS[currentTab].set, b.row.layer
+  local slot = ns.GamepadPageSlot(set, layer, b.index)
+  if slot and HasAction(slot) then
+    PickupAction(slot)
     ClearCursor()
   end
+  ns.EngineSetSpecial(set, layer, b.index, nil)
+  if slot then ns.EngineReleaseSlot(set, layer, b.index, slot) end
+  ns.EngineChanged()
   Say(T("Очищена кнопка %s (%s)."):format(b.key, T(b.row.title)))
   RefreshTab()
 end
@@ -190,6 +200,7 @@ local function CreateSlot(parent, row, i)
   b:SetScript("OnClick", function(self, button)
     if button == "RightButton" then return Clear(self) end
     if GetCursorInfo() then return PlaceOn(self) end
+    if not self.inherited and CanEdit() then ShowActionMenu(self) end
   end)
   b:SetScript("OnDragStart", function(self)
     if self.inherited or not self.slot or not CanEdit() or not HasAction(self.slot) then return end
@@ -201,7 +212,7 @@ local function CreateSlot(parent, row, i)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     if self.special then
       GameTooltip:SetText(T(self.row.title) .. " (" .. self.key .. ")")
-      GameTooltip:AddLine(T("Действие игры: %s"):format(T(self.special)), 1, 1, 1)
+      GameTooltip:AddLine(T("Действие игры: %s"):format(T(ns.ENGINE_SPECIAL_LABEL[self.special])), 1, 1, 1)
     elseif self.slot and self.slot > 0 and HasAction(self.slot) then
       GameTooltip:SetAction(self.slot)
     else
@@ -303,7 +314,7 @@ local function UpgradeRanks()
     for _, row in ipairs(ROWS) do
       for i = 1, #KEY_NAMES do
         local slot = ns.GamepadPageSlot(tab.set, row.layer, i)
-        if slot and not seen[slot] then
+        if slot and not seen[slot] and not ns.EngineSpecialOf(tab.set, row.layer, i) then
           seen[slot] = true
           local id = ActionSpell(slot)
           local current = id and byID[id]
@@ -514,36 +525,60 @@ local function CopyPage(source, target)
     return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
   end
   source = ns.GamepadPageInUse(source)
+  if source == target then return end
   local changes = {}
   for _, row in ipairs(ROWS) do
     for i = 1, #KEY_NAMES do
-      if row.layer ~= "base" or not BASE_ACTIONS[i] then
-        local from = ns.GamepadPageSlot(source, row.layer, i)
-        local to = ns.GamepadPageSlot(target, row.layer, i)
-        if not (from and to) then return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3) end
-        local before, after = ReadSlot(to), ReadSlot(from)
-        if before == nil or after == nil then
-          return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
-        end
-        if not SameAction(before, after) then
-          if not (PrepareActionCopy(after) and PrepareActionCopy(before)) then
-            return Say(T("Не удалось подготовить кнопку %s (%s) к копированию.")
-              :format(T(KEY_NAMES[i]), T(row.title)), 1, 0.4, 0.3)
-          end
-          changes[#changes + 1] = { slot = to, before = before, after = after }
-        end
+      local layer = row.layer
+      local from = ns.GamepadPageSlot(source, layer, i)
+      local to = ns.GamepadPageSlot(target, layer, i)
+      local oldSpecial = ns.EngineSpecialOf(target, layer, i)
+      local special = ns.EngineSpecialOf(source, layer, i)
+      if not (from and to) and (layer ~= "base" or i <= 4) then
+        return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
+      end
+      local before, after = false, false
+      if to then before = ReadSlot(to) end
+      if from and not special then after = ReadSlot(from) end
+      if before == nil or after == nil then
+        return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
+      end
+      local write = not SameAction(before, after)
+      if write and not (PrepareActionCopy(after) and PrepareActionCopy(before)) then
+        return Say(T("Не удалось подготовить кнопку %s (%s) к копированию.")
+          :format(T(KEY_NAMES[i]), T(row.title)), 1, 0.4, 0.3)
+      end
+      if write or special ~= oldSpecial then
+        changes[#changes + 1] = { slot = to, before = before, after = after, special = special,
+          write = write, layer = layer, index = i }
+      end
+    end
+  end
+
+  local function ReleaseNewSlots()
+    for _, change in ipairs(changes) do
+      if change.allocated then ns.EngineReleaseSlot(target, change.layer, change.index, change.slot) end
+    end
+  end
+  for _, change in ipairs(changes) do
+    if change.after and not change.slot then
+      change.slot, change.allocated = ns.EngineSlotForSpell(target, change.layer, change.index)
+      if not change.slot then
+        ReleaseNewSlots()
+        return Say(T("Недостаточно свободных ячеек для копирования."), 1, 0.4, 0.3)
       end
     end
   end
 
   copying = true
   for i, change in ipairs(changes) do
-    if not WriteSlot(change.slot, change.after) then
+    if change.write and not WriteSlot(change.slot, change.after) then
       local recovered = true
       for j = i, 1, -1 do
         local previous = changes[j]
-        if not WriteSlot(previous.slot, previous.before) then recovered = false end
+        if previous.write and not WriteSlot(previous.slot, previous.before) then recovered = false end
       end
+      ReleaseNewSlots()
       copying = nil
       RefreshTab()
       if recovered then
@@ -551,6 +586,9 @@ local function CopyPage(source, target)
       end
       return Say(T("Копирование прервано. Часть прежних привязок не удалось восстановить."), 1, 0.4, 0.3)
     end
+  end
+  for _, change in ipairs(changes) do
+    ns.EngineSetSpecial(target, change.layer, change.index, change.special)
   end
   copying = nil
   ns.UseOwnGamepadPage(target)
@@ -573,6 +611,45 @@ local function Button(parent, label, width)
   return b
 end
 
+local function CreateBindsMenu(parent, rows)
+  local menu = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  menu:SetSize(138, 4 + rows * 26)
+  menu:SetFrameStrata("FULLSCREEN_DIALOG")
+  menu:SetFrameLevel(parent:GetFrameLevel() + 50)
+  menu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  menu:SetBackdropColor(0.05, 0.06, 0.09, 0.98)
+  menu:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
+  menu:EnableMouse(true)
+  menu:Hide()
+  return menu
+end
+
+ShowActionMenu = function(button)
+  copyMenu:Hide()
+  if not actionMenu then
+    actionMenu = CreateBindsMenu(window, #ns.ENGINE_SPECIAL_KEYS + 1)
+    for i = 1, #ns.ENGINE_SPECIAL_KEYS + 1 do
+      local special = ns.ENGINE_SPECIAL_KEYS[i]
+      local item = Button(actionMenu, special and ns.ENGINE_SPECIAL_LABEL[special] or "Очистить", 130)
+      item:SetPoint("TOPLEFT", 4, -3 - (i - 1) * 26)
+      item:SetScript("OnClick", function()
+        local target = actionMenu.target
+        actionMenu:Hide()
+        if not CanEdit() then return end
+        if not special then return Clear(target) end
+        ns.EngineSetSpecial(TABS[currentTab].set, target.row.layer, target.index, special)
+        ns.EngineChanged()
+        RefreshTab()
+      end)
+    end
+  end
+  if actionMenu:IsShown() and actionMenu.target == button then return actionMenu:Hide() end
+  actionMenu.target = button
+  actionMenu:ClearAllPoints()
+  actionMenu:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -10)
+  actionMenu:Show()
+end
+
 local function BuildCopyControls(parent, x)
   copyButton = Button(parent, "Скопировать с", 114)
   copyButton:SetPoint("TOPLEFT", x, -73)
@@ -584,16 +661,8 @@ local function BuildCopyControls(parent, x)
   arrow:SetSize(14, 14)
   arrow:SetPoint("RIGHT", -5, 0)
 
-  copyMenu = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-  copyMenu:SetSize(138, 56)
+  copyMenu = CreateBindsMenu(parent, #TABS - 1)
   copyMenu:SetPoint("TOPLEFT", copyPicker, "BOTTOMLEFT", 0, -2)
-  copyMenu:SetFrameStrata("FULLSCREEN_DIALOG")
-  copyMenu:SetFrameLevel(parent:GetFrameLevel() + 50)
-  copyMenu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-  copyMenu:SetBackdropColor(0.05, 0.06, 0.09, 0.98)
-  copyMenu:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
-  copyMenu:EnableMouse(true)
-  copyMenu:Hide()
 
   local choices = {}
   for i = 1, #TABS - 1 do
@@ -610,6 +679,7 @@ local function BuildCopyControls(parent, x)
 
   copyButton:SetScript("OnClick", function()
     copyMenu:Hide()
+    if actionMenu then actionMenu:Hide() end
     local set = TABS[currentTab].set
     local _, legacySource = ns.GamepadPageInheritance(set)
     local source = copySources[set] or legacySource
@@ -624,6 +694,7 @@ local function BuildCopyControls(parent, x)
   copyButton:SetScript("OnLeave", function() if not GameTooltip:IsForbidden() then GameTooltip:Hide() end end)
   copyPicker:SetScript("OnClick", function()
     if copyMenu:IsShown() then return copyMenu:Hide() end
+    if actionMenu then actionMenu:Hide() end
     local i = 1
     for index, tab in ipairs(TABS) do
       if index ~= currentTab then
@@ -691,6 +762,7 @@ local function Create(parent)
     t:SetPoint("TOPLEFT", x0 + (i - 1) * 136, -42)
     t:SetScript("OnClick", function()
       copyMenu:Hide()
+      if actionMenu then actionMenu:Hide() end
       currentTab = i
       Say("")
       RefreshTab()
@@ -726,7 +798,10 @@ local function Create(parent)
   Say("")
 
   window:SetScript("OnShow", function() RefreshList(); RefreshTab() end)
-  window:SetScript("OnHide", function() copyMenu:Hide() end)
+  window:SetScript("OnHide", function()
+    copyMenu:Hide()
+    if actionMenu then actionMenu:Hide() end
+  end)
   window:SetScript("OnEvent", function(_, event)
     if not window:IsShown() or copying then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then RefreshTab() else RefreshList() end
@@ -743,5 +818,6 @@ function ns.BuildBindsPage(page)
 end
 
 function ns.BindsMenu()
+  if actionMenu and actionMenu:IsShown() then return actionMenu end
   return copyMenu
 end

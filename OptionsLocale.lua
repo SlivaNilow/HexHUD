@@ -120,7 +120,7 @@ local english = {
   ["Стиль окна Esc, меню и сумок"] = "Style the Esc menu, micro menu and bags",
   ["Соты в менеджере кулдаунов"] = "Hexagonal Cooldown Manager icons",
 
-  ["Вкладки геймпада по цели"] = "Switch gamepad pages by target",
+  ["Панели HexHUD по цели"] = "HexHUD panels by target",
   ["Скрыть верхние значки LB и RB"] = "Hide the upper LB and RB icons",
   ["Масштаб панели геймпада"] = "Gamepad bar scale",
   ["Без цели"] = "No Target",
@@ -131,6 +131,7 @@ local english = {
   ["Заменяет привязки текущей вкладки во всех четырёх слоях."] = "Replaces the current tab's bindings on all four layers.",
   ["Освободите курсор перед копированием."] = "Clear the cursor before copying.",
   ["Копирование привязок недоступно."] = "Binding copy is unavailable.",
+  ["Недостаточно свободных ячеек для копирования."] = "Not enough free action slots to copy this tab.",
   ["Не удалось подготовить кнопку %s (%s) к копированию."] = "Could not prepare %s (%s) for copying.",
   ["Копирование не удалось. Прежние привязки восстановлены."] = "Copy failed. The previous bindings were restored.",
   ["Копирование прервано. Часть прежних привязок не удалось восстановить."] = "Copy interrupted. Some previous bindings could not be restored.",

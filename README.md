@@ -47,11 +47,9 @@ moved.
 - **Gamepad navigation in the settings window**: D-pad moves, A presses, B closes, LB / RB switch tabs.
   Open it from the **HexHUD** button in the game menu, the **H** button on the minimap,
   or with `/hexhud`.
-- Optional **gamepad pages by target**. HexHUD selects the game's page 1 by default, page 2 for a living
-  enemy, and page 3 for a living ally. During combat, the automatic selection waits until combat ends.
-  Each page uses the game's base, LT, RT and LT+RT layers. Drag spells and macros onto native slots from
-  the editor on the **Gamepad** tab. Use **Copy from** on the enemy or ally tab to replace its four layers
-  with an editable copy of another tab.
+- Optional **HexHUD panels by target** use actions for no target, a living enemy or a living ally, with
+  a base, LT, RT and LT+RT layer for each. The game handles its own targeting and special bars. Use the
+  **Gamepad** editor to assign actions and **Copy from** to make an editable copy of another tab.
 
 ## Requirements
 
@@ -71,7 +69,7 @@ Install, log in, done. `/hexhud` opens the settings window. To move things: `/he
 | `/hexhud tot on` · `off` | show or hide the game's target of target |
 | `/hexhud unitposition top` · `middle` · `bottom` | HexHUD controls layout |
 | `/hexhud selectmap on` · `off` | Select opens the world map |
-| `/hexhud engine on` · `off` | automatically select the native gamepad page by target |
+| `/hexhud engine on` · `off` | HexHUD gamepad panels by target |
 | `/hexhud binds` | settings window on the Gamepad tab |
 | `/hexhud bars` | page rules for built-in keyboard and mouse action bars |
 | `/hexhud glow <spellID> <count\|off> [combo\|mana\|rage\|focus\|energy\|shards\|holy]` | highlight an action when its resource reaches the threshold |
@@ -81,10 +79,11 @@ Install, log in, done. `/hexhud` opens the settings window. To move things: `/he
 
 ## Key bindings
 
-HexHUD handles bindings in two places, each with its own switch.
+HexHUD handles bindings in three places, each with its own switch.
 
 - **Select → world map**, only while no other window is open (with a window open Select switches windows as
   the game does).
+- **Gamepad panels by target** route actions on the D-pad and face buttons through HexHUD's secure buttons.
 - **Keyboard and mouse bars**: the keys assigned to the game's bars also activate HexHUD's current page.
 
 ## Status
@@ -135,11 +134,9 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 - **Управление окном настроек с геймпада**: D-pad — перемещение, A — нажать, B — закрыть, LB / RB —
   вкладки. Откройте настройки кнопкой **HexHUD** в меню игры, кнопкой **H** на миникарте
   или командой `/hexhud`.
-- По желанию можно включить **вкладки геймпада по цели**. HexHUD выбирает штатную вкладку 1 по умолчанию,
-  2 для живого врага и 3 для живого союзника. Если цель меняется в бою, вкладка переключится после боя.
-  У каждой вкладки четыре игровых слоя (база, LT, RT, LT+RT). Редактор на вкладке **«Геймпад»** позволяет
-  перетаскивать заклинания и макросы на штатные слоты. На вкладке врага или союзника кнопка **«Скопировать с»**
-  заменяет привязки всех четырёх слоёв копией другой вкладки. Эту копию можно редактировать отдельно.
+- По желанию можно включить **панели HexHUD по цели**. У наборов «Без цели», «Враг» и «Союзник» по четыре
+  слоя (база, LT, RT, LT+RT). Выбор цели и специальные панели обрабатывает игра. В редакторе на вкладке
+  **«Геймпад»** можно назначить действия и сделать редактируемую копию другого набора через **«Скопировать с»**.
 
 ## Требования
 
@@ -153,10 +150,11 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 
 ## Бинды
 
-У HexHUD две отключаемые настройки биндов.
+У HexHUD три отключаемые настройки биндов.
 
 - **Select → карта мира**, только пока не открыто другое окно (с открытым окном Select переключает окна,
   как в игре).
+- **Панели HexHUD по цели** назначают действия на крестовину и лицевые кнопки через безопасные обработчики игры.
 - **Панели ПК** используют игровые бинды для действий на текущей странице панели.
 
 ## Состояние

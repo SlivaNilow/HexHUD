@@ -1,6 +1,6 @@
--- Hexagon artwork on the native gamepad bar.
+-- Native gamepad art and the optional HexHUD-owned action panel.
 --
--- The game keeps its gamepad buttons, layers, pages and targeting controls. HexHUD changes their art.
+-- The game retains its pages and targeting controls. HexHUD styles the native buttons and can display its own panel.
 --
 -- What we read (Blizzard_GamepadActionBars, build 1.60.1):
 --   GamepadMainActionBarFrame.PageUnit.activeBar     the bar the game uses right now (top / left / right /
@@ -13,6 +13,8 @@
 local _, ns = ...
 local CAB = C_ActionBar or {}
 local GetActionInfo = _G.GetActionInfo or CAB.GetActionInfo
+local GetActionTexture = _G.GetActionTexture or CAB.GetActionTexture
+local GetActionDisplayCount = _G.GetActionDisplayCount or CAB.GetActionDisplayCount
 
 -- index = the game's GAMEPADACTIONBUTTON number (Blizzard_GamepadActionBars/Bindings.xml)
 local SLOTS = {
@@ -231,7 +233,7 @@ end
 
 function ns.UpdateGamepadResourceGlow()
   local pu = PageUnit()
-  local bar = pu and pu.activeBar
+  local bar = not (ns.EngineView and ns.EngineView()) and pu and pu.activeBar
   local enabled = GetActionInfo and next(ns.db.resourceGlow)
   for _, info in ipairs(SLOTS) do
     local button = GameButton(bar, info)
@@ -260,9 +262,213 @@ function ns.UpdateGamepadResourceGlow()
   end
 end
 
+local engineCluster, engineCells
+local suppressedBars = {}
+local STANDARD_BARS = { "topBar", "leftBar", "rightBar", "bottomBar" }
+local FACE_COLORS = { X = { 0.25, 0.55, 1 }, Y = { 1, 0.82, 0.2 }, B = { 0.95, 0.3, 0.3 }, A = { 0.38, 0.85, 0.33 } }
+
+local function RestoreNativeBars()
+  for bar, alpha in pairs(suppressedBars) do
+    local current = bar:GetAlpha()
+    if not (issecretvalue and issecretvalue(current)) and current == 0 then bar:SetAlpha(alpha) end
+    suppressedBars[bar] = nil
+  end
+end
+
+local function SuppressNativeBars(bars)
+  for _, key in ipairs(STANDARD_BARS) do
+    local bar = bars[key]
+    if bar then
+      local alpha = bar:GetAlpha()
+      if not (issecretvalue and issecretvalue(alpha)) and alpha > 0 then
+        suppressedBars[bar] = alpha
+        bar:SetAlpha(0)
+      end
+    end
+  end
+end
+
+local function CreateEnginePanel()
+  engineCluster = CreateFrame("Frame", "HexHUDCustomGamepadPanel", UIParent)
+  engineCluster:SetAllPoints(UIParent)
+  engineCluster:EnableMouse(false)
+  engineCluster:SetAlpha(0)
+  engineCells = {}
+  ns.EngineDisplayButtons = engineCells
+  for i, info in ipairs(SLOTS) do
+    local cell = ns.HexFrame(engineCluster, 46)
+    for _, region in ipairs({ cell.bg, cell.sheen, cell.inner, cell.border }) do
+      region:ClearAllPoints()
+      region:SetAllPoints(cell)
+    end
+    cell.bg:SetAlpha(1)
+    cell.icon = cell:CreateTexture(nil, "ARTWORK")
+    cell.icon:SetPoint("TOPLEFT", 2, -2)
+    cell.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    cell.SquareMask = ns.Mask(cell, "hex", cell.icon)
+    cell.SquareMask:SetAllPoints(cell.icon)
+    local cooldown = CreateFrame("Cooldown", nil, cell, "CooldownFrameTemplate")
+    cooldown:SetAllPoints(cell.icon)
+    cooldown:SetSwipeTexture(ns.MEDIA .. "hex")
+    cooldown:SetDrawEdge(false)
+    cooldown:SetDrawBling(false)
+    cell.cooldown = cooldown
+    cell.count = cell.over:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    cell.count:SetPoint("BOTTOMRIGHT", -3, 3)
+    cell.press = ns.Tex(cell.over, "OVERLAY", "hex_sheen", 1, 1, 1, 0.84, 0.5, 0.42, "ADD")
+    cell.press:ClearAllPoints()
+    cell.press:SetAllPoints(cell)
+    cell.press:Hide()
+    if info.arrow then
+      local glyph = ns.Tex(cell.over, "OVERLAY", "glyph_arrow", 12, 12, 0.88, 0.92, 1)
+      glyph:ClearAllPoints()
+      glyph:SetPoint("TOP", cell, "BOTTOM", 0, 4)
+      glyph:SetRotation(math.rad(info.arrow))
+    else
+      local glyph = cell.over:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      glyph:SetPoint("TOP", cell, "BOTTOM", 0, 4)
+      glyph:SetText(info.face)
+      glyph:SetTextColor(unpack(FACE_COLORS[info.face]))
+    end
+    engineCells[i] = cell
+  end
+end
+
+local function PositionEnginePanel(main, bar)
+  if InCombatLockdown() then return end
+  local scale = main:GetEffectiveScale()
+  if issecretvalue and issecretvalue(scale) then return end
+  scale = scale / UIParent:GetEffectiveScale()
+  if engineCluster:GetScale() ~= scale then engineCluster:SetScale(scale) end
+  local strata = main:GetFrameStrata()
+  if engineCluster:GetFrameStrata() ~= strata then engineCluster:SetFrameStrata(strata) end
+  for i, cell in ipairs(engineCells) do
+    local native = GameButton(bar, SLOTS[i])
+    local mask = native and native.SquareMask
+    if mask then
+      local size = mask:GetWidth()
+      if not (issecretvalue and issecretvalue(size)) and size > 0 then
+        if cell.anchor ~= mask then
+          cell:ClearAllPoints()
+          cell:SetPoint("CENTER", mask, "CENTER")
+          cell.anchor = mask
+        end
+        if cell.size ~= size then
+          cell:SetSize(size, size)
+          cell.border:SetTexture(ns.MEDIA .. ns.HexBorder(size))
+          cell.glow:SetSize(size * 1.6, size * 1.6)
+          cell.size = size
+        end
+        local level = native:GetFrameLevel()
+        if not (issecretvalue and issecretvalue(level)) and cell:GetFrameLevel() ~= level + 8 then
+          cell:SetFrameLevel(level + 8)
+          cell.over:SetFrameLevel(level + 14)
+        end
+      end
+    end
+  end
+end
+
+local function UpdateEngineCooldown(cooldown, slot)
+  if not slot then return cooldown:Clear() end
+  local ok = pcall(function()
+    local info = CAB.GetActionCooldown and CAB.GetActionCooldown(slot)
+    if not info and _G.GetActionCooldown then
+      local start, duration, _, rate = _G.GetActionCooldown(slot)
+      info = { startTime = start, duration = duration, modRate = rate }
+    end
+    local charge = CAB.GetActionCharges and CAB.GetActionCharges(slot)
+    if info and (info.isActive or (info.duration or 0) > 0) then
+      cooldown:SetCooldown(info.startTime, info.duration, info.modRate)
+    elseif charge and (charge.isActive or (charge.cooldownDuration or 0) > 0) then
+      cooldown:SetCooldown(charge.cooldownStartTime, charge.cooldownDuration, charge.chargeModRate)
+    else
+      cooldown:Clear()
+    end
+  end)
+  if ok then return end
+  if CAB.GetActionCooldownDuration and cooldown.SetCooldownFromDurationObject then
+    local read, duration = pcall(CAB.GetActionCooldownDuration, slot)
+    if read and duration and pcall(cooldown.SetCooldownFromDurationObject, cooldown, duration) then return end
+  end
+  cooldown:Clear()
+end
+
+local function UpdateEngineCell(cell, slot, special, topBar, color)
+  cell.actionSlot = not special and slot or nil
+  if special then
+    local native = GameButton(topBar, SLOTS[ns.ENGINE_SPECIAL_FACE[special]])
+    local icon = native and (native.SpecialActionIcon or native.icon)
+    local atlas = icon and icon:GetAtlas()
+    if atlas then
+      cell.icon:SetAtlas(atlas, false)
+    else
+      cell.icon:SetTexture(icon and icon:GetTexture())
+      if icon then cell.icon:SetTexCoord(icon:GetTexCoord()) end
+    end
+  else
+    local texture = slot and GetActionTexture and GetActionTexture(slot)
+    cell.icon:SetTexture(texture or nil)
+    cell.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  end
+  local count = cell.actionSlot and GetActionDisplayCount and GetActionDisplayCount(cell.actionSlot)
+  cell.count:SetText(count or "")
+  cell.border:SetVertexColor(color[1], color[2], color[3])
+  local ok, glow = pcall(HasResourceGlow, cell.actionSlot)
+  cell.glow:SetVertexColor(1, 0.82, 0.25, ok and glow and 0.9 or 0)
+  UpdateEngineCooldown(cell.cooldown, cell.actionSlot)
+end
+
+local function FollowEngine(_, elapsed)
+  local view = ns.EngineView and ns.EngineView()
+  local pu, main = PageUnit()
+  local bars = pu and pu.actionBars
+  if not (view and main and main:IsVisible() and bars and bars.topBar) then
+    if ns.EnginePanelVisible then
+      ns.EnginePanelVisible = nil
+      engineCluster:SetAlpha(0)
+    end
+    RestoreNativeBars()
+    return
+  end
+
+  engineCluster.elapsed = (engineCluster.elapsed or 0) + elapsed
+  if not ns.EnginePanelVisible or engineCluster.view ~= view or engineCluster.elapsed >= 0.05 then
+    engineCluster.elapsed, engineCluster.view = 0, view
+    local native = pu.activeBar
+    local layer = BarLayer(native, pu)
+    PositionEnginePanel(main, type(layer) == "number" and native or bars.topBar)
+    if not engineCells[1].anchor then return end
+    local color = ns.LAYER_COLORS[ns.EngineColor(view)] or ns.LAYER_COLORS.other
+    for i, cell in ipairs(engineCells) do
+      pcall(UpdateEngineCell, cell, ns.EngineSlot(view, i), ns.EngineSpecial(view, i), bars.topBar, color)
+    end
+    SuppressNativeBars(bars)
+    ns.EnginePanelVisible = true
+  end
+  local alpha = main:GetEffectiveAlpha()
+  if not (issecretvalue and issecretvalue(alpha)) then engineCluster:SetAlpha(alpha) end
+  for i, cell in ipairs(engineCells) do
+    local ok, down = pcall(IsKeyDown, ns.ENGINE_KEYS[i])
+    cell.press:SetShown(ok and not (issecretvalue and issecretvalue(down)) and down == true)
+  end
+end
+
 function ns.InitNativeGamepadSkin()
   if ns.isRetail then return end
   SkinNativeGamepadBar()
+  CreateEnginePanel()
+  local follower = CreateFrame("Frame")
+  follower:SetScript("OnUpdate", function(self, elapsed)
+    local ok, err = pcall(FollowEngine, self, elapsed)
+    if ok then return end
+    self:SetScript("OnUpdate", nil)
+    ns.engineDisplayFailed, ns.EnginePanelVisible = true, nil
+    engineCluster:SetAlpha(0)
+    RestoreNativeBars()
+    if ns.ApplyEngine then ns.ApplyEngine() end
+    ns.Print("HexHUD gamepad panel stopped: " .. tostring(err))
+  end)
   ns.ApplyGamepadShoulderArt()
   ns.On("PLAYER_ENTERING_WORLD", SkinNativeGamepadBar)
   ns.On("PLAYER_REGEN_ENABLED", SkinNativeGamepadBar)

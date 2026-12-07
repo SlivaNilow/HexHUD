@@ -38,6 +38,7 @@ local function InputState()
     "targeting=" .. ReadGamepadValue(mode and mode.IsTargetingModifierDown),
     "targetingVisual=" .. ReadGamepadValue(mode and mode.HasTargetingModifierVisualState),
     "menu=" .. ReadGamepadValue(GameMenuFrame and GameMenuFrame.IsShown, GameMenuFrame),
+    "panel=" .. TraceValue(ns.EngineView and ns.EngineView()),
   }, " ")
 end
 
@@ -48,15 +49,6 @@ local function VariableOrigin(owner, key)
   return secure and "secure" or ("tainted: " .. TraceValue(addon))
 end
 
-function ns.TraceGamepadPage(event, pu, desired, target)
-  local tracker = pu.PageTracker
-  local manager = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
-  ns.TraceGamepad(event, "current", tracker and tracker.currentPage, "desired", desired, "target", target,
-    "pageOrigin", VariableOrigin(tracker, "currentPage"), "barOrigin", VariableOrigin(pu, "activeBar"),
-    "stackOrigin", VariableOrigin(manager, "bindingSetStack"),
-    "focusOrigin", VariableOrigin(manager, "currentCoreBindingActive"))
-end
-
 local function GamepadFailureState()
   local pu, main = ns.GamepadPageUnit()
   local manager = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
@@ -65,7 +57,7 @@ local function GamepadFailureState()
     input = InputState(),
     page = TraceValue(pu and pu.PageTracker and pu.PageTracker.currentPage),
     layer = TraceValue(pu and ns.BarLayer(pu.activeBar, pu)),
-    autoPages = type(ns.db.engine) == "table" and ns.db.engine.enabled == true,
+    customPanel = TraceValue(ns.EngineView and ns.EngineView()),
     coreBindingsOnly = ReadGamepadValue(manager and manager.IsOnlyCoreBindingSetActive, manager),
     rbBinding = ReadGamepadValue(GetBindingAction, "PADRSHOULDER", true),
     taint = {
@@ -201,7 +193,7 @@ local function Help()
     .. ", barskin " .. onoff(db.skinBars) .. ", party " .. onoff(db.partyFrames))
   print("  /hexhud tot on|off  - show the game's target of target (" .. onoff(ns.ShowTargetOfTarget()) .. ")")
   print("  /hexhud binds  - the binds window: every panel with its buttons, spells and macros to drag on")
-  print("  /hexhud engine on|off  - native gamepad pages by target (1 default, 2 enemy, 3 friend)")
+  print("  /hexhud engine on|off  - HexHUD gamepad panels by target")
   print("  /hexhud selectmap on|off  - Select opens the world map (" .. onoff(db.selectMap) .. ")")
   print("  /hexhud infoscale 0.6-2  - text size of the target info under the target portrait (now " .. db.targetInfoScale .. ")")
   print("  /hexhud info on|off  - target tooltip in Gamepad mode (" .. onoff(db.targetInfo) .. ")")
@@ -407,7 +399,9 @@ function ns.RunConfigCommand(msg, quiet)
     ns.ApplyHider()
   elseif cmd == "enginedebug" then
     local pu = ns.GamepadPageUnit and ns.GamepadPageUnit()
-    if pu and pu.GetCurrentPage then ns.Print("gamepad page " .. tostring(pu:GetCurrentPage())) end
+    if pu and pu.GetCurrentPage then
+      ns.Print("native page " .. tostring(pu:GetCurrentPage()) .. ", HexHUD panel " .. TraceValue(ns.EngineView()))
+    end
   elseif cmd == "binds" then
     if ns.ToggleBinds then ns.ToggleBinds() end
   elseif cmd == "bars" then
@@ -431,7 +425,7 @@ function ns.RunConfigCommand(msg, quiet)
       db.engine.enabled = (a == "on")
       if not db.engine.enabled and not db.locked then ns.SetLocked(true) end
       if ns.ApplyEngine then ns.ApplyEngine() end
-      if not quiet then ns.Print("automatic gamepad pages " .. a .. ".") end
+      if not quiet then ns.Print("HexHUD gamepad panels " .. a .. ".") end
     else
       ns.Print("/hexhud engine on|off")
     end

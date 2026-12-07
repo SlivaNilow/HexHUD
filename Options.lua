@@ -253,13 +253,13 @@ local function BuildGeneral(page)
   Toggle(page, right, -321, "Скрыть полосы опыта и репутации", "xpBar", "xpbar", "hide")
 end
 
-local function AutomaticGamepadPagesEnabled()
+local function CustomGamepadPanelsEnabled()
   return type(ns.db.engine) == "table" and ns.db.engine.enabled == true
 end
 
 local function BuildGamepad(page)
   if ns.isRetail then return end
-  Check(page, 0, 0, "Вкладки геймпада по цели", AutomaticGamepadPagesEnabled,
+  Check(page, 0, 0, "Панели HexHUD по цели", CustomGamepadPanelsEnabled,
     function(checked) Command("engine", checked and "on" or "off") end)
   Check(page, 0, -27, "Скрыть верхние значки LB и RB",
     function() return ns.db.hideGamepadShoulders end,
@@ -276,9 +276,9 @@ local function BuildGamepad(page)
   local binds = CreateFrame("Frame", nil, page)
   binds:SetPoint("TOPLEFT", 0, -58)
   binds:SetPoint("BOTTOMRIGHT")
-  binds:SetShown(AutomaticGamepadPagesEnabled())
+  binds:SetShown(CustomGamepadPanelsEnabled())
   if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
-  refreshers[#refreshers + 1] = function() binds:SetShown(AutomaticGamepadPagesEnabled()) end
+  refreshers[#refreshers + 1] = function() binds:SetShown(CustomGamepadPanelsEnabled()) end
 end
 
 local function ClientGamepadMode()
@@ -466,7 +466,7 @@ local function CreateOptions()
     mode = ClientGamepadMode()
     if not TabVisible(selected) then selected = selected == GAMEPAD_TAB and DESKTOP_TAB or GAMEPAD_TAB end
     -- The spell list and eight buttons per row need extra space.
-    if selected == GAMEPAD_TAB and AutomaticGamepadPagesEnabled() then panel:SetSize(740, 732)
+    if selected == GAMEPAD_TAB and CustomGamepadPanelsEnabled() then panel:SetSize(740, 732)
     elseif selected == DESKTOP_TAB then panel:SetSize(570, 675)
     elseif selected == 1 then panel:SetSize(556, 580)
     else panel:SetSize(556, 540) end
