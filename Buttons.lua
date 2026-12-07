@@ -183,35 +183,6 @@ local nativeSkin = {}
 local resourceGlows = {}
 local NATIVE_SLOT_ART = { "SlotArt", "SlotBackground", "CircleShadow", "SquareShadow" }
 local NATIVE_FOCUS_ART = { "CircleGlowFocus", "SquareGlowFocus", "CircleShadowFocus", "SquareShadowFocus" }
-local SHOULDER_ART = {
-  "LeftShoulderBackground", "LeftShoulderIcon", "RightShoulderBackground", "RightShoulderIcon",
-}
-local shoulderAlpha = {}
-
-function ns.ApplyGamepadShoulderArt()
-  if not ns.db.hideGamepadShoulders then
-    for texture, alpha in pairs(shoulderAlpha) do
-      local current = texture:GetAlpha()
-      if not (issecretvalue and issecretvalue(current)) and current == 0 then texture:SetAlpha(alpha) end
-    end
-    wipe(shoulderAlpha)
-    return
-  end
-
-  local pu = PageUnit()
-  if not pu then return end
-  for _, key in ipairs(SHOULDER_ART) do
-    local texture = pu[key]
-    if texture then
-      local alpha = texture:GetAlpha()
-      if not (issecretvalue and issecretvalue(alpha)) and alpha > 0 then
-        shoulderAlpha[texture] = alpha
-        texture:SetAlpha(0)
-      end
-    end
-  end
-end
-
 local function CustomPanelsEnabled()
   return type(ns.db.engine) == "table" and ns.db.engine.enabled
 end
@@ -1363,7 +1334,13 @@ local function AddElement(id, name, frame, x, y)
   return e
 end
 
+function ns.ApplyGamepadPanelLabels()
+  local shown = not ns.db.hideGamepadPanelLabels or (placementEditor and placementEditor:IsShown()) or false
+  for _, row in pairs(fullRows) do row.labelBox:SetShown(shown) end
+end
+
 local function RefreshPlacementHandles()
+  ns.ApplyGamepadPanelLabels()
   local enabled = ClassButtonsEditable() and ns.EnginePanelVisible or false
   local editing = placementEditor and placementEditor:IsShown() and ns.EnginePanelVisible or false
   for _, e in ipairs(elements) do
@@ -1792,12 +1769,8 @@ function ns.InitNativeGamepadSkin()
   end)
 
   SkinNativeGamepadBar()
-  ns.ApplyGamepadShoulderArt()
   ns.On("PLAYER_ENTERING_WORLD", SkinNativeGamepadBar)
   ns.On("PLAYER_REGEN_ENABLED", SkinNativeGamepadBar)
   C_Timer.NewTicker(1, SkinNativeGamepadBar)
-  C_Timer.NewTicker(0.2, function()
-    if ns.db.hideGamepadShoulders then ns.ApplyGamepadShoulderArt() end
-    ns.UpdateGamepadResourceGlow()
-  end)
+  C_Timer.NewTicker(0.2, ns.UpdateGamepadResourceGlow)
 end

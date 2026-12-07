@@ -459,7 +459,6 @@ function ns.RunConfigCommand(msg, quiet)
     if ns.ApplyDesktopBars then ns.ApplyDesktopBars() end
     if ns.RefreshConsumablePlacement then ns.RefreshConsumablePlacement() end
     if ns.ApplyGamepadScale then ns.ApplyGamepadScale() end
-    if ns.ApplyGamepadShoulderArt then ns.ApplyGamepadShoulderArt() end
     ns.ApplyHider()
     ns.ApplyChatBg()
     if ns.RefreshPlateSkin then ns.RefreshPlateSkin() end

@@ -47,7 +47,7 @@ ns.defaults = {
   glyphStyle = "color",
   classSpots = {},
   optionsLanguage = "auto",
-  hideGamepadShoulders = false,
+  hideGamepadPanelLabels = false,
   units = true,         -- player and target frames
   unitPlacement = "top", -- top, middle (beside the minimap), or bottom
   gamepadLayoutCopies = {}, -- native Edit Mode copies and their HexHUD button layout
@@ -516,6 +516,7 @@ ns.On("ADDON_LOADED", function(_, name)
   if db.consumableActionBar == nil then db.consumableActionBar = db.foodActionBar end
   db.foodActionBar = nil
   db.minimapShape = nil
+  db.hideGamepadShoulders = nil
   if type(db.fadeCfg) == "table" then db.fadeCfg.mapbuttons = nil end
   if db.visibilityPart == "mapbuttons" then db.visibilityPart = "minimap" end
   merge(db, ns.defaults)

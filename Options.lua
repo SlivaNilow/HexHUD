@@ -270,11 +270,11 @@ local function BuildGamepad(page)
   function ns.IsGamepadLayoutPreviewShown() return page:IsVisible() end
   Check(page, 0, 0, "Панели HexHUD по цели", CustomGamepadPanelsEnabled,
     function(checked) Command("engine", checked and "on" or "off") end)
-  Check(page, 0, -27, "Скрыть верхние значки LB и RB",
-    function() return ns.db.hideGamepadShoulders end,
+  Check(page, 0, -27, "Скрыть метки панелей",
+    function() return ns.db.hideGamepadPanelLabels end,
     function(checked)
-      ns.db.hideGamepadShoulders = checked
-      ns.ApplyGamepadShoulderArt()
+      ns.db.hideGamepadPanelLabels = checked
+      ns.ApplyGamepadPanelLabels()
     end)
   local scaleHint = Text(page, "", "GameFontHighlightSmall")
   scaleHint:SetPoint("TOPLEFT", 496, 0)
