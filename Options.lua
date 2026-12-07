@@ -282,6 +282,11 @@ local function BuildGamepad(page)
       ns.db.gamepadScale = percent / 100
       ns.ApplyGamepadScale()
     end)
+  local function SelectLayout(layout)
+    ns.db.gamepadPanelLayout = layout
+    ns.ApplyGamepadPanelLayout()
+    ns.RefreshOptions()
+  end
   for row, group in ipairs({
     { "Сетка", { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
     { "Матрица", { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" } },
@@ -292,18 +297,17 @@ local function BuildGamepad(page)
       local layout, caption = unpack(group[i])
       local button = Button(page, caption, 110)
       button:SetPoint("TOPLEFT", 105 + (i - 2) * 116, y)
-      button:SetScript("OnClick", function()
-        ns.db.gamepadPanelLayout = layout
-        ns.ApplyGamepadPanelLayout()
-        ns.RefreshOptions()
-      end)
+      button:SetScript("OnClick", function() SelectLayout(layout) end)
       refreshers[#refreshers + 1] = function()
         if ns.db.gamepadPanelLayout == layout then button:LockHighlight() else button:UnlockHighlight() end
       end
     end
   end
-  local positionPanels = Button(page, "Расставить панели и метки", 194)
-  positionPanels:SetPoint("TOPLEFT", 470, -63)
+  local customLayout = Button(page, "Свой профиль", 194)
+  customLayout:SetPoint("TOPLEFT", 470, -50)
+  customLayout:SetScript("OnClick", function() SelectLayout("custom") end)
+  local positionPanels = Button(page, "Редактировать", 194)
+  positionPanels:SetPoint("TOPLEFT", 470, -76)
   positionPanels:SetScript("OnClick", function()
     if ns.BeginPanelPlacement() then panel:Hide() end
   end)
@@ -316,6 +320,8 @@ local function BuildGamepad(page)
     local enabled = CustomGamepadPanelsEnabled()
     binds:SetShown(enabled)
     positionPanels:SetShown(enabled)
+    customLayout:SetShown(enabled and ns.HasCustomGamepadLayout())
+    if ns.db.gamepadPanelLayout == "custom" then customLayout:LockHighlight() else customLayout:UnlockHighlight() end
   end
 end
 
@@ -584,7 +590,10 @@ local function CreateOptions()
   reload:SetScript("OnClick", function()
     if not InCombatLockdown() then ReloadUI() end
   end)
-  panel:SetScript("OnShow", ns.RefreshOptions)
+  panel:SetScript("OnShow", function()
+    if ns.CancelPanelPlacement then ns.CancelPanelPlacement() end
+    ns.RefreshOptions()
+  end)
   local modeElapsed = 0
   panel:HookScript("OnUpdate", function(_, elapsed)
     modeElapsed = modeElapsed + elapsed

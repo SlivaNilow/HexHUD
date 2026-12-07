@@ -94,10 +94,11 @@ local FACE = {
 local hexes = {}     -- our eight hexes, by SLOTS index
 local cluster        -- holds all of them; fades as "Action buttons"
 local singleFrame, fullFrame
-local singleMoveHandle
+local singleGroups
 local PlaceLayers
 local fullRows = {}
 local panelLayout = "single"
+local activePlacement, placementDraft
 local singlePanelMouse = true
 local FULL_SIZE = 34
 local BASE_ROW_OFFSET = 0.43
@@ -125,6 +126,15 @@ local pageLabel
 function ns.GetGamepadPanelLayout() return panelLayout end
 function ns.GamepadPanelAcceptsMouse() return singlePanelMouse end
 
+local function IsPanelLayout(layout)
+  return layout == "single" or layout == "cross" or layout == "raised" or MATRIX_LAYOUTS[layout] ~= nil
+end
+
+function ns.HasCustomGamepadLayout()
+  local custom = ns.db.gamepadCustomLayout
+  return IsPanelLayout(custom.layout) and type(custom.offsets) == "table" and type(custom.shortcuts) == "table"
+end
+
 local function PlacementKey(layout)
   layout = layout or panelLayout
   local key = ns.LayoutKey()
@@ -132,7 +142,13 @@ local function PlacementKey(layout)
 end
 
 local function PanelOffset(id, layout)
-  local spots = ns.db.gamepadPanelSpots[PlacementKey(layout)]
+  layout = layout or panelLayout
+  local spots
+  if activePlacement and activePlacement.layout == layout then
+    spots = activePlacement.offsets
+  else
+    spots = ns.db.gamepadPanelSpots[PlacementKey(layout)]
+  end
   local saved = type(spots) == "table" and spots[id]
   if type(saved) == "table" and type(saved.x) == "number" and type(saved.y) == "number" then
     return saved.x, saved.y
@@ -141,10 +157,7 @@ local function PanelOffset(id, layout)
 end
 
 local function SavePanelOffset(id, x, y)
-  local key = PlacementKey()
-  local all = ns.db.gamepadPanelSpots
-  if type(all[key]) ~= "table" then all[key] = {} end
-  all[key][id] = { x = x, y = y }
+  placementDraft.offsets[id] = { x = x, y = y }
 end
 
 local nativeSkin = {}
@@ -789,6 +802,29 @@ local function PlaceSinglePanel()
   singleFrame:SetPoint("CENTER", cluster, "CENTER", x, y)
 end
 
+local function CreateButtonGroups(parent)
+  local groups = {}
+  for _, side in ipairs({ "Left", "Right" }) do
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetSize(1, 1)
+    groups[side] = frame
+  end
+  return groups
+end
+
+local function PlaceButtonGroup(frame, id, x, layout)
+  local dx, dy = PanelOffset(id, layout)
+  frame.layoutX = x
+  frame:ClearAllPoints()
+  frame:SetPoint("CENTER", frame:GetParent(), "CENTER", x + dx, dy)
+end
+
+local function PlaceSingleGroups()
+  local center = ns.ClusterPos(1, "up")
+  PlaceButtonGroup(singleGroups.Left, "single-Left", -center, "single")
+  PlaceButtonGroup(singleGroups.Right, "single-Right", center, "single")
+end
+
 local function PlaceRow(layer, row)
   local x, y = PanelOffset(layer)
   row.frame:ClearAllPoints()
@@ -837,18 +873,26 @@ local function PlaceFullRows()
     PlaceRow(layer, row)
     PlaceRowLabel(layer, row)
 
+    local center = matrix and MATRIX_CENTER_GAP + 1.5 * MATRIX_CELL_STEP + FULL_SIZE / 2
+      or CROSS_PAIR_X * FULL_SIZE
+    PlaceButtonGroup(row.groups.Left, layer .. "-Left", -center)
+    PlaceButtonGroup(row.groups.Right, layer .. "-Right", center)
+    for _, group in pairs(row.groups) do
+      if group.gripAnchor then
+        group.gripAnchor:ClearAllPoints()
+        group.gripAnchor:SetPoint("CENTER", 0, matrix and 22 or 40)
+      end
+    end
     for index, h in ipairs(row) do
       local column = (index - 1) % 4
       if matrix then
         local fromCenter = h.info.side < 0 and 3 - column or column
-        x, y = h.info.side * (MATRIX_CENTER_GAP + fromCenter * MATRIX_CELL_STEP + FULL_SIZE / 2), 0
+        x, y = h.info.side * (fromCenter - 1.5) * MATRIX_CELL_STEP, 0
       else
-        local dx, dy = DIAMOND_X[column + 1], DIAMOND_Y[column + 1]
-        x = (dx + h.info.side * CROSS_PAIR_X) * FULL_SIZE
-        y = dy * FULL_SIZE
+        x, y = DIAMOND_X[column + 1] * FULL_SIZE, DIAMOND_Y[column + 1] * FULL_SIZE
       end
       h:ClearAllPoints()
-      h:SetPoint("CENTER", row.frame, "CENTER", x, y)
+      h:SetPoint("CENTER", row.groups[h.info.group], "CENTER", x, y)
       SetFullCellShape(h, matrix)
     end
   end
@@ -857,11 +901,15 @@ end
 function ns.ApplyGamepadPanelLayout()
   if not fullFrame or InCombatLockdown() then return end
   local desired = ns.db.gamepadPanelLayout
-  if not MATRIX_LAYOUTS[desired] and desired ~= "cross" and desired ~= "raised" then desired = "single" end
-  if desired ~= panelLayout then
-    panelLayout = desired
+  local custom = placementDraft
+  if not custom and desired == "custom" and ns.HasCustomGamepadLayout() then custom = ns.db.gamepadCustomLayout end
+  if custom then desired = custom.layout elseif not IsPanelLayout(desired) then desired = "single" end
+  if desired ~= panelLayout or custom ~= activePlacement then
+    panelLayout, activePlacement = desired, custom
     ApplyFullRowsScale()
-    if desired == "single" then PlaceSinglePanel() else PlaceFullRows() end
+    PlaceSinglePanel()
+    PlaceSingleGroups()
+    if desired ~= "single" then PlaceFullRows() end
     if PlaceLayers then PlaceLayers() end
   end
 
@@ -882,7 +930,8 @@ local function CreateFullRows()
     local frame = CreateFrame("Frame", nil, fullFrame)
     frame:SetSize(1, 1)
     local labelBox = CreateFrame("Frame", nil, frame)
-    local row = { frame = frame, labelBox = labelBox, label = labelBox:CreateFontString(nil, "OVERLAY") }
+    local row = { frame = frame, groups = CreateButtonGroups(frame), labelBox = labelBox,
+      label = labelBox:CreateFontString(nil, "OVERLAY") }
     row.label:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
     row.label:SetText(ns.OptionsText and ns.OptionsText(definition[2]) or definition[2])
     labelBox:SetSize(math.max(20, row.label:GetStringWidth() + 4), math.max(12, row.label:GetStringHeight()))
@@ -917,6 +966,9 @@ local PlaceElements -- below
 local classHexes = {}
 local layersUnlocked
 local placementEditor
+local placementUndo, undoButton
+local verticalGuide, horizontalGuide
+local placementHandles = {}
 
 local function ClassButtonsEditable()
   return layersUnlocked or (placementEditor and placementEditor:IsShown())
@@ -947,7 +999,7 @@ local FULL_SHORTCUTS = {
 local function AlignSavedShortcuts()
   if ns.db.gamepadShortcutsAligned then return end
   for key, spots in pairs(ns.db.classSpots) do
-    if type(spots) == "table" and FULL_SHORTCUTS[key:match(":([^:]+)$")] then
+    if type(key) == "string" and type(spots) == "table" and FULL_SHORTCUTS[key:match(":([^:]+)$")] then
       local left, right = spots.lblt, spots.rbrt
       if type(left) == "table" and type(right) == "table" and type(left.x) == "number"
         and type(left.y) == "number" and type(right.x) == "number" and type(right.y) == "number"
@@ -1004,7 +1056,7 @@ end
 local elements = {}
 
 local function Spots()
-  if type(ns.db.classSpots) ~= "table" then ns.db.classSpots = {} end
+  if activePlacement then return activePlacement.shortcuts end
   local key = PlacementKey()
   if type(ns.db.classSpots[key]) ~= "table" then ns.db.classSpots[key] = {} end
   return ns.db.classSpots[key]
@@ -1022,25 +1074,79 @@ local function ElementPos(e)
   return e.x, e.y
 end
 
+local function PlaceShortcutLabel(e)
+  local x, y = PanelOffset("label-" .. e.id)
+  local box, frame = e.labelBox, e.frame
+  box:ClearAllPoints()
+  if panelLayout == "raised" then
+    box:SetPoint("BOTTOM", frame, "TOP", x, y - 2)
+  else
+    box:SetPoint("TOP", frame, "BOTTOM", x, y + 3)
+  end
+end
+
 local function PlaceElement(e)
   local x, y = ElementPos(e)
   local frame = e.frame
   frame:ClearAllPoints()
   frame:SetPoint("CENTER", layersFrame, "CENTER", x, y)
-  frame.label:ClearAllPoints()
-  if panelLayout == "raised" then
-    -- The gap below this shortcut is too narrow for the caption.
-    frame.label:SetPoint("BOTTOM", frame, "TOP", 0, -2)
-  else
-    frame.label:SetPoint("TOP", frame, "BOTTOM", 0, 3)
-  end
+  PlaceShortcutLabel(e)
 end
 
 PlaceElements = function()
   for _, e in ipairs(elements) do PlaceElement(e) end
 end
 
-local function CreatePositionHandle(target, coordinateFrame, read, write)
+local function ScreenCenter(frame)
+  local x, y = frame:GetCenter()
+  if not x or not y then return end
+  local scale = frame:GetEffectiveScale()
+  return x * scale, y * scale
+end
+
+local function HidePlacementGuides()
+  if not verticalGuide then return end
+  verticalGuide:Hide()
+  horizontalGuide:Hide()
+end
+
+local function SnapPosition(handle, x, y)
+  if not placementDraft or IsShiftKeyDown() then
+    HidePlacementGuides()
+    return x, y
+  end
+  local scale = UIParent:GetEffectiveScale()
+  local snapX, snapY, distX, distY = nil, nil, 7 * scale, 7 * scale
+  local function Consider(frame)
+    local cx, cy = ScreenCenter(frame)
+    if not cx then return end
+    local dx, dy = math.abs(cx - x), math.abs(cy - y)
+    if dx < distX then snapX, distX = cx, dx end
+    if dy < distY then snapY, distY = cy, dy end
+  end
+  Consider(cluster)
+  for _, other in ipairs(placementHandles) do
+    if other ~= handle and other:IsVisible() and other.guideTarget:GetParent() ~= handle.guideTarget then
+      Consider(other.guideTarget)
+    end
+  end
+  HidePlacementGuides()
+  if snapX then
+    verticalGuide:ClearAllPoints()
+    verticalGuide:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", snapX / scale, 0)
+    verticalGuide:SetHeight(UIParent:GetHeight())
+    verticalGuide:Show()
+  end
+  if snapY then
+    horizontalGuide:ClearAllPoints()
+    horizontalGuide:SetPoint("LEFT", UIParent, "BOTTOMLEFT", 0, snapY / scale)
+    horizontalGuide:SetWidth(UIParent:GetWidth())
+    horizontalGuide:Show()
+  end
+  return snapX or x, snapY or y
+end
+
+local function CreatePositionHandle(target, coordinateFrame, read, write, guideTarget)
   local handle = CreateFrame("Frame", nil, cluster, "BackdropTemplate")
   handle:SetFrameLevel(root:GetFrameLevel() + 70)
   handle:SetPoint("TOPLEFT", target, "TOPLEFT", -3, 3)
@@ -1050,20 +1156,40 @@ local function CreatePositionHandle(target, coordinateFrame, read, write)
   handle:SetBackdropBorderColor(0.35, 0.7, 1, 0.9)
   handle:EnableMouse(true)
   handle:Hide()
+  handle.guideTarget = guideTarget or target
+  placementHandles[#placementHandles + 1] = handle
   local drag
   handle:SetScript("OnMouseDown", function(_, button)
     if button ~= "LeftButton" or InCombatLockdown() then return end
+    local cx, cy = ScreenCenter(handle.guideTarget)
+    if not cx then return end
     local mx, my = GetCursorPosition()
     local x, y = read()
-    drag = { mx = mx, my = my, x = x, y = y, lastX = x, lastY = y, layout = PlacementKey() }
+    drag = { mx = mx, my = my, cx = cx, cy = cy, x = x, y = y, lastX = x, lastY = y,
+      layout = PlacementKey(), draft = placementDraft }
   end)
+  local function Stop()
+    if not drag then return end
+    if placementDraft and drag.draft == placementDraft and (drag.lastX ~= drag.x or drag.lastY ~= drag.y) then
+      placementUndo[#placementUndo + 1] = { write = write, x = drag.x, y = drag.y }
+      undoButton:Enable()
+    end
+    drag = nil
+    HidePlacementGuides()
+  end
   local function Move()
     if not drag then return end
-    if InCombatLockdown() or drag.layout ~= PlacementKey() then drag = nil; return end
+    if InCombatLockdown() or drag.layout ~= PlacementKey() or drag.draft ~= placementDraft then
+      Stop()
+      return
+    end
     local scale = coordinateFrame:GetEffectiveScale()
     local mx, my = GetCursorPosition()
-    local x = drag.x + (mx - drag.mx) / scale
-    local y = drag.y + (my - drag.my) / scale
+    if not drag.moved and mx == drag.mx and my == drag.my then return end
+    drag.moved = true
+    local sx, sy = SnapPosition(handle, drag.cx + mx - drag.mx, drag.cy + my - drag.my)
+    local x = drag.x + (sx - drag.cx) / scale
+    local y = drag.y + (sy - drag.cy) / scale
     if x == drag.lastX and y == drag.lastY then return end
     drag.lastX, drag.lastY = x, y
     write(x, y)
@@ -1072,17 +1198,23 @@ local function CreatePositionHandle(target, coordinateFrame, read, write)
   handle:SetScript("OnMouseUp", function(_, button)
     if button ~= "LeftButton" then return end
     Move()
-    drag = nil
+    Stop()
   end)
-  handle:SetScript("OnHide", function() drag = nil end)
+  handle:SetScript("OnHide", Stop)
   return handle
 end
 
-local function CreatePanelGrip(parent, y, coordinateFrame, read, write)
-  local anchor = CreateFrame("Frame", nil, parent)
+local function CreateGroupGrip(group, y, id, layout)
+  local anchor = CreateFrame("Frame", nil, group)
   anchor:SetSize(20, 8)
   anchor:SetPoint("CENTER", 0, y)
-  local handle = CreatePositionHandle(anchor, coordinateFrame, read, write)
+  group.gripAnchor = anchor
+  local handle = CreatePositionHandle(anchor, group:GetParent(),
+    function() return PanelOffset(id, layout) end,
+    function(x, offsetY)
+      SavePanelOffset(id, x, offsetY)
+      PlaceButtonGroup(group, id, group.layoutX, layout)
+    end, group)
   for _, offset in ipairs({ -2, 2 }) do
     local line = handle:CreateTexture(nil, "OVERLAY")
     line:SetColorTexture(0.65, 0.85, 1, 1)
@@ -1093,21 +1225,16 @@ local function CreatePanelGrip(parent, y, coordinateFrame, read, write)
 end
 
 local function CreatePanelHandles()
-  singleMoveHandle = CreatePanelGrip(singleFrame, 25, cluster,
-    function() return PanelOffset("single", "single") end,
-    function(x, y)
-      SavePanelOffset("single", x, y)
-      PlaceSinglePanel()
-    end)
+  local _, top = ns.ClusterPos(1, "up")
+  for side, group in pairs(singleGroups) do
+    group.grip = CreateGroupGrip(group, top + hexes[2].size / 2 + 7, "single-" .. side, "single")
+  end
   for _, definition in ipairs(FULL_LAYERS) do
     local layer = definition[1]
     local row = fullRows[layer]
-    row.moveHandle = CreatePanelGrip(row.frame, 20, fullFrame,
-      function() return PanelOffset(layer) end,
-      function(x, y)
-        SavePanelOffset(layer, x, y)
-        PlaceRow(layer, row)
-      end)
+    for side, group in pairs(row.groups) do
+      group.grip = CreateGroupGrip(group, 40, layer .. "-" .. side)
+    end
     row.labelHandle = CreatePositionHandle(row.labelBox, row.frame,
       function() return PanelOffset("label-" .. layer) end,
       function(x, y)
@@ -1118,7 +1245,12 @@ local function CreatePanelHandles()
 end
 
 local function AddElement(id, name, frame, x, y)
-  local e = { id = id, name = name, frame = frame, x = x, y = y }
+  local box = CreateFrame("Frame", nil, frame)
+  local label = Label(box, name)
+  label:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+  label:SetPoint("CENTER")
+  box:SetSize(label:GetStringWidth() + 2, math.max(10, label:GetStringHeight()))
+  local e = { id = id, frame = frame, labelBox = box, x = x, y = y }
   elements[#elements + 1] = e
   frame.element = e
   e.handle = CreatePositionHandle(frame, layersFrame,
@@ -1127,36 +1259,78 @@ local function AddElement(id, name, frame, x, y)
       Spots()[e.id] = { x = newX, y = newY }
       PlaceElement(e)
     end)
+  e.labelHandle = CreatePositionHandle(box, frame,
+    function() return PanelOffset("label-" .. id) end,
+    function(newX, newY)
+      SavePanelOffset("label-" .. id, newX, newY)
+      PlaceShortcutLabel(e)
+    end)
+  e.labelHandle:SetFrameLevel(e.handle:GetFrameLevel() + 1)
   PlaceElement(e)
   return e
 end
 
 local function RefreshPlacementHandles()
   local enabled = ClassButtonsEditable() and ns.EnginePanelVisible or false
-  for _, e in ipairs(elements) do e.handle:SetShown(enabled) end
   local editing = placementEditor and placementEditor:IsShown() and ns.EnginePanelVisible or false
-  singleMoveHandle:SetShown(editing and panelLayout == "single")
+  for _, e in ipairs(elements) do
+    e.handle:SetShown(enabled)
+    e.labelHandle:SetShown(editing)
+  end
+  for _, group in pairs(singleGroups) do
+    group.grip:SetShown(editing and panelLayout == "single")
+  end
   for _, row in pairs(fullRows) do
     local show = editing and ns.EngineFullPanelVisible or false
-    row.moveHandle:SetShown(show)
+    for _, group in pairs(row.groups) do group.grip:SetShown(show) end
     row.labelHandle:SetShown(show)
   end
 end
 
 function ns.SetLayersUnlocked(unlocked)
   layersUnlocked = unlocked
-  if singleMoveHandle then RefreshPlacementHandles() end
+  if placementEditor then RefreshPlacementHandles() end
+end
+
+local function CopyPanelOffsets(spots)
+  local copy = {}
+  if type(spots) == "table" then
+    for id, spot in pairs(spots) do
+      if type(spot) == "table" and type(spot.x) == "number" and type(spot.y) == "number" then
+        copy[id] = { x = spot.x, y = spot.y }
+      end
+    end
+  end
+  return copy
 end
 
 function ns.BeginPanelPlacement()
-  if not placementEditor or not CustomPanelsEnabled() or InCombatLockdown() then return false end
+  if not placementEditor or placementDraft or not CustomPanelsEnabled() or InCombatLockdown() then return false end
+  ns.ApplyGamepadPanelLayout()
+  local base = activePlacement and activePlacement.offsets or ns.db.gamepadPanelSpots[PlacementKey()]
+  placementDraft = { layout = panelLayout, offsets = CopyPanelOffsets(base), shortcuts = {} }
+  for _, e in ipairs(elements) do
+    local x, y = ElementPos(e)
+    placementDraft.shortcuts[e.id] = { x = x, y = y }
+  end
+  placementUndo = {}
+  undoButton:Disable()
+  ns.ApplyGamepadPanelLayout()
   placementEditor:Show()
   return true
 end
 
+function ns.CancelPanelPlacement()
+  if placementDraft then placementEditor:Hide() end
+end
+
 -- back to the default spots for the current layout
 function ns.ResetLayersPos()
-  if type(ns.db.classSpots) == "table" then ns.db.classSpots[PlacementKey()] = nil end
+  if activePlacement then
+    wipe(activePlacement.shortcuts)
+  else
+    ns.db.classSpots[PlacementKey()] = nil
+  end
   PlaceLayers()
 end
 
@@ -1168,18 +1342,25 @@ local function CreateLayers()
   for i, def in ipairs(CLASS_DEFS) do
     local h = CreateHex("HexHUDClassButton" .. i, { noBadge = true }, 30, layersFrame)
     h.classKey = def.key
-    h.label = Label(h, def.label)
-    h.label:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     h:SetAlpha(0)
     AddElement(def.id, def.label, h, def.x, -6)
     classHexes[i] = h
   end
   ns.OnUnitPlacement(PlaceLayers)
   ns.On("PLAYER_REGEN_ENABLED", PlaceLayers)
-  ns.SetLayersUnlocked(not ns.db.locked)
+  local guides = CreateFrame("Frame", nil, UIParent)
+  guides:SetAllPoints(UIParent)
+  guides:SetFrameStrata("HIGH")
+  verticalGuide = guides:CreateTexture(nil, "OVERLAY")
+  horizontalGuide = guides:CreateTexture(nil, "OVERLAY")
+  verticalGuide:SetColorTexture(0.35, 0.75, 1, 0.72)
+  horizontalGuide:SetColorTexture(0.35, 0.75, 1, 0.72)
+  verticalGuide:SetWidth(1)
+  horizontalGuide:SetHeight(1)
+  HidePlacementGuides()
 
   placementEditor = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-  placementEditor:SetSize(386, 84)
+  placementEditor:SetSize(438, 106)
   placementEditor:SetPoint("TOP", UIParent, "TOP", 0, -48)
   placementEditor:SetFrameStrata("DIALOG")
   placementEditor:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
@@ -1187,27 +1368,52 @@ local function CreateLayers()
   placementEditor:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
   placementEditor:Hide()
   placementEditor:SetScript("OnShow", RefreshPlacementHandles)
-  placementEditor:SetScript("OnHide", RefreshPlacementHandles)
-
-  local hint = Label(placementEditor, ns.OptionsText("Перетащите панель за ручку над кнопками."))
-  hint:SetPoint("TOP", 0, -11)
-  local details = Label(placementEditor, ns.OptionsText("Метки и LB+LT / RB+RT можно двигать отдельно."))
-  details:SetPoint("TOP", hint, "BOTTOM", 0, -6)
-  local done = CreateFrame("Button", nil, placementEditor, "UIPanelButtonTemplate")
-  done:SetSize(104, 24)
-  done:SetPoint("BOTTOM", 0, 9)
-  done:SetText(ns.OptionsText("Готово"))
-  done:SetScript("OnClick", function()
-    placementEditor:Hide()
-    local positions = {}
-    for _, e in ipairs(elements) do
-      local x, y = ElementPos(e)
-      positions[#positions + 1] = ("%s (%.1f, %.1f)"):format(e.name, x, y)
-    end
-    ns.Print(table.concat(positions, "  ·  "))
+  placementEditor:SetScript("OnHide", function()
+    placementDraft, placementUndo = nil, nil
+    HidePlacementGuides()
+    ns.ApplyGamepadPanelLayout()
+    RefreshPlacementHandles()
   end)
-  ns.On("PLAYER_REGEN_DISABLED", function() placementEditor:Hide() end)
-  ns.On("PLAYER_ENTERING_WORLD", function() placementEditor:Hide() end)
+
+  local title = Label(placementEditor, ns.OptionsText("Свой профиль"), 1, 0.83, 0.35)
+  title:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
+  title:SetPoint("TOP", 0, -11)
+  local hint = Label(placementEditor, ns.OptionsText("У каждой группы кнопок своя ручка. Метки можно перетаскивать."))
+  hint:SetPoint("TOP", title, "BOTTOM", 0, -7)
+  local details = Label(placementEditor, ns.OptionsText("Удерживайте Shift, чтобы отключить привязку к направляющим."))
+  details:SetPoint("TOP", hint, "BOTTOM", 0, -5)
+  local done = CreateFrame("Button", nil, placementEditor, "UIPanelButtonTemplate")
+  done:SetSize(98, 24)
+  done:SetPoint("BOTTOM", -150, 9)
+  done:SetText(ns.OptionsText("Сохранить"))
+  done:SetScript("OnClick", function()
+    if not placementDraft or InCombatLockdown() then return end
+    ns.db.gamepadCustomLayout = placementDraft
+    ns.db.gamepadPanelLayout = "custom"
+    placementEditor:Hide()
+    ns.ToggleBinds()
+  end)
+  undoButton = CreateFrame("Button", nil, placementEditor, "UIPanelButtonTemplate")
+  undoButton:SetSize(184, 24)
+  undoButton:SetPoint("BOTTOM", 0, 9)
+  undoButton:SetText(ns.OptionsText("Отменить перемещение"))
+  undoButton:SetScript("OnClick", function()
+    if not placementDraft or InCombatLockdown() then return end
+    local move = table.remove(placementUndo)
+    if move then move.write(move.x, move.y) end
+    undoButton:SetEnabled(#placementUndo > 0)
+  end)
+  local cancel = CreateFrame("Button", nil, placementEditor, "UIPanelButtonTemplate")
+  cancel:SetSize(98, 24)
+  cancel:SetPoint("BOTTOM", 150, 9)
+  cancel:SetText(ns.OptionsText("Отмена"))
+  cancel:SetScript("OnClick", function()
+    ns.CancelPanelPlacement()
+    ns.ToggleBinds()
+  end)
+  ns.SetLayersUnlocked(not ns.db.locked)
+  ns.On("PLAYER_REGEN_DISABLED", ns.CancelPanelPlacement)
+  ns.On("PLAYER_ENTERING_WORLD", ns.CancelPanelPlacement)
 end
 
 -- ---------- following the game (main honeycomb) ----------
@@ -1401,6 +1607,7 @@ function ns.InitNativeGamepadSkin()
   cluster:SetAlpha(0)
   singleFrame = CreateFrame("Frame", nil, cluster)
   singleFrame:SetSize(cluster:GetSize())
+  singleGroups = CreateButtonGroups(singleFrame)
   ns.EngineDisplayButtons = hexes
   for i, info in ipairs(SLOTS) do
     hexes[i] = CreateHex("HexHUDButton" .. i, info, L.btnR * 2, singleFrame)
@@ -1408,11 +1615,13 @@ function ns.InitNativeGamepadSkin()
   CreateFullRows()
   ns.OnUnitPlacement(function()
     PlaceSinglePanel()
+    PlaceSingleGroups()
     if panelLayout ~= "single" then PlaceFullRows() end
     for _, h in ipairs(hexes) do
       local x, y = ns.ClusterPos(h.info.side, h.info.pos)
+      local center = ns.ClusterPos(h.info.side, "up")
       h:ClearAllPoints()
-      h:SetPoint("CENTER", singleFrame, "CENTER", x, y)
+      h:SetPoint("CENTER", singleGroups[h.info.group], "CENTER", x - center, y)
     end
   end)
   CreatePanelHandles()
