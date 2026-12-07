@@ -100,6 +100,10 @@ local panelLayout = "single"
 local FULL_SIZE = 34
 local FULL_LAYERS = { { "base", "База" }, { "L", "L2" }, { "R", "R2" }, { "LR", "L2+R2" } }
 local DIAMOND_X, DIAMOND_Y = { -0.83, 0, 0.83, 0 }, { 0, 0.48, 0, -0.48 }
+local CROSS_PAIR_X = 1.39
+-- The inner tips of the two side panels face each other with a small gap.
+local CROSS_SIDE_X = CROSS_PAIR_X + DIAMOND_X[3] + 0.55
+local CROSS_ROW_Y = 1.95
 local panelAnchor
 local pageLabel
 
@@ -734,21 +738,19 @@ local function PlaceFullRows()
     if matrix then
       y = (2.5 - i) * step
     elseif wing then
-      x = (layer == "L" and -3.3 or 3.3) * FULL_SIZE
+      x = (layer == "L" and -CROSS_SIDE_X or CROSS_SIDE_X) * FULL_SIZE
     else
-      y = (layer == "base" and 1.9 or -1.9) * FULL_SIZE
+      y = (layer == "base" and CROSS_ROW_Y or -CROSS_ROW_Y) * FULL_SIZE
     end
     row.frame:ClearAllPoints()
     row.frame:SetPoint("CENTER", fullFrame, "CENTER", x, y)
     row.label:ClearAllPoints()
     if matrix then
       row.label:SetPoint("CENTER", row.frame, "CENTER")
-    elseif layer == "base" then
-      row.label:SetPoint("BOTTOM", row.frame, "CENTER", 0, FULL_SIZE)
     elseif layer == "LR" then
       row.label:SetPoint("TOP", row.frame, "CENTER", 0, -FULL_SIZE)
     else
-      row.label:SetPoint("CENTER", row.frame, "CENTER", (layer == "L" and 0.65 or -0.65) * FULL_SIZE, 0)
+      row.label:SetPoint("BOTTOM", row.frame, "CENTER", 0, FULL_SIZE)
     end
 
     for index, h in ipairs(row) do
@@ -757,8 +759,8 @@ local function PlaceFullRows()
         x, y = h.info.side * (24 + (h.info.side == -1 and 3 - column or column) * step + FULL_SIZE / 2), 0
       else
         local dx, dy = DIAMOND_X[column + 1], DIAMOND_Y[column + 1]
-        x = (dx + (wing and 0 or h.info.side * 1.39)) * FULL_SIZE
-        y = (dy + (wing and -h.info.side * 0.99 or 0)) * FULL_SIZE
+        x = (dx + h.info.side * CROSS_PAIR_X) * FULL_SIZE
+        y = dy * FULL_SIZE
       end
       h:ClearAllPoints()
       h:SetPoint("CENTER", row.frame, "CENTER", x, y)
