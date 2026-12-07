@@ -296,23 +296,28 @@ local function BuildGamepad(page)
     ns.ApplyGamepadPanelLayout()
     ns.RefreshOptions()
   end
-  for row, group in ipairs({
-    { "Сетка", { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
-    { "Матрица", { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" },
-      { "matrixSides", "Боковые ряды" } },
-  }) do
-    local y = -50 - (row - 1) * 26
-    Text(page, group[1]):SetPoint("TOPLEFT", 0, y - 4)
-    for i = 2, #group do
-      local layout, caption = unpack(group[i])
+  local function ChoiceRow(label, y, choices, read, select)
+    Text(page, label):SetPoint("TOPLEFT", 0, y - 4)
+    for i, choice in ipairs(choices) do
+      local value, caption = unpack(choice)
       local button = Button(page, caption, 99)
-      button:SetPoint("TOPLEFT", 92 + (i - 2) * 105, y)
-      button:SetScript("OnClick", function() SelectLayout(layout) end)
+      button:SetPoint("TOPLEFT", 92 + (i - 1) * 105, y)
+      button:SetScript("OnClick", function() select(value) end)
       refreshers[#refreshers + 1] = function()
-        if ns.db.gamepadPanelLayout == layout then button:LockHighlight() else button:UnlockHighlight() end
+        if read() == value then button:LockHighlight() else button:UnlockHighlight() end
       end
     end
   end
+  local function SelectedLayout() return ns.db.gamepadPanelLayout end
+  ChoiceRow("Сетка", -50, { { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
+    SelectedLayout, SelectLayout)
+  ChoiceRow("Матрица", -76, { { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" },
+    { "matrixSides", "Боковые ряды" } }, SelectedLayout, SelectLayout)
+  ChoiceRow("Цвет рамок", -102, ns.GAMEPAD_BORDER_COLORS, ns.GetGamepadBorderColor, function(color)
+    ns.db.gamepadBorderColor = color
+    ns.ApplyGamepadBorderColor()
+    ns.RefreshOptions()
+  end)
   local customLayout = Button(page, "Свой профиль", 164)
   customLayout:SetPoint("TOPLEFT", 530, -50)
   customLayout:SetScript("OnClick", function() SelectLayout("custom") end)
@@ -321,14 +326,8 @@ local function BuildGamepad(page)
   positionPanels:SetScript("OnClick", function()
     if ns.BeginPanelPlacement() then panel:Hide() end
   end)
-  Dropdown(page, 0, -105, "Цвет рамок", ns.GAMEPAD_BORDER_COLORS, ns.GetGamepadBorderColor,
-    function(color)
-      ns.db.gamepadBorderColor = color
-      ns.ApplyGamepadBorderColor()
-      ns.RefreshOptions()
-    end)
   local binds = CreateFrame("Frame", nil, page)
-  binds:SetPoint("TOPLEFT", 0, -153)
+  binds:SetPoint("TOPLEFT", 0, -132)
   binds:SetPoint("BOTTOMRIGHT")
   binds:SetShown(CustomGamepadPanelsEnabled())
   if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
