@@ -98,11 +98,17 @@ local PlaceLayers
 local fullRows = {}
 local panelLayout = "single"
 local FULL_SIZE = 34
--- Each entry gives the layer, its caption, and its position in the D-pad diamond.
-local FULL_LAYERS = { { "base", "База", 2 }, { "L", "L2", 1 }, { "R", "R2", 3 }, { "LR", "L2+R2", 4 } }
+-- Cross panel centers from the sketch, in units of the distance between
+-- the D-pad and face-button groups within a panel.
+local FULL_LAYERS = {
+  { "base", "База", 0, 0.43 },
+  { "L", "L2", -1.74, 0 },
+  { "R", "R2", 1.74, 0 },
+  { "LR", "L2+R2", 0, -0.43 },
+}
 local DIAMOND_X, DIAMOND_Y = { -0.83, 0, 0.83, 0 }, { 0, 0.48, 0, -0.48 }
 local CROSS_PAIR_X = 1.39
-local CROSS_PANEL_STEP = 3.86 * FULL_SIZE
+local CROSS_PAIR_DISTANCE = 2 * CROSS_PAIR_X * FULL_SIZE
 local panelAnchor
 local pageLabel
 
@@ -730,14 +736,14 @@ local function PlaceFullRows()
   local matrix = panelLayout == "matrix"
   local step = FULL_SIZE + 3
   for i, definition in ipairs(FULL_LAYERS) do
-    local layer, _, direction = unpack(definition)
+    local layer, _, crossX, crossY = unpack(definition)
     local row = fullRows[layer]
     local x, y = 0, 0
     if matrix then
       y = (2.5 - i) * step
     else
-      x = DIAMOND_X[direction] * CROSS_PANEL_STEP
-      y = DIAMOND_Y[direction] * CROSS_PANEL_STEP
+      x = crossX * CROSS_PAIR_DISTANCE
+      y = crossY * CROSS_PAIR_DISTANCE
     end
     row.frame:ClearAllPoints()
     row.frame:SetPoint("CENTER", fullFrame, "CENTER", x, y)
