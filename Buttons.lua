@@ -335,38 +335,51 @@ local function CreateEnginePanel()
 end
 
 local function PositionEnginePanel(main, bar)
-  if InCombatLockdown() then return end
-  local scale = main:GetEffectiveScale()
-  if issecretvalue and issecretvalue(scale) then return end
-  scale = scale / UIParent:GetEffectiveScale()
+  if InCombatLockdown() then return engineCluster.positioned end
+  engineCluster.positioned = false
+  local uiScale, panelScale = UIParent:GetEffectiveScale(), main:GetEffectiveScale()
+  local left, bottom = UIParent:GetLeft(), UIParent:GetBottom()
+  if issecretvalue and (issecretvalue(uiScale) or issecretvalue(panelScale)
+    or issecretvalue(left) or issecretvalue(bottom)) then return end
+  if not left or not bottom then return end
+  local scale = panelScale / uiScale
   if engineCluster:GetScale() ~= scale then engineCluster:SetScale(scale) end
   local strata = main:GetFrameStrata()
   if engineCluster:GetFrameStrata() ~= strata then engineCluster:SetFrameStrata(strata) end
   for i, cell in ipairs(engineCells) do
     local native = GameButton(bar, SLOTS[i])
     local mask = native and native.SquareMask
-    if mask then
-      local size = mask:GetWidth()
-      if not (issecretvalue and issecretvalue(size)) and size > 0 then
-        if cell.anchor ~= mask then
-          cell:ClearAllPoints()
-          cell:SetPoint("CENTER", mask, "CENTER")
-          cell.anchor = mask
-        end
-        if cell.size ~= size then
-          cell:SetSize(size, size)
-          cell.border:SetTexture(ns.MEDIA .. ns.HexBorder(size))
-          cell.glow:SetSize(size * 1.6, size * 1.6)
-          cell.size = size
-        end
-        local level = native:GetFrameLevel()
-        if not (issecretvalue and issecretvalue(level)) and cell:GetFrameLevel() ~= level + 8 then
-          cell:SetFrameLevel(level + 8)
-          cell.over:SetFrameLevel(level + 14)
-        end
-      end
+    if not mask then return end
+    local x, y = mask:GetCenter()
+    local size, nativeScale = mask:GetWidth(), native:GetEffectiveScale()
+    if issecretvalue and (issecretvalue(x) or issecretvalue(y) or issecretvalue(size)
+      or issecretvalue(nativeScale)) then return end
+    if not x or not y or not size or size <= 0 then return end
+
+    -- These cells anchor secure click targets. Use the mask's geometry, but anchor only to a frame.
+    local cellScale = cell:GetEffectiveScale()
+    x = (x * nativeScale - left * uiScale) / cellScale
+    y = (y * nativeScale - bottom * uiScale) / cellScale
+    size = size * nativeScale / cellScale
+    if cell.x ~= x or cell.y ~= y then
+      cell:ClearAllPoints()
+      cell:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+      cell.x, cell.y = x, y
+    end
+    if cell.size ~= size then
+      cell:SetSize(size, size)
+      cell.border:SetTexture(ns.MEDIA .. ns.HexBorder(size))
+      cell.glow:SetSize(size * 1.6, size * 1.6)
+      cell.size = size
+    end
+    local level = native:GetFrameLevel()
+    if not (issecretvalue and issecretvalue(level)) and cell:GetFrameLevel() ~= level + 8 then
+      cell:SetFrameLevel(level + 8)
+      cell.over:SetFrameLevel(level + 14)
     end
   end
+  engineCluster.positioned = true
+  return true
 end
 
 local function UpdateEngineCooldown(cooldown, slot)
@@ -419,17 +432,20 @@ local function UpdateEngineCell(cell, slot, special, topBar, color)
   UpdateEngineCooldown(cell.cooldown, cell.actionSlot)
 end
 
+local function ShowNativePanel()
+  if ns.EnginePanelVisible then
+    ns.EnginePanelVisible = nil
+    engineCluster:SetAlpha(0)
+  end
+  RestoreNativeBars()
+end
+
 local function FollowEngine(_, elapsed)
   local view = ns.EngineView and ns.EngineView()
   local pu, main = PageUnit()
   local bars = pu and pu.actionBars
   if not (view and main and main:IsVisible() and bars and bars.topBar) then
-    if ns.EnginePanelVisible then
-      ns.EnginePanelVisible = nil
-      engineCluster:SetAlpha(0)
-    end
-    RestoreNativeBars()
-    return
+    return ShowNativePanel()
   end
 
   engineCluster.elapsed = (engineCluster.elapsed or 0) + elapsed
@@ -437,8 +453,9 @@ local function FollowEngine(_, elapsed)
     engineCluster.elapsed, engineCluster.view = 0, view
     local native = pu.activeBar
     local layer = BarLayer(native, pu)
-    PositionEnginePanel(main, type(layer) == "number" and native or bars.topBar)
-    if not engineCells[1].anchor then return end
+    if not PositionEnginePanel(main, type(layer) == "number" and native or bars.topBar) then
+      return ShowNativePanel()
+    end
     local color = ns.LAYER_COLORS[ns.EngineColor(view)] or ns.LAYER_COLORS.other
     for i, cell in ipairs(engineCells) do
       pcall(UpdateEngineCell, cell, ns.EngineSlot(view, i), ns.EngineSpecial(view, i), bars.topBar, color)
