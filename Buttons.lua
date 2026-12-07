@@ -1353,6 +1353,7 @@ end
 function ns.ApplyGamepadPanelLabels()
   local shown = not ns.db.hideGamepadPanelLabels or (placementEditor and placementEditor:IsShown()) or false
   for _, row in pairs(fullRows) do row.labelBox:SetShown(shown) end
+  for _, e in ipairs(elements) do e.labelBox:SetShown(shown) end
 end
 
 local function RefreshPlacementHandles()
