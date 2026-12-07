@@ -22,6 +22,7 @@ local fadeParts = {
   { "Портреты", "units" }, { "Миникарта", "minimap" },
   { "Чат", "chat" }, { "Задания", "quests" },
   { "Панели", "actionbars" },
+  { "Бафы", "buffs" }, { "Трекер", "cooldowns" },
 }
 
 local fadeConditions = {
@@ -199,8 +200,6 @@ local function BuildDesktop(page)
     function(value) ns.db.plateSkin = value; ns.RefreshPlateSkin() end)
   Check(page, 0, -163, "Стиль окна Esc, меню и сумок", function() return ns.db.styleDesktopChrome end,
     function(value) ns.db.styleDesktopChrome = value; ns.RefreshDesktopChrome() end)
-  Check(page, 0, -189, "Соты в менеджере кулдаунов", function() return ns.db.skinCooldowns end,
-    function(value) ns.db.skinCooldowns = value end)
 end
 
 local function BuildGeneral(page)
@@ -251,12 +250,17 @@ local function BuildGeneral(page)
   ModuleRows(right, -267, { "skinBars" })
   Toggle(page, right, -294, "Фон чата", "hideChatBg", "chatbg", nil, true)
   Toggle(page, right, -321, "Скрыть полосы опыта и репутации", "xpBar", "xpbar", "hide")
+  Check(page, right, -347, "Иконки трекера в сотах", function() return ns.db.skinCooldownIcons end,
+    function(value)
+      ns.db.skinCooldownIcons = value
+      ns.RefreshCooldownSkin()
+    end)
   if ns.PrintAuraCombat then
-    Section(right, -357, "Диагностика эффектов")
-    Check(page, right, -378, "Отчёт после боя", function() return ns.db.auraAutoReport end,
+    Section(right, -378, "Диагностика эффектов")
+    Check(page, right, -396, "Отчёт после боя", function() return ns.db.auraAutoReport end,
       function(checked) ns.db.auraAutoReport = checked end)
     local report = Button(page, "Отчёт за последний бой", 205)
-    report:SetPoint("TOPLEFT", right, -411)
+    report:SetPoint("TOPLEFT", right, -426)
     report:SetScript("OnClick", function() ns.PrintAuraCombat() end)
   end
 end
@@ -595,8 +599,9 @@ local function BuildVisibility(page)
   for i, part in ipairs(fadeParts) do
     local key = part[2]
     partNames[key] = T(part[1])
-    local button = Button(page, part[1], 82)
-    button:SetPoint("TOPLEFT", (i - 1) * 86, -6)
+    local offset = i - 1
+    local button = Button(page, part[1], 99)
+    button:SetPoint("TOPLEFT", (offset % 4) * 105, -6 - math.floor(offset / 4) * 30)
     button:SetScript("OnClick", function()
       confirmReset = nil
       ns.db.visibilityPart = key

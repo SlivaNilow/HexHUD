@@ -179,7 +179,6 @@ local function ReadCatalog()
   end
 end
 
-local viewerNames = { "BuffIconCooldownViewer", "BuffBarCooldownViewer", "EssentialCooldownViewer", "UtilityCooldownViewer" }
 -- ComboGlow mirrors the running duration object handed to a native Cooldown. The
 -- numeric getters on that same widget need not expose its remaining time to Lua.
 local observedClocks = setmetatable({}, { __mode = "k" })
@@ -200,7 +199,7 @@ end
 
 local function ReadNativeItems()
   wipe(nativeItems)
-  for i, name in ipairs(viewerNames) do
+  for i, name in ipairs(ns.COOLDOWN_VIEWERS) do
     local viewer = _G[name]
     if viewer and viewer:IsShown() and viewer.itemFramePool and not (viewer.IsEditing and viewer:IsEditing()) then
       for frame in viewer.itemFramePool:EnumerateActive() do

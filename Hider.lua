@@ -170,12 +170,12 @@ local function InitChatAndQuests()
   C_Timer.After(3, ns.ApplyChatBg)
 end
 
-local actionBarFrames = {}
-local function RegisterActionBar(frame)
-  if not frame or actionBarFrames[frame] or (frame.IsForbidden and frame:IsForbidden()) then return end
-  actionBarFrames[frame] = true
+local nativeFadeFrames = {}
+local function RegisterNativeFade(key, frame, hover)
+  if not frame or nativeFadeFrames[frame] or (frame.IsForbidden and frame:IsForbidden()) then return end
+  nativeFadeFrames[frame] = true
   local nativeAlpha, appliedAlpha
-  ns.FadeRegister("actionbars", frame, function(alpha)
+  ns.FadeRegister(key, frame, function(alpha)
     if frame.IsForbidden and frame:IsForbidden() then return end
     if not frame:IsVisible() then alpha = 1 end
     if alpha == 1 and not appliedAlpha then return end
@@ -190,13 +190,54 @@ local function RegisterActionBar(frame)
     end
     -- Remember the alpha the frame actually stored, including any client rounding.
     appliedAlpha = alpha < 1 and current or nil
-  end)
+  end, hover)
 end
 
 local function RegisterActionBars()
   local _, bars = ns.DesktopBarOptions(1)
-  for _, bar in ipairs(bars) do RegisterActionBar(_G[bar[5]]) end
-  if not ns.isRetail then RegisterActionBar(_G.GamepadMainActionBarFrame) end
+  for _, bar in ipairs(bars) do RegisterNativeFade("actionbars", _G[bar[5]]) end
+  if not ns.isRetail then RegisterNativeFade("actionbars", _G.GamepadMainActionBarFrame) end
+end
+
+local function RegisterCooldownItems(viewer)
+  local pool = viewer.itemFramePool
+  if not (pool and pool.EnumerateActive) then return end
+  -- Fade the items independently of Blizzard's viewer fade so the tracker keeps updating.
+  for item in pool:EnumerateActive() do RegisterNativeFade("cooldowns", item, viewer) end
+end
+
+local cooldownHooks = {}
+local function RegisterAuraDisplays()
+  RegisterNativeFade("buffs", _G.BuffFrame)
+  for _, name in ipairs(ns.COOLDOWN_VIEWERS) do
+    local viewer = _G[name]
+    if viewer and not (viewer.IsForbidden and viewer:IsForbidden()) then
+      RegisterCooldownItems(viewer)
+      if not cooldownHooks[viewer] then
+        cooldownHooks[viewer] = true
+        local pending
+        local function Schedule()
+          if pending then return end
+          pending = true
+          C_Timer.After(0, function()
+            pending = nil
+            RegisterCooldownItems(viewer)
+          end)
+        end
+        if viewer.Layout then hooksecurefunc(viewer, "Layout", Schedule) end
+        viewer:HookScript("OnShow", Schedule)
+      end
+    end
+  end
+end
+
+local function EditingCooldowns()
+  if ns.IsLayoutEditing() then return true end
+  for _, name in ipairs(ns.COOLDOWN_VIEWERS) do
+    local viewer = _G[name]
+    if viewer and viewer.IsEditing and viewer:IsEditing() then return true end
+  end
+  return false
 end
 
 function ns.InitHider()
@@ -206,9 +247,14 @@ function ns.InitHider()
   C_Timer.After(3, ns.ApplyHider)
   InitChatAndQuests()
   ns.FadeForce("actionbars", ns.IsLayoutEditing)
+  ns.FadeForce("buffs", ns.IsLayoutEditing)
+  ns.FadeForce("cooldowns", EditingCooldowns)
   RegisterActionBars()
+  RegisterAuraDisplays()
   ns.On("PLAYER_ENTERING_WORLD", RegisterActionBars)
+  ns.On("PLAYER_ENTERING_WORLD", RegisterAuraDisplays)
   ns.On("ADDON_LOADED", function(_, name)
     if name == "Blizzard_GamepadActionBars" then RegisterActionBars() end
+    if name == "Blizzard_CooldownViewer" then RegisterAuraDisplays() end
   end)
 end

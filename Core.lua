@@ -73,7 +73,7 @@ ns.defaults = {
   layoutOffsets = {},
   plateSkin = true,
   styleDesktopChrome = true,
-  skinCooldowns = false,
+  skinCooldownIcons = true,
   resourceGlow = {},
   actionAuraKinds = {},
   actionAuraCombat = {},
@@ -100,8 +100,12 @@ ns.defaults = {
     -- for a few seconds after a message from a person (whisper, party, raid, guild) and while you type
     chat = { always = false, hover = true, lb = true, messages = true, faded = 0, delay = 6 },
     quests = { always = false, hover = true, lb = true, faded = 0, delay = 2 },
+    buffs = { always = true, hover = true, faded = 0, delay = 2 },
+    cooldowns = { always = true, hover = true, faded = 0, delay = 2 },
   },
 }
+
+ns.COOLDOWN_VIEWERS = { "BuffIconCooldownViewer", "BuffBarCooldownViewer", "EssentialCooldownViewer", "UtilityCooldownViewer" }
 
 -- Layer and target colors used by the binding editor.
 ns.LAYER_COLORS = {
@@ -396,6 +400,8 @@ ns.FADE_ELEMENTS = {
   -- the game's own frames: their alpha is put back every tick in case the game changes it
   { key = "chat", name = "Chat", enforce = true },
   { key = "quests", name = "Quest list", enforce = true },
+  { key = "buffs", name = "Player buffs", enforce = true },
+  { key = "cooldowns", name = "Cooldown tracker", enforce = true },
 }
 
 local elements = {}
@@ -518,6 +524,7 @@ ns.On("ADDON_LOADED", function(_, name)
   db.foodActionBar = nil
   db.minimapShape = nil
   db.hideGamepadShoulders = nil
+  db.skinCooldowns = nil
   if type(db.fadeCfg) == "table" then db.fadeCfg.mapbuttons = nil end
   if db.visibilityPart == "mapbuttons" then db.visibilityPart = "minimap" end
   merge(db, ns.defaults)

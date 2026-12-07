@@ -124,7 +124,9 @@ local english = {
   ["Панель для расходников"] = "Consumables bar",
   ["Оформление неймплейтов HexHUD"] = "HexHUD nameplates",
   ["Стиль окна Esc, меню и сумок"] = "Style the Esc menu, micro menu and bags",
-  ["Соты в менеджере кулдаунов"] = "Hexagonal Cooldown Manager icons",
+  ["Иконки трекера в сотах"] = "Hexagonal tracker icons",
+  ["Бафы"] = "Buffs",
+  ["Трекер"] = "Tracker",
 
   ["Панели HexHUD по цели"] = "HexHUD panels by target",
   ["Сетка"] = "Grid",

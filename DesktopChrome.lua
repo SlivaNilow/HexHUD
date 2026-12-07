@@ -350,32 +350,84 @@ function ns.RefreshDesktopChrome()
   end
 end
 
-local VIEWERS = { "EssentialCooldownViewer", "UtilityCooldownViewer", "BuffIconCooldownViewer" }
+local COOLDOWN_OVERLAY = "UI-HUD-CoolDownManager-IconOverlay"
+local COOLDOWN_OVERLAY_FILE = 6707800
+local COOLDOWN_STOCK_SWIPE = "Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe"
+
+local function RestoreCooldownIcon(skin)
+  if not skin.icon then return end
+  skin.icon:RemoveMaskTexture(skin.mask)
+  skin.icon = nil
+  skin.bg:Hide()
+  skin.rim:Hide()
+  if skin.cooldown then
+    pcall(skin.cooldown.SetSwipeTexture, skin.cooldown, skin.swipe)
+    skin.cooldown, skin.swipe = nil, nil
+  end
+  RestoreArt(skin.hidden)
+end
+
 local function StyleCooldownIcon(frame)
   local icon = frame.Icon or frame.icon
   if not (icon and icon.AddMaskTexture) then return end
   local skin = cooldownSkin[frame]
   if not skin then
-    if not ns.db.skinCooldowns then return end
-    local mask = ns.Mask(frame, "hexv", icon)
-    local rim = ns.Tex(frame, "OVERLAY", "hex_borderv", 36, 36, 1, 0.77, 0.36)
-    rim:SetAllPoints(icon)
-    skin = { mask = mask, rim = rim, icon = icon, masked = true }
+    local mask = frame:CreateMaskTexture()
+    mask:SetTexture(ns.MEDIA .. "hex", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    local bg = ns.Tex(frame, "BACKGROUND", "hex", 1, 1, 0.05, 0.06, 0.09, 0.9)
+    local rim = ns.Tex(frame, "OVERLAY", "hex_border_s", 1, 1, 0.92, 0.74, 0.43)
+    rim:SetDrawLayer("OVERLAY", 5)
+    skin = { mask = mask, bg = bg, rim = rim, hidden = {} }
     cooldownSkin[frame] = skin
   end
-  local on = ns.db.skinCooldowns and not Loaded("EllesmereUICooldownManager")
-  if skin.masked ~= on then
-    if on then icon:AddMaskTexture(skin.mask) else skin.icon:RemoveMaskTexture(skin.mask) end
-    skin.masked = on
+  if skin.icon ~= icon then
+    RestoreCooldownIcon(skin)
+    skin.icon = icon
+    skin.mask:ClearAllPoints()
+    skin.bg:ClearAllPoints()
+    skin.rim:ClearAllPoints()
+    skin.mask:SetAllPoints(icon)
+    skin.bg:SetAllPoints(icon)
+    skin.rim:SetAllPoints(icon)
+    icon:AddMaskTexture(skin.mask)
+    skin.bg:Show()
+    skin.rim:Show()
+    local cd = frame.Cooldown
+    if cd and cd.SetSwipeTexture then
+      local swipe = COOLDOWN_STOCK_SWIPE
+      if cd.GetSwipeTexture then
+        local ok, texture = pcall(cd.GetSwipeTexture, cd)
+        if ok and not (issecretvalue and issecretvalue(texture))
+          and (type(texture) == "string" or type(texture) == "number") then swipe = texture end
+      end
+      if pcall(cd.SetSwipeTexture, cd, ns.MEDIA .. "hex") then skin.cooldown, skin.swipe = cd, swipe end
+    end
   end
-  skin.rim:SetShown(on)
+  for _, region in ipairs({ frame:GetRegions() }) do
+    if region ~= icon and region:GetObjectType() == "Texture" then
+      local atlas, file = region:GetAtlas(), region:GetTexture()
+      if (not (issecretvalue and issecretvalue(atlas)) and atlas == COOLDOWN_OVERLAY)
+        or (not (issecretvalue and issecretvalue(file)) and file == COOLDOWN_OVERLAY_FILE) then
+        SuppressArt(skin.hidden, region)
+      end
+    end
+  end
 end
 
-local function UpdateCooldownSkin()
-  if not ns.db.skinCooldowns and not next(cooldownSkin) then return end
-  for _, name in ipairs(VIEWERS) do
+function ns.RefreshCooldownSkin()
+  if InCombatLockdown() then return end
+  if not ns.db.skinCooldownIcons or Loaded("EllesmereUICooldownManager") then
+    for _, skin in pairs(cooldownSkin) do RestoreCooldownIcon(skin) end
+    return
+  end
+  for _, name in ipairs(ns.COOLDOWN_VIEWERS) do
     local viewer = _G[name]
-    if viewer then for _, item in ipairs({ viewer:GetChildren() }) do StyleCooldownIcon(item) end end
+    if name ~= "BuffBarCooldownViewer" and viewer then
+      local pool = viewer.itemFramePool
+      if pool and pool.EnumerateActive then
+        for item in pool:EnumerateActive() do StyleCooldownIcon(item) end
+      end
+    end
   end
 end
 
@@ -396,7 +448,7 @@ function ns.InitDesktopChrome()
     UpdateSwingTimerSkin()
     UpdatePersonalResourceSkin()
     ns.RefreshDesktopChrome()
-    UpdateCooldownSkin()
+    ns.RefreshCooldownSkin()
   end
   ns.On("PLAYER_REGEN_ENABLED", Apply)
   ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, Apply) end)
