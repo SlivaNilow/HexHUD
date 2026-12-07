@@ -120,6 +120,7 @@ local MATRIX_CENTER_GAP = 24
 local MATRIX_ROW_WIDTH = 2 * (MATRIX_CENTER_GAP + 3 * MATRIX_CELL_STEP + FULL_SIZE)
 local MATRIX_PANEL_STEP = MATRIX_ROW_WIDTH + 10
 local MATRIX_LAYER_STEP = FULL_SIZE + 8
+local MATRIX_CROSS_SIDE_OFFSET = 5 * MATRIX_CELL_STEP + 3
 local panelAnchor
 local pageLabel
 
@@ -133,6 +134,11 @@ end
 function ns.HasCustomGamepadLayout()
   local custom = ns.db.gamepadCustomLayout
   return IsPanelLayout(custom.layout) and type(custom.offsets) == "table" and type(custom.shortcuts) == "table"
+end
+
+local function UsesCenteredMatrixCross()
+  -- Profiles saved before this preset revision keep the geometry their offsets were based on.
+  return panelLayout == "matrixCross" and (not activePlacement or activePlacement.matrixCrossCentered == true)
 end
 
 local function PlacementKey(layout)
@@ -206,6 +212,9 @@ local function ApplyFullRowsScale()
   if matrix == "cross" or matrix == "raised" then
     local panelsAcross = matrix == "cross" and 2 or 3
     local fullWidth = MATRIX_ROW_WIDTH + (panelsAcross - 1) * MATRIX_PANEL_STEP
+    if UsesCenteredMatrixCross() then
+      fullWidth = 2 * MATRIX_CROSS_SIDE_OFFSET + 7 * MATRIX_CELL_STEP + FULL_SIZE
+    end
     local available = (UIParent:GetWidth() - 24) * UIParent:GetEffectiveScale() / cluster:GetEffectiveScale()
     scale = math.min(0.85, available / fullWidth)
   end
@@ -839,6 +848,9 @@ end
 
 local function PlaceFullRows()
   local matrix = MATRIX_LAYOUTS[panelLayout]
+  local centeredCross = UsesCenteredMatrixCross()
+  local centerGap = centeredCross and (MATRIX_CELL_STEP - FULL_SIZE) / 2 or MATRIX_CENTER_GAP
+  local sideOffset = centeredCross and MATRIX_CROSS_SIDE_OFFSET or MATRIX_PANEL_STEP / 2
   local raised = panelLayout == "raised"
   for i, definition in ipairs(FULL_LAYERS) do
     local layer, _, crossX, crossY = unpack(definition)
@@ -848,7 +860,7 @@ local function PlaceFullRows()
       y = (2.5 - i) * MATRIX_CELL_STEP
     elseif matrix == "cross" then
       if layer == "L" or layer == "R" then
-        x = (layer == "L" and -0.5 or 0.5) * MATRIX_PANEL_STEP
+        x = layer == "L" and -sideOffset or sideOffset
       else
         y = (layer == "base" and 1 or -1) * MATRIX_LAYER_STEP
       end
@@ -863,7 +875,9 @@ local function PlaceFullRows()
       y = crossY * CROSS_PAIR_DISTANCE
     end
     row.x, row.y = x, y
-    if matrix then
+    if centeredCross then
+      row.labelAnchor, row.labelY = "CENTER", (layer == "L" or layer == "R") and 25 or -31
+    elseif matrix then
       row.labelAnchor, row.labelY = "CENTER", 0
     elseif layer == "LR" or (raised and layer ~= "base") then
       row.labelAnchor, row.labelY = "TOP", -FULL_SIZE
@@ -873,7 +887,7 @@ local function PlaceFullRows()
     PlaceRow(layer, row)
     PlaceRowLabel(layer, row)
 
-    local center = matrix and MATRIX_CENTER_GAP + 1.5 * MATRIX_CELL_STEP + FULL_SIZE / 2
+    local center = matrix and centerGap + 1.5 * MATRIX_CELL_STEP + FULL_SIZE / 2
       or CROSS_PAIR_X * FULL_SIZE
     PlaceButtonGroup(row.groups.Left, layer .. "-Left", -center)
     PlaceButtonGroup(row.groups.Right, layer .. "-Right", center)
@@ -997,21 +1011,29 @@ local FULL_SHORTCUTS = {
 }
 
 local function AlignSavedShortcuts()
-  if ns.db.gamepadShortcutsAligned then return end
+  local prior = ns.db.gamepadShortcutsAligned
+  if prior == 2 then return end
   for key, spots in pairs(ns.db.classSpots) do
-    if type(key) == "string" and type(spots) == "table" and FULL_SHORTCUTS[key:match(":([^:]+)$")] then
+    local layout = type(key) == "string" and key:match(":([^:]+)$")
+    if type(spots) == "table" and FULL_SHORTCUTS[layout] then
       local left, right = spots.lblt, spots.rbrt
       if type(left) == "table" and type(right) == "table" and type(left.x) == "number"
         and type(left.y) == "number" and type(right.x) == "number" and type(right.y) == "number"
         and left.x < 0 and right.x > 0 then
-        local x = math.floor((right.x - left.x) / 2 + 0.5)
-        local y = math.floor((left.y + right.y) / 2 + 0.5)
-        left.x, left.y = -x, y
-        right.x, right.y = x, y
+        if not prior then
+          local x = math.floor((right.x - left.x) / 2 + 0.5)
+          local y = math.floor((left.y + right.y) / 2 + 0.5)
+          left.x, left.y = -x, y
+          right.x, right.y = x, y
+        end
+        -- Remove only the previous preset pair so the new defaults apply.
+        if layout == "matrixCross" and left.x == -83 and right.x == 83 and left.y == -149 and right.y == -149 then
+          spots.lblt, spots.rbrt = nil, nil
+        end
       end
     end
   end
-  ns.db.gamepadShortcutsAligned = true
+  ns.db.gamepadShortcutsAligned = 2
 end
 
 PlaceLayers = function()
@@ -1065,6 +1087,11 @@ end
 local function ElementPos(e)
   local p = Spots()[e.id]
   if type(p) == "table" and p.x and p.y then return p.x, p.y end
+  if UsesCenteredMatrixCross() then
+    local scale = fullFrame:GetScale()
+    local x = 2 * MATRIX_CELL_STEP * scale
+    return e.x < 0 and -x or x, -(2 * MATRIX_LAYER_STEP + 3) * scale - CLASS_OFFSET_Y
+  end
   local full = FULL_SHORTCUTS[panelLayout]
   if full then return e.x < 0 and -full[1] or full[1], full[2] end
   local preset = ELEMENT_DEFAULTS[ns.LayoutKey()]
@@ -1308,7 +1335,10 @@ function ns.BeginPanelPlacement()
   if not placementEditor or placementDraft or not CustomPanelsEnabled() or InCombatLockdown() then return false end
   ns.ApplyGamepadPanelLayout()
   local base = activePlacement and activePlacement.offsets or ns.db.gamepadPanelSpots[PlacementKey()]
-  placementDraft = { layout = panelLayout, offsets = CopyPanelOffsets(base), shortcuts = {} }
+  placementDraft = {
+    layout = panelLayout, offsets = CopyPanelOffsets(base), shortcuts = {},
+    matrixCrossCentered = UsesCenteredMatrixCross() or nil,
+  }
   for _, e in ipairs(elements) do
     local x, y = ElementPos(e)
     placementDraft.shortcuts[e.id] = { x = x, y = y }
