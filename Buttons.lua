@@ -935,6 +935,33 @@ local ELEMENT_DEFAULTS = {
   ["corner:bottom"] = { lblt = { -39, 18 }, rbrt = { 39, 18 } },  -- honeycomb at y 61, inner hexes x +-39
 }
 
+-- Distance from the center and height relative to the class-button holder.
+local FULL_SHORTCUTS = {
+  cross = { 102, -139 },
+  raised = { 95, -163 },
+  matrix = { 193, -138 },
+  matrixCross = { 83, -149 },
+  matrixRaised = { 84, -133 },
+}
+
+local function AlignSavedShortcuts()
+  if ns.db.gamepadShortcutsAligned then return end
+  for key, spots in pairs(ns.db.classSpots) do
+    if type(spots) == "table" and FULL_SHORTCUTS[key:match(":([^:]+)$")] then
+      local left, right = spots.lblt, spots.rbrt
+      if type(left) == "table" and type(right) == "table" and type(left.x) == "number"
+        and type(left.y) == "number" and type(right.x) == "number" and type(right.y) == "number"
+        and left.x < 0 and right.x > 0 then
+        local x = math.floor((right.x - left.x) / 2 + 0.5)
+        local y = math.floor((left.y + right.y) / 2 + 0.5)
+        left.x, left.y = -x, y
+        right.x, right.y = x, y
+      end
+    end
+  end
+  ns.db.gamepadShortcutsAligned = true
+end
+
 PlaceLayers = function()
   if not layersFrame or InCombatLockdown() then return end
   layersFrame:ClearAllPoints()
@@ -986,29 +1013,8 @@ end
 local function ElementPos(e)
   local p = Spots()[e.id]
   if type(p) == "table" and p.x and p.y then return p.x, p.y end
-  if panelLayout == "cross" or panelLayout == "raised" then
-    local lowerRowY = -BASE_ROW_OFFSET * CROSS_PAIR_DISTANCE
-    local x, y
-    if panelLayout == "cross" then
-      x = 0.95 * CROSS_PAIR_DISTANCE
-      y = lowerRowY - 0.30 * CROSS_PAIR_DISTANCE
-    else
-      x = LOWER_PANEL_STEP / 2
-      -- Clear the facing corners of the two adjacent action groups.
-      y = lowerRowY + 0.75 * FULL_SIZE
-    end
-    return e.x < 0 and -x or x, y - CLASS_OFFSET_Y
-  end
-  local matrix = MATRIX_LAYOUTS[panelLayout]
-  if matrix == "cross" or matrix == "raised" then
-    local scale = fullFrame:GetScale()
-    local x = MATRIX_ROW_WIDTH / 2 * scale + e.frame.size / 2 + 6
-    local baseY = MATRIX_LAYER_STEP * (matrix == "cross" and 1 or 0.5) * scale
-    return e.x < 0 and -x or x, baseY - CLASS_OFFSET_Y
-  end
-  if panelLayout ~= "single" then
-    return e.x < 0 and -193 or 193, -56 - CLASS_OFFSET_Y
-  end
+  local full = FULL_SHORTCUTS[panelLayout]
+  if full then return e.x < 0 and -full[1] or full[1], full[2] end
   local preset = ELEMENT_DEFAULTS[ns.LayoutKey()]
   preset = preset and preset[e.id]
   -- The original presets are in HUD coordinates. Preserve their spacing from the main hexes.
@@ -1155,6 +1161,7 @@ function ns.ResetLayersPos()
 end
 
 local function CreateLayers()
+  AlignSavedShortcuts()
   layersFrame = CreateFrame("Frame", "HexHUDClassButtons", cluster)
   layersFrame:SetSize(560, 64)
   PlaceLayers()
