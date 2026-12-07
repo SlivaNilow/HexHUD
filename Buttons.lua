@@ -135,13 +135,25 @@ ns.GAMEPAD_BORDER_COLORS = {
   { "gold", "Золотой", { 1.00, 0.77, 0.30 } },
   { "blue", "Голубой", { 0.30, 0.72, 1.00 } },
   { "silver", "Серебристый", { 0.82, 0.86, 0.92 } },
+  { "pink", "Розовый", { 1.00, 0.55, 0.80 } },
+  { "amber", "Янтарный", { 1.00, 0.57, 0.20 } },
+  { "indigo", "Синий", { 0.37, 0.47, 0.95 } },
+  { "white", "Белый", { 0.98, 0.98, 0.99 } },
+  { "class", "Цвет класса" },
 }
 
-function ns.GetGamepadBorderColor()
-  for _, choice in ipairs(ns.GAMEPAD_BORDER_COLORS) do
-    if choice[1] == ns.db.gamepadBorderColor then return choice[1], choice[3] end
-  end
+function ns.GetGamepadBorderColor(value)
+  local selected = value or ns.db.gamepadBorderColor
   local default = ns.GAMEPAD_BORDER_COLORS[1]
+  if selected == "class" then
+    local _, class = UnitClass("player")
+    local color = class and ((C_ClassColor and C_ClassColor.GetClassColor(class))
+      or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
+    return selected, color and { color.r, color.g, color.b } or default[3]
+  end
+  for _, choice in ipairs(ns.GAMEPAD_BORDER_COLORS) do
+    if choice[1] == selected then return choice[1], choice[3] end
+  end
   return default[1], default[3]
 end
 

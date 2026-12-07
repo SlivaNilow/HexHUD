@@ -708,7 +708,7 @@ local function BuildCopyControls(parent, x)
   end)
 end
 
--- The binds content lives on the settings window's "Геймпад" tab (Options.lua): one window, one gamepad
+-- The binds content lives on the settings window's "Бинды" tab (Options.lua): one window, one gamepad
 -- navigation. Its coordinates are those of the former 700 x 560 window, placed so its rows sit under the tabs.
 local function Create(parent)
   window = CreateFrame("Frame", "HexHUDBinds", parent)
@@ -812,7 +812,7 @@ local function Create(parent)
   RefreshTab()
 end
 
--- Built into the settings window's "Геймпад" tab.
+-- Built into the settings window's "Бинды" tab.
 function ns.BuildBindsPage(page)
   if not window then Create(page) end
 end

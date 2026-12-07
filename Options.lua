@@ -16,7 +16,7 @@ local modules = {
 }
 if ns.isRetail then modules.coords = { "Координаты", "coords" } end
 
-local GAMEPAD_TAB, DESKTOP_TAB, GLOW_TAB = 3, 4, 5
+local GAMEPAD_SETTINGS_TAB, BINDS_TAB, DESKTOP_TAB, GLOW_TAB = 3, 4, 5, 6
 
 local fadeParts = {
   { "Портреты", "units" }, { "Миникарта", "minimap" },
@@ -35,7 +35,6 @@ local loadedModules = {}
 local refreshers = {}
 local refreshing, confirmReset
 local fadeKey = "units"
-local gamepadSection = "settings"
 
 local function Text(parent, value, style)
   local label = parent:CreateFontString(nil, "OVERLAY", style or "GameFontHighlight")
@@ -266,21 +265,89 @@ local function CustomGamepadPanelsEnabled()
   return type(ns.db.engine) == "table" and ns.db.engine.enabled == true
 end
 
+local function GamepadEngineToggle(page, y)
+  Check(page, 0, y, "Панели HexHUD по цели", CustomGamepadPanelsEnabled,
+    function(checked) Command("engine", checked and "on" or "off") end)
+end
+
+local function BuildBorderPalette(page, y)
+  Text(page, "Цвет рамок"):SetPoint("TOPLEFT", 0, y - 5)
+  for i, choice in ipairs(ns.GAMEPAD_BORDER_COLORS) do
+    local id, caption = unpack(choice)
+    local isClass = id == "class"
+    local button
+    if isClass then
+      button = Button(page, caption, 146)
+    else
+      button = CreateFrame("Button", nil, page, "BackdropTemplate")
+      button:SetSize(24, 24)
+      button:EnableMouse(true)
+      button:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+      button:SetBackdropColor(0.07, 0.08, 0.11, 1)
+    end
+    button:SetPoint("TOPLEFT", 108 + (i - 1) * 29, y)
+    local swatch = button:CreateTexture(nil, "ARTWORK")
+    local _, color = ns.GetGamepadBorderColor(id)
+    swatch:SetColorTexture(color[1], color[2], color[3], 1)
+    if isClass then
+      swatch:SetSize(12, 12)
+      swatch:SetPoint("LEFT", 10, 0)
+    else
+      swatch:SetPoint("TOPLEFT", 3, -3)
+      swatch:SetPoint("BOTTOMRIGHT", -3, 3)
+      button:SetScript("OnEnter", function(self)
+        if GameTooltip:IsForbidden() then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(T(caption))
+        GameTooltip:Show()
+      end)
+      button:SetScript("OnLeave", function()
+        if not GameTooltip:IsForbidden() then GameTooltip:Hide() end
+      end)
+    end
+    button:SetScript("OnClick", function()
+      ns.db.gamepadBorderColor = id
+      ns.ApplyGamepadBorderColor()
+      ns.RefreshOptions()
+    end)
+    refreshers[#refreshers + 1] = function()
+      local selected = ns.GetGamepadBorderColor() == id
+      if isClass then
+        if selected then button:LockHighlight() else button:UnlockHighlight() end
+      elseif selected then
+        button:SetBackdropBorderColor(1, 0.77, 0.3, 1)
+      else
+        button:SetBackdropBorderColor(0.34, 0.35, 0.4, 1)
+      end
+    end
+  end
+end
+
 local function BuildGamepadSettings(page)
-  Check(page, 0, 0, "Скрыть метки панелей",
+  if ns.isRetail then return end
+  Text(page, "Раскладка", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, 0)
+  GamepadEngineToggle(page, -22)
+
+  local divider = page:CreateTexture(nil, "ARTWORK")
+  divider:SetColorTexture(0.55, 0.43, 0.24, 0.55)
+  divider:SetPoint("TOPLEFT", 0, -121)
+  divider:SetPoint("TOPRIGHT", 0, -121)
+  divider:SetHeight(1)
+  Text(page, "Оформление панели", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, -133)
+  Check(page, 266, -153, "Скрыть метки панелей",
     function() return ns.db.hideGamepadPanelLabels end,
     function(checked)
       ns.db.hideGamepadPanelLabels = checked
       ns.ApplyGamepadPanelLabels()
     end)
   local scaleHint = Text(page, "", "GameFontHighlightSmall")
-  scaleHint:SetPoint("TOPLEFT", 496, 0)
+  scaleHint:SetPoint("TOPLEFT", 0, -192)
   local function RefreshScaleHint()
     local actual = ns.GetAppliedGamepadScale()
     local limited = not InCombatLockdown() and actual + 0.005 < ns.GetGamepadScale()
     scaleHint:SetText(limited and T("На экране %.0f%%"):format(actual * 100) or "")
   end
-  Slider(page, 266, 0, "Масштаб панели геймпада", 75, 175, 5, "%.0f%%",
+  Slider(page, 0, -158, "Масштаб панели геймпада", 75, 175, 5, "%.0f%%",
     function() return ns.GetGamepadScale() * 100 end,
     function(percent)
       ns.db.gamepadScale = percent / 100
@@ -306,54 +373,33 @@ local function BuildGamepadSettings(page)
     end
   end
   local function SelectedLayout() return ns.db.gamepadPanelLayout end
-  ChoiceRow("Сетка", -50, { { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
+  ChoiceRow("Сетка", -56, { { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
     SelectedLayout, SelectLayout)
-  ChoiceRow("Матрица", -76, { { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" },
+  ChoiceRow("Матрица", -84, { { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" },
     { "matrixSides", "Боковые ряды" } }, SelectedLayout, SelectLayout)
-  ChoiceRow("Цвет рамок", -102, ns.GAMEPAD_BORDER_COLORS, ns.GetGamepadBorderColor, function(color)
-    ns.db.gamepadBorderColor = color
-    ns.ApplyGamepadBorderColor()
-    ns.RefreshOptions()
-  end)
+  BuildBorderPalette(page, -212)
+  local profile = Text(page, "Профиль", "GameFontNormal")
+  profile:SetPoint("TOPLEFT", 530, -34)
   local customLayout = Button(page, "Свой профиль", 164)
-  customLayout:SetPoint("TOPLEFT", 530, -50)
+  customLayout:SetPoint("TOPLEFT", 530, -56)
   customLayout:SetScript("OnClick", function() SelectLayout("custom") end)
   local positionPanels = Button(page, "Редактировать", 164)
-  positionPanels:SetPoint("TOPLEFT", 530, -76)
+  positionPanels:SetPoint("TOPLEFT", 530, -84)
   positionPanels:SetScript("OnClick", function()
     if ns.BeginPanelPlacement() then panel:Hide() end
   end)
   refreshers[#refreshers + 1] = function()
     local enabled = CustomGamepadPanelsEnabled()
+    profile:SetShown(enabled)
     positionPanels:SetShown(enabled)
     customLayout:SetShown(enabled and ns.HasCustomGamepadLayout())
     if ns.db.gamepadPanelLayout == "custom" then customLayout:LockHighlight() else customLayout:UnlockHighlight() end
   end
 end
 
-local function BuildGamepad(page)
+local function BuildGamepadBinds(page)
   if ns.isRetail then return end
-  function ns.IsGamepadLayoutPreviewShown() return page:IsVisible() end
-
-  local function SelectSection(section)
-    gamepadSection = section
-    confirmReset = nil
-    ns.RefreshOptions()
-  end
-  local settingsTab = Button(page, "Настройки", 116)
-  settingsTab:SetPoint("TOPLEFT")
-  settingsTab:SetScript("OnClick", function() SelectSection("settings") end)
-  local bindsTab = Button(page, "Бинды", 116)
-  bindsTab:SetPoint("LEFT", settingsTab, "RIGHT", 6, 0)
-  bindsTab:SetScript("OnClick", function() SelectSection("binds") end)
-  Check(page, 262, 0, "Панели HexHUD по цели", CustomGamepadPanelsEnabled,
-    function(checked) Command("engine", checked and "on" or "off") end)
-
-  local settings = CreateFrame("Frame", nil, page)
-  settings:SetPoint("TOPLEFT", 0, -38)
-  settings:SetPoint("BOTTOMRIGHT")
-  BuildGamepadSettings(settings)
-
+  GamepadEngineToggle(page, 0)
   local binds = CreateFrame("Frame", nil, page)
   binds:SetPoint("TOPLEFT", 0, -38)
   binds:SetPoint("BOTTOMRIGHT")
@@ -362,13 +408,9 @@ local function BuildGamepad(page)
   hint:SetPoint("TOPLEFT", 0, -43)
 
   refreshers[#refreshers + 1] = function()
-    local showBinds = gamepadSection == "binds"
     local enabled = CustomGamepadPanelsEnabled()
-    settingsTab:SetEnabled(showBinds)
-    bindsTab:SetEnabled(not showBinds)
-    settings:SetShown(not showBinds)
-    binds:SetShown(showBinds and enabled)
-    hint:SetShown(showBinds and not enabled)
+    binds:SetShown(enabled)
+    hint:SetShown(not enabled)
   end
 end
 
@@ -549,26 +591,34 @@ local function CreateOptions()
   local selected = 1
   local mode
   local function TabVisible(index)
-    if index == GAMEPAD_TAB then return mode ~= false end
+    if index == GAMEPAD_SETTINGS_TAB or index == BINDS_TAB then return mode ~= false end
     if index == DESKTOP_TAB then return mode ~= true end
     return true
   end
   local function RefreshTabs()
     mode = ClientGamepadMode()
-    if not TabVisible(selected) then selected = selected == GAMEPAD_TAB and DESKTOP_TAB or GAMEPAD_TAB end
-    if selected == GAMEPAD_TAB then
+    if not TabVisible(selected) then selected = selected == DESKTOP_TAB and GAMEPAD_SETTINGS_TAB or DESKTOP_TAB end
+    if selected == GAMEPAD_SETTINGS_TAB then
+      panel:SetSize(CustomGamepadPanelsEnabled() and 740 or 556, 386)
+    elseif selected == BINDS_TAB then
       local enabled = CustomGamepadPanelsEnabled()
-      panel:SetSize(enabled and 740 or 556, enabled and gamepadSection == "binds" and 705 or 330)
+      panel:SetSize(enabled and 740 or 556, enabled and 705 or 240)
     elseif selected == DESKTOP_TAB then panel:SetSize(570, 675)
     elseif selected == 1 then panel:SetSize(556, 580)
     else panel:SetSize(556, 540) end
+    local visibleCount = 0
+    for i = 1, #tabs do
+      if TabVisible(i) then visibleCount = visibleCount + 1 end
+    end
+    local step = math.min(104, math.floor((panel:GetWidth() - 32) / visibleCount))
     local shown = 0
     for i, page in ipairs(pages) do
       local tab = tabs[i]
       local visible = TabVisible(i)
       tab:SetShown(visible)
       if visible then
-        tab:SetPoint("TOPLEFT", 18 + shown * 104, -44)
+        tab:SetWidth(step - 4)
+        tab:SetPoint("TOPLEFT", 18 + shown * step, -44)
         shown = shown + 1
       end
       page:SetShown(i == selected)
@@ -583,7 +633,7 @@ local function CreateOptions()
   end
   local entries = {
     { "Оформление", BuildGeneral }, { "Видимость", BuildVisibility },
-    { "Геймпад", BuildGamepad },
+    { "Настройки", BuildGamepadSettings }, { "Бинды", BuildGamepadBinds },
     { "Панели ПК", BuildDesktop },
   }
   if ns.BuildGlowOptions then
@@ -599,6 +649,11 @@ local function CreateOptions()
     local tab = Button(panel, entry[1], 100)
     tab:SetScript("OnClick", function() Select(index) end)
     tabs[i] = tab
+  end
+  if not ns.isRetail then
+    function ns.IsGamepadLayoutPreviewShown()
+      return pages[GAMEPAD_SETTINGS_TAB]:IsVisible() or pages[BINDS_TAB]:IsVisible()
+    end
   end
 
   -- gamepad: D-pad / A / B, LB / RB for the tabs (Nav.lua)
@@ -664,29 +719,26 @@ function ns.ToggleOptions()
   panel:SetShown(not panel:IsShown())
 end
 
-local function ShowGamepadSection(section)
+local function ShowTab(index)
   if not panel then CreateOptions() end
-  gamepadSection = section
-  ns.ShowOptionsTab(GAMEPAD_TAB)
+  ns.ShowOptionsTab(index)
 end
 
 function ns.ShowGamepadSettings()
-  ShowGamepadSection("settings")
+  ShowTab(GAMEPAD_SETTINGS_TAB)
 end
 
 function ns.ToggleBinds()
-  ShowGamepadSection("binds")
+  ShowTab(BINDS_TAB)
 end
 
 function ns.ToggleDesktopOptions()
-  if not panel then CreateOptions() end
-  ns.ShowOptionsTab(DESKTOP_TAB)
+  ShowTab(DESKTOP_TAB)
 end
 
 function ns.ShowGlowOptions()
   if not ns.BuildGlowOptions then return end
-  if not panel then CreateOptions() end
-  ns.ShowOptionsTab(GLOW_TAB)
+  ShowTab(GLOW_TAB)
 end
 
 -- A HexHUD button in the game menu (Esc / Start), under EllesmereUI's buttons when they are there, the way
