@@ -323,40 +323,99 @@ local function BuildBorderPalette(page, y)
   end
 end
 
+local function SettingsDivider(page, y)
+  local divider = page:CreateTexture(nil, "ARTWORK")
+  divider:SetColorTexture(0.55, 0.43, 0.24, 0.55)
+  divider:SetPoint("TOPLEFT", 0, y)
+  divider:SetPoint("TOPRIGHT", 0, y)
+  divider:SetHeight(1)
+end
+
+local function BuildGamepadProfiles(page, SelectLayout)
+  SettingsDivider(page, -224)
+  Text(page, "Свои профили", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, -239)
+  local function EditLayout(profileID)
+    if ns.BeginPanelPlacement(profileID) then panel:Hide() end
+  end
+  local create = Button(page, "Новый профиль", 140)
+  create:SetPoint("TOPLEFT", 262, -232)
+  create:SetScript("OnClick", function() EditLayout() end)
+  local edit = Button(page, "Редактировать", 140)
+  edit:SetPoint("LEFT", create, "RIGHT", 8, 0)
+  edit:SetScript("OnClick", function()
+    local id = ns.SelectedGamepadProfile()
+    if id then EditLayout(id) end
+  end)
+
+  local columns, stepX, stepY = 3, 174, 29
+  local list = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
+  list:SetPoint("TOPLEFT", 0, -265)
+  list:SetSize(518, 87)
+  local content = CreateFrame("Frame", nil, list)
+  content:SetSize(518, 1)
+  list:SetScrollChild(content)
+  local empty = Text(page, "")
+  empty:SetPoint("TOPLEFT", 0, -269)
+  local buttons, lastSelected = {}, nil
+
+  local function ProfileButton(id)
+    local index = id - 1
+    local button = Button(content, "", 166)
+    button:SetPoint("TOPLEFT", (index % columns) * stepX, -math.floor(index / columns) * stepY)
+    local caption = button:GetFontString()
+    caption:SetWidth(152)
+    caption:SetWordWrap(false)
+    button:SetScript("OnClick", function() SelectLayout("custom", id) end)
+    button:SetScript("OnEnter", function(self)
+      if GameTooltip:IsForbidden() then return end
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText(self.profileName)
+      GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function()
+      if not GameTooltip:IsForbidden() then GameTooltip:Hide() end
+    end)
+    return button
+  end
+
+  refreshers[#refreshers + 1] = function()
+    local enabled = CustomGamepadPanelsEnabled()
+    local selected = ns.SelectedGamepadProfile()
+    local profiles = ns.db.gamepadCustomProfiles
+    create:SetEnabled(enabled)
+    edit:SetEnabled(enabled and selected ~= nil)
+    list:SetShown(#profiles > 0)
+    empty:SetShown(#profiles == 0)
+    empty:SetText(T(enabled and "Выберите раскладку и нажмите «Новый профиль»."
+      or "Включите панели HexHUD во вкладке «Бинды»."))
+    for id, profile in ipairs(profiles) do
+      local button = buttons[id] or ProfileButton(id)
+      buttons[id] = button
+      button.profileName = ns.GamepadProfileName(profile)
+      button:SetText(button.profileName)
+      button:SetEnabled(enabled)
+      if id == selected then button:LockHighlight() else button:UnlockHighlight() end
+      button:Show()
+    end
+    for i = #profiles + 1, #buttons do buttons[i]:Hide() end
+    content:SetHeight(math.max(1, math.ceil(#profiles / columns) * stepY))
+    if selected and selected ~= lastSelected then
+      local top = math.floor((selected - 1) / columns) * stepY
+      local current = list:GetVerticalScroll()
+      if top < current or top + stepY > current + list:GetHeight() then
+        list:SetVerticalScroll(math.max(0, math.min(top, content:GetHeight() - list:GetHeight())))
+      end
+    end
+    lastSelected = selected
+  end
+end
+
 local function BuildGamepadSettings(page)
   if ns.isRetail then return end
   Text(page, "Раскладка", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, 0)
-  GamepadEngineToggle(page, -22)
-
-  local divider = page:CreateTexture(nil, "ARTWORK")
-  divider:SetColorTexture(0.55, 0.43, 0.24, 0.55)
-  divider:SetPoint("TOPLEFT", 0, -121)
-  divider:SetPoint("TOPRIGHT", 0, -121)
-  divider:SetHeight(1)
-  Text(page, "Оформление панели", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, -133)
-  Check(page, 266, -153, "Скрыть метки панелей",
-    function() return ns.db.hideGamepadPanelLabels end,
-    function(checked)
-      ns.db.hideGamepadPanelLabels = checked
-      ns.ApplyGamepadPanelLabels()
-    end)
-  local scaleHint = Text(page, "", "GameFontHighlightSmall")
-  scaleHint:SetPoint("TOPLEFT", 0, -192)
-  local function RefreshScaleHint()
-    local actual = ns.GetAppliedGamepadScale()
-    local limited = not InCombatLockdown() and actual + 0.005 < ns.GetGamepadScale()
-    scaleHint:SetText(limited and T("На экране %.0f%%"):format(actual * 100) or "")
-  end
-  Slider(page, 0, -158, "Масштаб панели геймпада", 75, 175, 5, "%.0f%%",
-    function() return ns.GetGamepadScale() * 100 end,
-    function(percent)
-      ns.db.gamepadScale = percent / 100
-      ns.ApplyGamepadScale()
-      RefreshScaleHint()
-    end)
-  refreshers[#refreshers + 1] = RefreshScaleHint
-  local function SelectLayout(layout)
+  local function SelectLayout(layout, profileID)
     ns.db.gamepadPanelLayout = layout
+    ns.db.gamepadCustomProfileID = profileID
     ns.ApplyGamepadPanelLayout()
     ns.RefreshOptions()
   end
@@ -373,28 +432,36 @@ local function BuildGamepadSettings(page)
     end
   end
   local function SelectedLayout() return ns.db.gamepadPanelLayout end
-  ChoiceRow("Сетка", -56, { { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
+  ChoiceRow("Сетка", -26, { { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
     SelectedLayout, SelectLayout)
-  ChoiceRow("Матрица", -84, { { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" },
+  ChoiceRow("Матрица", -54, { { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" },
     { "matrixSides", "Боковые ряды" } }, SelectedLayout, SelectLayout)
-  BuildBorderPalette(page, -212)
-  local profile = Text(page, "Профиль", "GameFontNormal")
-  profile:SetPoint("TOPLEFT", 530, -34)
-  local customLayout = Button(page, "Свой профиль", 164)
-  customLayout:SetPoint("TOPLEFT", 530, -56)
-  customLayout:SetScript("OnClick", function() SelectLayout("custom") end)
-  local positionPanels = Button(page, "Редактировать", 164)
-  positionPanels:SetPoint("TOPLEFT", 530, -84)
-  positionPanels:SetScript("OnClick", function()
-    if ns.BeginPanelPlacement() then panel:Hide() end
-  end)
-  refreshers[#refreshers + 1] = function()
-    local enabled = CustomGamepadPanelsEnabled()
-    profile:SetShown(enabled)
-    positionPanels:SetShown(enabled)
-    customLayout:SetShown(enabled and ns.HasCustomGamepadLayout())
-    if ns.db.gamepadPanelLayout == "custom" then customLayout:LockHighlight() else customLayout:UnlockHighlight() end
+
+  SettingsDivider(page, -94)
+  Text(page, "Оформление панели", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, -105)
+  Check(page, 266, -124, "Скрыть метки панелей",
+    function() return ns.db.hideGamepadPanelLabels end,
+    function(checked)
+      ns.db.hideGamepadPanelLabels = checked
+      ns.ApplyGamepadPanelLabels()
+    end)
+  local scaleHint = Text(page, "", "GameFontHighlightSmall")
+  scaleHint:SetPoint("TOPLEFT", 0, -164)
+  local function RefreshScaleHint()
+    local actual = ns.GetAppliedGamepadScale()
+    local limited = not InCombatLockdown() and actual + 0.005 < ns.GetGamepadScale()
+    scaleHint:SetText(limited and T("На экране %.0f%%"):format(actual * 100) or "")
   end
+  Slider(page, 0, -130, "Масштаб панели геймпада", 75, 175, 5, "%.0f%%",
+    function() return ns.GetGamepadScale() * 100 end,
+    function(percent)
+      ns.db.gamepadScale = percent / 100
+      ns.ApplyGamepadScale()
+      RefreshScaleHint()
+    end)
+  refreshers[#refreshers + 1] = RefreshScaleHint
+  BuildBorderPalette(page, -184)
+  BuildGamepadProfiles(page, SelectLayout)
 end
 
 local function BuildGamepadBinds(page)
@@ -599,7 +666,7 @@ local function CreateOptions()
     mode = ClientGamepadMode()
     if not TabVisible(selected) then selected = selected == DESKTOP_TAB and GAMEPAD_SETTINGS_TAB or DESKTOP_TAB end
     if selected == GAMEPAD_SETTINGS_TAB then
-      panel:SetSize(CustomGamepadPanelsEnabled() and 740 or 556, 386)
+      panel:SetSize(610, 492)
     elseif selected == BINDS_TAB then
       local enabled = CustomGamepadPanelsEnabled()
       panel:SetSize(enabled and 740 or 556, enabled and 705 or 240)

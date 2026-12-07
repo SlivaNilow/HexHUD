@@ -2,15 +2,6 @@ local _, ns = ...
 local T = ns.OptionsText
 local powers = ns.RESOURCE_GLOW_POWERS
 
-local function SearchKey(text)
-  -- Lua's lowercase conversion only handles ASCII on some clients.
-  return (text:lower():gsub("Ё", "ё"):gsub("\208[\144-\175]", function(letter)
-    local low = letter:byte(2) + 32
-    if low < 192 then return string.char(208, low) end
-    return string.char(209, low - 64)
-  end))
-end
-
 function ns.BuildGlowOptions(page, Text, Button)
   local width, rowHeight = 220, 25
   local available, spells, rows = {}, {}, {}
@@ -132,10 +123,10 @@ function ns.BuildGlowOptions(page, Text, Button)
       end
       table.sort(entries, function(a, b) return a.name < b.name end)
     end
-    local query = SearchKey(search:GetText() or "")
+    local query = ns.FoldOptionsText(search:GetText() or "")
     local shown = 0
     for _, spell in ipairs(entries) do
-      if query == "" or SearchKey(spell.name):find(query, 1, true) or tostring(spell.spellID):find(query, 1, true) then
+      if query == "" or ns.FoldOptionsText(spell.name):find(query, 1, true) or tostring(spell.spellID):find(query, 1, true) then
         shown = shown + 1
         local row = rows[shown] or CreateRow()
         rows[shown] = row

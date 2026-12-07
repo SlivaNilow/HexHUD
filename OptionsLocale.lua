@@ -135,6 +135,14 @@ local english = {
   ["База сверху"] = "Base above",
   ["Боковые ряды"] = "Stacked sides",
   ["Свой профиль"] = "Custom layout",
+  ["Свои профили"] = "Custom profiles",
+  ["Новый профиль"] = "New profile",
+  ["Имя профиля"] = "Profile name",
+  ["Профиль %d"] = "Profile %d",
+  ["Профиль с таким именем уже есть."] = "A profile with that name already exists.",
+  ["Имя до 24 символов. Русские и латинские буквы, цифры, пробел, дефис и подчёркивание."] = "Use up to 24 characters. Russian or Latin letters, digits, spaces, hyphens and underscores.",
+  ["Выберите раскладку и нажмите «Новый профиль»."] = "Choose a layout and select New profile.",
+  ["Включите панели HexHUD во вкладке «Бинды»."] = "Enable HexHUD panels on the Bindings tab.",
   ["Редактировать"] = "Edit",
   ["Сохранить"] = "Save",
   ["Отменить перемещение"] = "Undo last move",
@@ -218,4 +226,13 @@ end
 function ns.OptionsText(text)
   if ns.OptionsLanguage() == "enUS" then return english[text] or text end
   return text
+end
+
+function ns.FoldOptionsText(text)
+  -- Lua's lowercase conversion only handles ASCII on some clients.
+  return (text:lower():gsub("Ё", "ё"):gsub("\208[\144-\175]", function(letter)
+    local low = letter:byte(2) + 32
+    if low < 192 then return string.char(208, low) end
+    return string.char(209, low - 64)
+  end))
 end

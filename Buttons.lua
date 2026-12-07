@@ -164,9 +164,62 @@ local function IsPanelLayout(layout)
   return layout == "single" or layout == "cross" or layout == "raised" or MATRIX_LAYOUTS[layout] ~= nil
 end
 
-function ns.HasCustomGamepadLayout()
-  local custom = ns.db.gamepadCustomLayout
-  return IsPanelLayout(custom.layout) and type(custom.offsets) == "table" and type(custom.shortcuts) == "table"
+local function IsCustomGamepadProfile(profile)
+  return type(profile) == "table" and IsPanelLayout(profile.layout)
+    and type(profile.offsets) == "table" and type(profile.shortcuts) == "table"
+end
+
+local function CleanProfileName(value)
+  if type(value) ~= "string" then return end
+  local name = value:match("^ *(.-) *$")
+  if not name then return end
+  -- Reduce allowed Cyrillic letters to one byte for the length and character checks.
+  local letters = name:gsub("\208[\129\144-\191]", "a"):gsub("\209[\128-\143\145]", "a")
+  if #letters <= 24 and letters:find("[A-Za-z0-9]") and not letters:find("[^A-Za-z0-9 _%-]") then return name end
+end
+
+function ns.GamepadProfileName(profile)
+  return CleanProfileName(profile.name) or ns.OptionsText("Свой профиль")
+end
+
+local function ProfileNameTaken(name, exceptID)
+  local key = ns.FoldOptionsText(name)
+  for id, profile in ipairs(ns.db.gamepadCustomProfiles) do
+    if id ~= exceptID and IsCustomGamepadProfile(profile)
+      and ns.FoldOptionsText(ns.GamepadProfileName(profile)) == key then return true end
+  end
+  return false
+end
+
+local function NextProfileName()
+  local number = #ns.db.gamepadCustomProfiles + 1
+  local format = ns.OptionsText("Профиль %d")
+  local name = format:format(number)
+  while ProfileNameTaken(name) do
+    number = number + 1
+    name = format:format(number)
+  end
+  return name
+end
+
+function ns.SelectedGamepadProfile()
+  if ns.db.gamepadPanelLayout ~= "custom" then return end
+  local id = ns.db.gamepadCustomProfileID
+  local profile = ns.db.gamepadCustomProfiles[id]
+  if IsCustomGamepadProfile(profile) then return id, profile end
+end
+
+local function MigrateCustomGamepadProfile()
+  local profile = ns.db.gamepadCustomLayout
+  if IsCustomGamepadProfile(profile) then
+    local current = ns.SelectedGamepadProfile()
+    local id = #ns.db.gamepadCustomProfiles + 1
+    local name = ns.OptionsText("Свой профиль")
+    profile.name = ProfileNameTaken(name) and NextProfileName() or name
+    ns.db.gamepadCustomProfiles[id] = profile
+    if ns.db.gamepadPanelLayout == "custom" and not current then ns.db.gamepadCustomProfileID = id end
+  end
+  ns.db.gamepadCustomLayout = nil
 end
 
 local function UsesCompactMatrix()
@@ -970,8 +1023,8 @@ end
 function ns.ApplyGamepadPanelLayout()
   if not fullFrame or InCombatLockdown() then return end
   local desired = ns.db.gamepadPanelLayout
-  local custom = placementDraft
-  if not custom and desired == "custom" and ns.HasCustomGamepadLayout() then custom = ns.db.gamepadCustomLayout end
+  local _, saved = ns.SelectedGamepadProfile()
+  local custom = placementDraft or saved
   if custom then desired = custom.layout elseif not IsPanelLayout(desired) then desired = "single" end
   local changed = desired ~= panelLayout or custom ~= activePlacement
   if changed then
@@ -1036,6 +1089,7 @@ local PlaceElements -- below
 local layersUnlocked
 local placementEditor
 local placementUndo, undoButton
+local placementProfileID, profileNameInput, profileNameError
 local verticalGuide, horizontalGuide
 local placementHandles = {}
 
@@ -1403,8 +1457,10 @@ local function CopyPanelOffsets(spots)
   return copy
 end
 
-function ns.BeginPanelPlacement()
+function ns.BeginPanelPlacement(profileID)
   if not placementEditor or placementDraft or not CustomPanelsEnabled() or InCombatLockdown() then return false end
+  local selectedID, selected = ns.SelectedGamepadProfile()
+  if profileID and profileID ~= selectedID then return false end
   ns.ApplyGamepadPanelLayout()
   local base = activePlacement and activePlacement.offsets or PresetPanelSpots(panelLayout)
   placementDraft = {
@@ -1416,6 +1472,9 @@ function ns.BeginPanelPlacement()
     placementDraft.shortcuts[e.id] = { x = x, y = y }
   end
   placementUndo = {}
+  placementProfileID = profileID
+  profileNameInput:SetText(profileID and ns.GamepadProfileName(selected) or NextProfileName())
+  profileNameError:SetText("")
   undoButton:Disable()
   ns.ApplyGamepadPanelLayout()
   placementEditor:Show()
@@ -1462,7 +1521,7 @@ local function CreateLayers()
   HidePlacementGuides()
 
   placementEditor = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-  placementEditor:SetSize(438, 106)
+  placementEditor:SetSize(438, 166)
   placementEditor:SetPoint("TOP", UIParent, "TOP", 0, -48)
   placementEditor:SetFrameStrata("DIALOG")
   placementEditor:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
@@ -1471,7 +1530,8 @@ local function CreateLayers()
   placementEditor:Hide()
   placementEditor:SetScript("OnShow", RefreshPlacementHandles)
   placementEditor:SetScript("OnHide", function()
-    placementDraft, placementUndo = nil, nil
+    placementDraft, placementUndo, placementProfileID = nil, nil, nil
+    profileNameInput:ClearFocus()
     HidePlacementGuides()
     ns.ApplyGamepadPanelLayout()
     RefreshPlacementHandles()
@@ -1480,17 +1540,42 @@ local function CreateLayers()
   local title = Label(placementEditor, ns.OptionsText("Свой профиль"), 1, 0.83, 0.35)
   title:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
   title:SetPoint("TOP", 0, -11)
+  Label(placementEditor, ns.OptionsText("Имя профиля")):SetPoint("TOPLEFT", 18, -38)
+  profileNameInput = CreateFrame("EditBox", nil, placementEditor, "InputBoxTemplate")
+  profileNameInput:SetPoint("TOPLEFT", 119, -32)
+  profileNameInput:SetSize(293, 24)
+  profileNameInput:SetAutoFocus(false)
+  profileNameInput:SetMaxLetters(48)
+  profileNameInput:SetScript("OnEnterPressed", profileNameInput.ClearFocus)
+  profileNameInput:SetScript("OnEscapePressed", profileNameInput.ClearFocus)
   local hint = Label(placementEditor, ns.OptionsText("У каждой группы кнопок своя ручка. Метки можно перетаскивать."))
-  hint:SetPoint("TOP", title, "BOTTOM", 0, -7)
+  hint:SetPoint("TOP", 0, -65)
   local details = Label(placementEditor, ns.OptionsText("Удерживайте Shift, чтобы отключить привязку к направляющим."))
   details:SetPoint("TOP", hint, "BOTTOM", 0, -5)
+  profileNameError = Label(placementEditor, "", 1, 0.48, 0.46)
+  profileNameError:SetPoint("TOP", 0, -99)
+  profileNameError:SetWidth(400)
+  profileNameError:SetWordWrap(true)
+  profileNameInput:SetScript("OnTextChanged", function() profileNameError:SetText("") end)
   local done = CreateFrame("Button", nil, placementEditor, "UIPanelButtonTemplate")
   done:SetSize(98, 24)
   done:SetPoint("BOTTOM", -150, 9)
   done:SetText(ns.OptionsText("Сохранить"))
   done:SetScript("OnClick", function()
     if not placementDraft or InCombatLockdown() then return end
-    ns.db.gamepadCustomLayout = placementDraft
+    local name = CleanProfileName(profileNameInput:GetText())
+    if not name then
+      profileNameError:SetText(ns.OptionsText("Имя до 24 символов. Русские и латинские буквы, цифры, пробел, дефис и подчёркивание."))
+      return
+    end
+    if ProfileNameTaken(name, placementProfileID) then
+      profileNameError:SetText(ns.OptionsText("Профиль с таким именем уже есть."))
+      return
+    end
+    local id = placementProfileID or (#ns.db.gamepadCustomProfiles + 1)
+    placementDraft.name = name
+    ns.db.gamepadCustomProfiles[id] = placementDraft
+    ns.db.gamepadCustomProfileID = id
     ns.db.gamepadPanelLayout = "custom"
     placementEditor:Hide()
     ns.ShowGamepadSettings()
@@ -1692,6 +1777,7 @@ end
 
 function ns.InitNativeGamepadSkin()
   if ns.isRetail then return end
+  MigrateCustomGamepadProfile()
   cluster = CreateFrame("Frame", "HexHUDCluster", root)
   cluster:SetSize(root:GetSize())
   cluster:SetAlpha(0)
