@@ -8,6 +8,7 @@ local present = { 0.3, 1, 0.52 }
 local missing = { 1, 0.16, 0.12 }
 local catalog, nativeItems = {}, {}
 local CV = C_CooldownViewer or {}
+local personalBuffs, warlockDebuffs = {}, {}
 
 local function Plain(value)
   return not (issecretvalue and issecretvalue(value))
@@ -133,6 +134,18 @@ end
 -- catalogue. Ordinary heals, direct attacks and cooldown-only spells need no red rim.
 local function ReadCatalog()
   wipe(catalog)
+  -- The Forever spellbook has ranks. Its localized names also cover higher
+  -- ranks when the cooldown catalogue only contains the first rank or no entry.
+  for _, id in ipairs({ 168, 687, 706, 1463, 6117, 6229, 7302, 11426 }) do
+    personalBuffs[id] = true
+    local name = C_Spell.GetSpellName(id)
+    if name then personalBuffs[name] = true end
+  end
+  for _, id in ipairs({ 172, 702, 704, 980, 1490 }) do
+    warlockDebuffs[id] = id
+    local name = C_Spell.GetSpellName(id)
+    if name then warlockDebuffs[name] = id end
+  end
   local categories = Enum and Enum.CooldownViewerCategory
   if not (categories and CV.GetCooldownViewerCategorySet and CV.GetCooldownViewerCooldownInfo) then return end
   for _, category in pairs(categories) do
@@ -141,12 +154,12 @@ local function ReadCatalog()
       if ok and Plain(entries) and type(entries) == "table" then
         for _, cooldownID in ipairs(entries) do
           local info = CV.GetCooldownViewerCooldownInfo(cooldownID)
-          if info and info.hasAura and info.spellID then
+          if info and info.spellID and (info.hasAura or category == categories.TrackedBuff or category == categories.TrackedBar) then
             local ids = { info.spellID }
             if info.overrideSpellID then ids[#ids + 1] = info.overrideSpellID end
             if info.overrideTooltipSpellID then ids[#ids + 1] = info.overrideTooltipSpellID end
             for _, id in ipairs(info.linkedSpellIDs or {}) do ids[#ids + 1] = id end
-            local entry = { ids = ids }
+            local entry = { ids = ids, selfAura = info.selfAura }
             if info.selfAura or (C_Spell.IsSpellHelpful and C_Spell.IsSpellHelpful(info.spellID)) then
               entry.kind = "buff"
             elseif C_Spell.IsSpellHarmful and C_Spell.IsSpellHarmful(info.spellID) then
@@ -174,12 +187,23 @@ local function ReadNativeItems()
     if viewer and viewer:IsShown() and viewer.itemFramePool and not (viewer.IsEditing and viewer:IsEditing()) then
       for frame in viewer.itemFramePool:EnumerateActive() do
         local info = frame.GetCooldownInfo and frame:GetCooldownInfo()
-        if info and info.spellID and frame.GetAuraDataUnit and frame.GetAuraDataCached and frame.GetAuraSpellInstanceID then
+        if info and info.spellID then
+          local item = { frame = frame, auraOnly = i <= 2, cooldownID = info.cooldownID }
+          local function Index(key)
+            local items = nativeItems[key] or {}
+            nativeItems[key] = items
+            if items[#items] ~= item then items[#items + 1] = item end
+          end
           local function Add(id)
             if Number(id) then
-              local items = nativeItems[id] or {}
-              nativeItems[id] = items
-              items[#items + 1] = { frame = frame, auraOnly = i <= 2, cooldownID = info.cooldownID }
+              Index(id)
+              local spellName = C_Spell.GetSpellName(id)
+              if Plain(spellName) and spellName then Index(spellName) end
+              local family = warlockDebuffs[id] or warlockDebuffs[spellName]
+              if family then
+                if item.family and item.family ~= family then item.grouped = true end
+                item.family = family
+              end
             end
           end
           Add(info.spellID)
@@ -207,10 +231,11 @@ local function FindAura(list, spell, name, entry)
     end
   end
   if match and (not match.expiration or match.expiration == 0 or match.expiration > GetTime()) then return match end
-  if not list.complete and list.queried[spell] == nil and UA.GetUnitAuraBySpellID then
+  if list.queried[spell] == nil and UA.GetUnitAuraBySpellID then
     local absent = true
-    local ids = entry and entry.ids or { spell }
-    for _, id in ipairs(ids) do
+    local ids = entry and entry.ids or {}
+    for i = 0, #ids do
+      local id = i == 0 and spell or ids[i]
       if CanLookUp(id) then
         local ok, aura = pcall(UA.GetUnitAuraBySpellID, list.unit, id)
         if not ok or not Plain(aura) then
@@ -255,47 +280,73 @@ local function MatchAura(spell, buffs, debuffs)
   local entry = catalog[spell]
   local name = C_Spell.GetSpellName(spell)
   if not Plain(name) then name = nil end
-  local match = debuffs and FindAura(debuffs, spell, name, entry)
-  match = match or FindAura(buffs, spell, name, entry)
+  local selfOnly = personalBuffs[spell] or personalBuffs[name]
+    or (C_Spell.IsSelfBuff and C_Spell.IsSelfBuff(spell))
+    or (not C_Spell.IsSelfBuff and entry and entry.selfAura)
+  local targetOnly = warlockDebuffs[spell] or warlockDebuffs[name]
+  if selfOnly then buffs = playerBuffs end
+  if targetOnly and not debuffs then return nil, "noTarget" end
+  local related = entry
+  if targetOnly then related = nil end -- "Curses" can link several different debuffs on one viewer item.
+  local match = not selfOnly and debuffs and FindAura(debuffs, spell, name, related)
+  if not match and not targetOnly then match = FindAura(buffs, spell, name, entry) end
   local known = ns.db.actionAuraKinds
   if match then
     known[spell] = match.list.kind
-    return match
+    if match.duration and match.duration > 0 and match.expiration and match.expiration > GetTime() then return match end
   end
-  if not known[spell] and buffs == targetBuffs and FindAura(playerBuffs, spell, name, entry) then
+  if not targetOnly and not known[spell] and buffs == targetBuffs and FindAura(playerBuffs, spell, name, entry) then
     known[spell] = "buff"
   end
-  local kind = known[spell] or (entry and entry.kind)
+  local kind = (targetOnly and "debuff") or (selfOnly and "buff") or known[spell] or (entry and entry.kind)
   local list
   if kind == "buff" then list = buffs elseif kind == "debuff" then list = debuffs end
 
   -- Read the stock viewer's published association, including auras first applied in
   -- combat. Use its cached unit: its default scan can pick the player before the target.
-  local inactive
-  for _, item in ipairs(nativeItems[spell] or {}) do
+  local indicator
+  -- Different ranks (and sometimes the cast and the aura) share only a name.
+  -- Prefer an aura viewer even if a cooldown viewer has an exact ID match.
+  for _, item in ipairs((name and nativeItems[name]) or nativeItems[spell] or {}) do
     local frame = item.frame
-    local unit = frame:GetAuraDataUnit()
-    if Plain(unit) and frame:GetCooldownID() == item.cooldownID then
+    local unit = frame.GetAuraDataUnit and frame:GetAuraDataUnit()
+    local exact = true
+    if targetOnly and item.grouped then
+      local aura = frame.GetAuraDataCached and frame:GetAuraDataCached()
+      local activeID = ReadableTable(aura) and Number(aura.spellId)
+      exact = activeID and (warlockDebuffs[activeID] or warlockDebuffs[C_Spell.GetSpellName(activeID)]) == targetOnly
+    end
+    if exact and frame:GetCooldownID() == item.cooldownID then
       local source = list
       if not source and kind == nil then
-        if unit == buffs.unit then source = buffs elseif debuffs and unit == "target" then source = debuffs end
+        if Plain(unit) and unit == buffs.unit then source = buffs
+        elseif Plain(unit) and debuffs and unit == "target" then source = debuffs end
       end
-      if source and unit == source.unit then
+      if source and Plain(unit) and unit == source.unit then
         known[spell] = source.kind
         if not item.match or item.match.list ~= source then
-          local aura = frame:GetAuraDataCached()
+          local aura = frame.GetAuraDataCached and frame:GetAuraDataCached()
           if not ReadableTable(aura) then aura = nil end
-          item.match = { list = source, instance = Number(frame:GetAuraSpellInstanceID()), native = true,
+          item.match = { list = source, instance = frame.GetAuraSpellInstanceID and Number(frame:GetAuraSpellInstanceID()), native = true,
+            viewer = item.auraOnly and frame or nil,
             duration = aura and Number(aura.duration), expiration = aura and Number(aura.expirationTime) }
         end
         return item.match
       end
-      if list and not unit and item.auraOnly then inactive = frame end
+      if list and item.auraOnly and frame.IsActive and (not Plain(unit) or not unit) then
+        if selfOnly or list == targetDebuffs then
+          indicator = { indicator = frame, viewer = frame, list = list }
+          break
+        end
+        indicator = { absentIfInactive = frame }
+      end
     end
   end
+  if match then return match end
   if not list then return nil, kind and "noTarget" or "unclassified" end
+  if indicator and indicator.indicator then return indicator end
   if list.complete or list.queried[spell] then return missing end
-  if inactive then return { absentIfInactive = inactive } end
+  if indicator then return indicator end
   return nil, "unreadable"
 end
 
@@ -307,17 +358,26 @@ local function CreateAuraArt(button, mask, outline)
 
   -- The swipe and the steady indicator share the same rim; the icon stays clear.
   local texture = ns.MEDIA .. outline
-  art.full = art:CreateTexture(nil, "ARTWORK")
+  art.active = CreateFrame("Frame", nil, art)
+  art.active:SetAllPoints()
+  art.active:EnableMouse(false)
+  art.full = art.active:CreateTexture(nil, "ARTWORK")
   art.full:SetAllPoints()
   art.full:SetTexture(texture)
   art.full:Hide()
-  local timer = CreateFrame("Cooldown", nil, art, "CooldownFrameTemplate")
+  art.absent = art:CreateTexture(nil, "ARTWORK")
+  art.absent:SetAllPoints()
+  art.absent:SetTexture(texture)
+  art.absent:SetVertexColor(unpack(missing))
+  art.absent:Hide()
+  local timer = CreateFrame("Cooldown", nil, art.active, "CooldownFrameTemplate")
   timer:SetAllPoints()
   timer:SetSwipeTexture(texture)
   timer:SetReverse(false)
   timer:SetDrawSwipe(true)
   timer:SetDrawEdge(false)
   timer:SetDrawBling(false)
+  if timer.SetUseAuraDisplayTime then timer:SetUseAuraDisplayTime(true) end
   timer:SetHideCountdownNumbers(true)
   timer.noCooldownCount = true
   timer:EnableMouse(false)
@@ -331,53 +391,131 @@ local function CreateAuraArt(button, mask, outline)
   return art
 end
 
+local function ArmAuraTimer(art, match)
+  local timer, frame = art.timer, match.viewer
+  local function FromStart(start, duration, rate, source)
+    if not (Number(start) and Number(duration) and duration > 0 and start + duration > GetTime()) then return end
+    rate = Number(rate) or 1
+    if art.start ~= start or art.duration ~= duration or art.rate ~= rate then
+      timer:SetCooldown(start, duration, rate)
+      art.start, art.duration, art.rate = start, duration, rate
+    end
+    timer:Show()
+    return source
+  end
+
+  if match.expiration and match.duration then
+    local source = FromStart(match.expiration - match.duration, match.duration, nil, "auraTime")
+    if source then return source end
+  end
+
+  -- Only buff icon/bar viewers expose the aura's timer here. The other two
+  -- viewers can put a spell cooldown on the same widget after the aura ends.
+  local restricted = false
+  if frame and frame.GetCooldownValues then
+    local ok, expires, duration, rate = pcall(frame.GetCooldownValues, frame)
+    if ok and Number(expires) and Number(duration) then
+      local source = FromStart(expires - duration, duration, rate, "viewerTime")
+      if source then return source end
+    elseif ok then
+      restricted = not Plain(expires) or not Plain(duration)
+    end
+  end
+  local cd = frame and frame.Cooldown
+  if cd and cd.GetCooldownTimes then
+    local ok, startMS, durationMS = pcall(cd.GetCooldownTimes, cd)
+    if ok and Number(startMS) and Number(durationMS) then
+      local source = FromStart(startMS / 1000, durationMS / 1000, nil, "iconTime")
+      if source then return source end
+    elseif ok then
+      restricted = restricted or not Plain(startMS) or not Plain(durationMS)
+    end
+  end
+  local bar = frame and frame.Bar
+  if bar and bar.GetMinMaxValues and bar.GetValue then
+    local low, high = bar:GetMinMaxValues()
+    local remaining = bar:GetValue()
+    if Number(low) and Number(high) and Number(remaining) then
+      if low == 0 and remaining > 0 and remaining <= high then
+        local start = GetTime() + remaining - high
+        if art.start and art.duration == high and math.abs(start - art.start) < 0.15 then start = art.start end
+        return FromStart(start, high, nil, "barTime")
+      end
+    else
+      restricted = true
+    end
+  end
+  local instance = match.instance
+  if not instance and frame and frame.GetAuraSpellInstanceID then instance = Number(frame:GetAuraSpellInstanceID()) end
+  if instance and UA.GetAuraDuration and timer.SetCooldownFromDurationObject then
+    local ok, data = pcall(UA.GetAuraDuration, match.list.unit, instance)
+    if ok and Plain(data) and data and pcall(timer.SetCooldownFromDurationObject, timer, data) then
+      art.start = nil
+      timer:Show()
+      return "duration", data
+    end
+  end
+  if match.duration == 0 then return "permanent" end
+  return restricted and "timeRestricted" or "noTime"
+end
+
 local function UpdateAuraArt(art, match)
-  -- Native viewer frames are pooled and their active flag can change in place.
-  if art.match == match and not (match and match.absentIfInactive) then return end
+  if art.match == match and not (match and (match.viewer or match.absentIfInactive)) then return end
   art.match = match
   art.full:Hide()
-  local timer = art.timer
-  timer:Clear()
-  if not match then art:Hide(); return end
-
+  art.absent:Hide()
   art.full:SetAlpha(1)
-  if match == missing or match.absentIfInactive then
-    art.full:SetVertexColor(unpack(missing))
+  local timer = art.timer
+  timer:SetAlpha(1)
+  art.timeSource = nil
+  if not match or match == missing or match.absentIfInactive then
+    timer:Clear()
+    art.start = nil
+    if not match then art:Hide(); return end
+    art.absent:SetAlpha(1)
     if match.absentIfInactive then
       local active = match.absentIfInactive:IsActive()
       if not Plain(active) then
-        if not art.full.SetAlphaFromBoolean then art:Hide(); return end
-        art.full:SetAlphaFromBoolean(active, 0, 1)
-      elseif active ~= false then
-        art:Hide()
-        return
-      end
+        if not art.absent.SetAlphaFromBoolean then art:Hide(); return end
+        art.absent:SetAlphaFromBoolean(active, 0, 1)
+      elseif active ~= false then art:Hide(); return end
     end
-    art.full:Show()
+    art.absent:Show()
     art:Show()
     return
   end
 
-  local unit = match.list.unit
   art.full:SetVertexColor(unpack(present))
   timer:SetSwipeColor(present[1], present[2], present[3], 1)
-  local applied = false
-  if match.instance and UA.GetAuraDuration and timer.SetCooldownFromDurationObject then
-    local ok, data = pcall(UA.GetAuraDuration, unit, match.instance)
-    if ok and Plain(data) and data then applied = pcall(timer.SetCooldownFromDurationObject, timer, data) end
-  end
-  if not applied and match.expiration and match.expiration > GetTime() and match.duration and match.duration > 0 then
-    timer:SetCooldown(match.expiration - match.duration, match.duration)
-    applied = true
-  end
-  if not applied or match.duration == 0 then
-    art.full:Show()
-  elseif match.instance and UA.DoesAuraHaveExpirationTime and art.full.SetAlphaFromBoolean then
-    local ok, expires = pcall(UA.DoesAuraHaveExpirationTime, unit, match.instance)
-    if ok and (not Plain(expires) or type(expires) == "boolean") then
-      art.full:SetAlphaFromBoolean(expires, 0, 1)
+  local source, data = ArmAuraTimer(art, match)
+  art.timeSource = source
+  local timed = source and source ~= "noTime" and source ~= "timeRestricted" and source ~= "permanent"
+  if timed then
+    -- A zero duration object represents a permanent aura and has no drawable swipe.
+    if data and data.IsZero and art.full.SetAlphaFromBoolean then
+      art.full:SetAlphaFromBoolean(data:IsZero(), 1, 0)
       art.full:Show()
     end
+  else
+    art.start = nil
+    timer:Clear()
+    art.full:Show()
+  end
+  if match.indicator then
+    local active = match.indicator:IsActive()
+    if Plain(active) and type(active) ~= "boolean" then art:Hide(); return end
+    if art.active.SetAlphaFromBoolean and art.absent.SetAlphaFromBoolean then
+      art.active:SetAlphaFromBoolean(active, 1, 0)
+      art.absent:SetAlphaFromBoolean(active, 0, 1)
+    elseif Plain(active) then
+      art.active:SetAlpha(active and 1 or 0)
+      art.absent:SetAlpha(active and 0 or 1)
+    else
+      art:Hide(); return
+    end
+    art.absent:Show()
+  else
+    art.active:SetAlpha(1)
   end
   art:Show()
 end
@@ -435,7 +573,7 @@ function ns.InitActionAuras()
         found[id] = match or false
         if snapshot then
           snapshot.spells[id] = reason or (match == missing and "missing")
-            or (match.absentIfInactive and "viewerState") or (match.native and "viewerAura") or "aura"
+            or ((match.absentIfInactive or match.indicator) and "viewerState") or (match.native and "viewerAura") or "aura"
         end
       elseif restricted and snapshot and not id then
         snapshot.unresolvedSlots[slot] = true
