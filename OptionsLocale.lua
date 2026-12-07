@@ -130,6 +130,7 @@ local english = {
   ["Столбец"] = "Column",
   ["Крест"] = "Cross",
   ["База сверху"] = "Base above",
+  ["Боковые ряды"] = "Stacked sides",
   ["Свой профиль"] = "Custom layout",
   ["Редактировать"] = "Edit",
   ["Сохранить"] = "Save",

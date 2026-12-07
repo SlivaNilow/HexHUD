@@ -114,7 +114,7 @@ local DIAMOND_X, DIAMOND_Y = { -0.83, 0, 0.83, 0 }, { 0, 0.48, 0, -0.48 }
 local CROSS_PAIR_X = 1.39
 local CROSS_PAIR_DISTANCE = 2 * CROSS_PAIR_X * FULL_SIZE
 local LOWER_PANEL_STEP = (2 * (CROSS_PAIR_X + DIAMOND_X[3]) + 1) * FULL_SIZE + 4
-local MATRIX_LAYOUTS = { matrix = "column", matrixCross = "cross", matrixRaised = "raised" }
+local MATRIX_LAYOUTS = { matrix = "column", matrixCross = "cross", matrixRaised = "raised", matrixSides = "sides" }
 local MATRIX_CELL_STEP = FULL_SIZE + 3
 local MATRIX_CENTER_GAP = 24
 local MATRIX_ROW_WIDTH = 2 * (MATRIX_CENTER_GAP + 3 * MATRIX_CELL_STEP + FULL_SIZE)
@@ -123,6 +123,7 @@ local COMPACT_MATRIX_ROW_WIDTH = 7 * MATRIX_CELL_STEP + FULL_SIZE
 local COMPACT_MATRIX_PANEL_STEP = COMPACT_MATRIX_ROW_WIDTH + 20
 local MATRIX_LAYER_STEP = FULL_SIZE + 8
 local MATRIX_CROSS_SIDE_OFFSET = 5 * MATRIX_CELL_STEP + 3
+local MATRIX_STACKED_SIDE_OFFSET = 7 * MATRIX_CELL_STEP
 local panelAnchor
 local pageLabel
 
@@ -219,13 +220,18 @@ local function ApplyFullRowsScale()
   if not fullFrame then return end
   local matrix = MATRIX_LAYOUTS[panelLayout]
   local scale = 1
-  if matrix == "cross" or matrix == "raised" then
+  local fullWidth
+  if matrix == "sides" then
+    fullWidth = 2 * MATRIX_STACKED_SIDE_OFFSET + 3 * MATRIX_CELL_STEP + FULL_SIZE
+  elseif matrix == "cross" or matrix == "raised" then
     local panelsAcross = matrix == "cross" and 2 or 3
-    local fullWidth = MATRIX_ROW_WIDTH + (panelsAcross - 1) * MATRIX_PANEL_STEP
+    fullWidth = MATRIX_ROW_WIDTH + (panelsAcross - 1) * MATRIX_PANEL_STEP
     if UsesCompactMatrix() then
       local sideOffset = matrix == "cross" and MATRIX_CROSS_SIDE_OFFSET or COMPACT_MATRIX_PANEL_STEP
       fullWidth = 2 * sideOffset + COMPACT_MATRIX_ROW_WIDTH
     end
+  end
+  if fullWidth then
     local available = (UIParent:GetWidth() - 24) * UIParent:GetEffectiveScale() / cluster:GetEffectiveScale()
     scale = math.min(0.85, available / fullWidth)
   end
@@ -832,17 +838,17 @@ local function CreateButtonGroups(parent)
   return groups
 end
 
-local function PlaceButtonGroup(frame, id, x, layout)
+local function PlaceButtonGroup(frame, id, x, y, layout)
   local dx, dy = PanelOffset(id, layout)
-  frame.layoutX = x
+  frame.layoutX, frame.layoutY = x, y
   frame:ClearAllPoints()
-  frame:SetPoint("CENTER", frame:GetParent(), "CENTER", x + dx, dy)
+  frame:SetPoint("CENTER", frame:GetParent(), "CENTER", x + dx, y + dy)
 end
 
 local function PlaceSingleGroups()
   local center = ns.ClusterPos(1, "up")
-  PlaceButtonGroup(singleGroups.Left, "single-Left", -center, "single")
-  PlaceButtonGroup(singleGroups.Right, "single-Right", center, "single")
+  PlaceButtonGroup(singleGroups.Left, "single-Left", -center, 0, "single")
+  PlaceButtonGroup(singleGroups.Right, "single-Right", center, 0, "single")
 end
 
 local function PlaceRow(layer, row)
@@ -860,11 +866,13 @@ end
 local function PlaceFullRows()
   local matrix = MATRIX_LAYOUTS[panelLayout]
   local compactMatrix = UsesCompactMatrix()
-  local centerGap = compactMatrix and (MATRIX_CELL_STEP - FULL_SIZE) / 2 or MATRIX_CENTER_GAP
+  local stackedSides = matrix == "sides"
+  local centerGap = (compactMatrix or stackedSides) and (MATRIX_CELL_STEP - FULL_SIZE) / 2 or MATRIX_CENTER_GAP
   local raised = panelLayout == "raised"
   for i, definition in ipairs(FULL_LAYERS) do
     local layer, _, crossX, crossY = unpack(definition)
     local row = fullRows[layer]
+    local stacked = stackedSides and (layer == "L" or layer == "R")
     local x, y = 0, 0
     if matrix == "column" then
       y = (2.5 - i) * MATRIX_CELL_STEP
@@ -879,6 +887,12 @@ local function PlaceFullRows()
       local sideOffset = compactMatrix and COMPACT_MATRIX_PANEL_STEP or MATRIX_PANEL_STEP
       if layer == "L" then x = -sideOffset elseif layer == "R" then x = sideOffset end
       y = (layer == "base" and 0.5 or -0.5) * MATRIX_LAYER_STEP
+    elseif stackedSides then
+      if stacked then
+        x = layer == "L" and -MATRIX_STACKED_SIDE_OFFSET or MATRIX_STACKED_SIDE_OFFSET
+      else
+        y = (layer == "base" and 0.5 or -0.5) * MATRIX_LAYER_STEP
+      end
     elseif raised then
       if layer == "L" then x = -LOWER_PANEL_STEP elseif layer == "R" then x = LOWER_PANEL_STEP end
       y = (layer == "base" and BASE_ROW_OFFSET or -BASE_ROW_OFFSET) * CROSS_PAIR_DISTANCE
@@ -887,7 +901,10 @@ local function PlaceFullRows()
       y = crossY * CROSS_PAIR_DISTANCE
     end
     row.x, row.y = x, y
-    if compactMatrix and matrix == "raised" then
+    if stackedSides then
+      row.labelAnchor = "CENTER"
+      row.labelY = stacked and MATRIX_LAYER_STEP / 2 + 31 or (layer == "base" and 31 or -31)
+    elseif compactMatrix and matrix == "raised" then
       row.labelAnchor, row.labelY = "CENTER", layer == "base" and 31 or -31
     elseif compactMatrix then
       row.labelAnchor, row.labelY = "CENTER", (layer == "L" or layer == "R") and 25 or -31
@@ -903,12 +920,14 @@ local function PlaceFullRows()
 
     local center = matrix and centerGap + 1.5 * MATRIX_CELL_STEP + FULL_SIZE / 2
       or CROSS_PAIR_X * FULL_SIZE
-    PlaceButtonGroup(row.groups.Left, layer .. "-Left", -center)
-    PlaceButtonGroup(row.groups.Right, layer .. "-Right", center)
+    local groupX = stacked and 0 or center
+    local groupY = stacked and MATRIX_LAYER_STEP / 2 or 0
+    PlaceButtonGroup(row.groups.Left, layer .. "-Left", -groupX, groupY)
+    PlaceButtonGroup(row.groups.Right, layer .. "-Right", groupX, -groupY)
     for _, group in pairs(row.groups) do
       if group.gripAnchor then
         group.gripAnchor:ClearAllPoints()
-        group.gripAnchor:SetPoint("CENTER", 0, matrix and 22 or 40)
+        group.gripAnchor:SetPoint("CENTER", stacked and MATRIX_CELL_STEP or 0, matrix and 22 or 40)
       end
     end
     for index, h in ipairs(row) do
@@ -1106,6 +1125,10 @@ local function ElementPos(e)
     local x = 2 * MATRIX_CELL_STEP * scale
     return e.x < 0 and -x or x, -(2 * MATRIX_LAYER_STEP + 3) * scale - CLASS_OFFSET_Y
   end
+  if panelLayout == "matrixSides" then
+    local x = 4.5 * MATRIX_CELL_STEP * fullFrame:GetScale()
+    return e.x < 0 and -x or x, -CLASS_OFFSET_Y
+  end
   local full = FULL_SHORTCUTS[panelLayout]
   if full then return e.x < 0 and -full[1] or full[1], full[2] end
   local preset = ELEMENT_DEFAULTS[ns.LayoutKey()]
@@ -1254,7 +1277,7 @@ local function CreateGroupGrip(group, y, id, layout)
     function() return PanelOffset(id, layout) end,
     function(x, offsetY)
       SavePanelOffset(id, x, offsetY)
-      PlaceButtonGroup(group, id, group.layoutX, layout)
+      PlaceButtonGroup(group, id, group.layoutX, group.layoutY, layout)
     end, group)
   for _, offset in ipairs({ -2, 2 }) do
     local line = handle:CreateTexture(nil, "OVERLAY")

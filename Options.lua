@@ -289,25 +289,26 @@ local function BuildGamepad(page)
   end
   for row, group in ipairs({
     { "Сетка", { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
-    { "Матрица", { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" } },
+    { "Матрица", { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" },
+      { "matrixSides", "Боковые ряды" } },
   }) do
     local y = -50 - (row - 1) * 26
     Text(page, group[1]):SetPoint("TOPLEFT", 0, y - 4)
     for i = 2, #group do
       local layout, caption = unpack(group[i])
-      local button = Button(page, caption, 110)
-      button:SetPoint("TOPLEFT", 105 + (i - 2) * 116, y)
+      local button = Button(page, caption, 99)
+      button:SetPoint("TOPLEFT", 92 + (i - 2) * 105, y)
       button:SetScript("OnClick", function() SelectLayout(layout) end)
       refreshers[#refreshers + 1] = function()
         if ns.db.gamepadPanelLayout == layout then button:LockHighlight() else button:UnlockHighlight() end
       end
     end
   end
-  local customLayout = Button(page, "Свой профиль", 194)
-  customLayout:SetPoint("TOPLEFT", 470, -50)
+  local customLayout = Button(page, "Свой профиль", 164)
+  customLayout:SetPoint("TOPLEFT", 530, -50)
   customLayout:SetScript("OnClick", function() SelectLayout("custom") end)
-  local positionPanels = Button(page, "Редактировать", 194)
-  positionPanels:SetPoint("TOPLEFT", 470, -76)
+  local positionPanels = Button(page, "Редактировать", 164)
+  positionPanels:SetPoint("TOPLEFT", 530, -76)
   positionPanels:SetScript("OnClick", function()
     if ns.BeginPanelPlacement() then panel:Hide() end
   end)
