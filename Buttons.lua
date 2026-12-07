@@ -872,6 +872,11 @@ local layersFrame
 local PlaceElements -- below
 local classHexes = {}
 local layersUnlocked
+local classEditor
+
+local function ClassButtonsEditable()
+  return layersUnlocked or (classEditor and classEditor:IsShown())
+end
 
 -- default spots per layout, in HUD coordinates (the minimap's center when the map is in the middle),
 -- snapped from where you placed them: map in the middle, at the map's lower corners (the same spot in all
@@ -905,7 +910,7 @@ end
 local function UpdateLayers(pu)
   for _, h in ipairs(classHexes) do
     local btn = pu[h.classKey]
-    local alpha = layersUnlocked and 1 or 0
+    local alpha = ClassButtonsEditable() and 1 or 0
     if btn and btn:IsShown() then
       local special = btn.SpecialActionIcon
       ShowCopy(h, btn, special and special:IsShown() and special or nil)
@@ -1000,27 +1005,31 @@ local function CreateElementHandle(e)
   handle:SetBackdropBorderColor(0.35, 0.7, 1, 0.9)
   handle:EnableMouse(true)
   handle:Hide()
-  local text = Label(handle, e.name)
-  text:SetPoint("TOP", handle, "BOTTOM", 0, -2)
   local drag
-  handle:SetScript("OnMouseDown", function()
-    if InCombatLockdown() then return end
+  handle:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" or InCombatLockdown() then return end
     local mx, my = GetCursorPosition()
     local x, y = ElementPos(e)
-    drag = { mx = mx, my = my, x = x, y = y }
+    drag = { mx = mx, my = my, x = x, y = y, lastX = x, lastY = y, layout = ClassSpotKey() }
   end)
-  handle:SetScript("OnUpdate", function()
+  local function Move()
     if not drag then return end
-    if InCombatLockdown() then drag = nil return end
+    if InCombatLockdown() or drag.layout ~= ClassSpotKey() then drag = nil; return end
     local scale = layersFrame:GetEffectiveScale()
     local mx, my = GetCursorPosition()
-    Spots()[e.id] = {
-      x = math.floor(drag.x + (mx - drag.mx) / scale + 0.5),
-      y = math.floor(drag.y + (my - drag.my) / scale + 0.5),
-    }
+    local x = drag.x + (mx - drag.mx) / scale
+    local y = drag.y + (my - drag.my) / scale
+    if x == drag.lastX and y == drag.lastY then return end
+    drag.lastX, drag.lastY = x, y
+    Spots()[e.id] = { x = x, y = y }
     PlaceElement(e)
+  end
+  handle:SetScript("OnUpdate", Move)
+  handle:SetScript("OnMouseUp", function(_, button)
+    if button ~= "LeftButton" then return end
+    Move()
+    drag = nil
   end)
-  handle:SetScript("OnMouseUp", function() drag = nil end)
   handle:SetScript("OnHide", function() drag = nil end)
   e.handle = handle
 end
@@ -1034,9 +1043,20 @@ local function AddElement(id, name, frame, x, y)
   return e
 end
 
+local function RefreshClassHandles()
+  local enabled = ClassButtonsEditable() and ns.EnginePanelVisible or false
+  for _, e in ipairs(elements) do e.handle:SetShown(enabled) end
+end
+
 function ns.SetLayersUnlocked(unlocked)
   layersUnlocked = unlocked
-  for _, e in ipairs(elements) do e.handle:SetShown(unlocked and ns.EnginePanelVisible or false) end
+  RefreshClassHandles()
+end
+
+function ns.BeginClassButtonPlacement()
+  if not classEditor or not CustomPanelsEnabled() or InCombatLockdown() then return false end
+  classEditor:Show()
+  return true
 end
 
 -- back to the default spots for the current layout
@@ -1061,6 +1081,35 @@ local function CreateLayers()
   ns.OnUnitPlacement(PlaceLayers)
   ns.On("PLAYER_REGEN_ENABLED", PlaceLayers)
   ns.SetLayersUnlocked(not ns.db.locked)
+
+  classEditor = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+  classEditor:SetSize(288, 70)
+  classEditor:SetPoint("TOP", UIParent, "TOP", 0, -48)
+  classEditor:SetFrameStrata("DIALOG")
+  classEditor:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+  classEditor:SetBackdropColor(0.06, 0.07, 0.10, 0.98)
+  classEditor:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
+  classEditor:Hide()
+  classEditor:SetScript("OnShow", RefreshClassHandles)
+  classEditor:SetScript("OnHide", RefreshClassHandles)
+
+  local hint = Label(classEditor, ns.OptionsText("Перетащите LB+LT и RB+RT мышью"))
+  hint:SetPoint("TOP", 0, -11)
+  local done = CreateFrame("Button", nil, classEditor, "UIPanelButtonTemplate")
+  done:SetSize(104, 24)
+  done:SetPoint("BOTTOM", 0, 9)
+  done:SetText(ns.OptionsText("Готово"))
+  done:SetScript("OnClick", function()
+    classEditor:Hide()
+    local positions = {}
+    for _, e in ipairs(elements) do
+      local x, y = ElementPos(e)
+      positions[#positions + 1] = ("%s (%.1f, %.1f)"):format(e.name, x, y)
+    end
+    ns.Print(table.concat(positions, "  ·  "))
+  end)
+  ns.On("PLAYER_REGEN_DISABLED", function() classEditor:Hide() end)
+  ns.On("PLAYER_ENTERING_WORLD", function() classEditor:Hide() end)
 end
 
 -- ---------- following the game (main honeycomb) ----------
@@ -1136,11 +1185,13 @@ local function Follow(elapsed)
   local editing = ns.IsLayoutEditing()
   local settingsPreview = ns.IsGamepadLayoutPreviewShown and ns.IsGamepadLayoutPreviewShown()
   local preview = editing or settingsPreview
+  local placingClassButtons = classEditor and classEditor:IsShown()
   local looting = lootOpen or (LootFrame and LootFrame:IsShown())
   local topBar = pu and pu.actionBars and pu.actionBars.topBar
-  local bar = pu and (pu.activeBar or ((preview or looting) and topBar))
+  local bar = pu and (pu.activeBar or ((preview or placingClassButtons or looting) and topBar))
   local nativeShown = main and main:IsVisible()
-  local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor and (nativeShown or preview) and pu
+  local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor
+    and (nativeShown or preview or placingClassButtons) and pu
   if not useHoneycomb or (not bar and not preview) then
     -- A gap between native bars leaves the cells empty without flashing the stock artwork.
     NativeArtwork(useHoneycomb and pu or nil)
@@ -1178,7 +1229,7 @@ local function Follow(elapsed)
     lastBar = nil
   end
   -- Follow the native fade without inheriting the alpha used to suppress PageUnit.
-  local alpha = preview and 1 or main:GetEffectiveAlpha()
+  local alpha = (preview or placingClassButtons) and 1 or main:GetEffectiveAlpha()
   if not (issecretvalue and issecretvalue(alpha)) then cluster:SetAlpha(alpha) end
   NativeArtwork(nativeShown and pu or nil)
   -- Short taps are only visible for a few frames.
@@ -1284,6 +1335,7 @@ function ns.InitNativeGamepadSkin()
     if not ok then
       self:SetScript("OnUpdate", nil)
       ns.engineDisplayFailed, ns.EnginePanelVisible, ns.EngineFullPanelVisible = true, nil, nil
+      if classEditor then classEditor:Hide() end
       ns.SetLayersUnlocked(false)
       cluster:SetAlpha(0)
       NativeArtwork(nil)

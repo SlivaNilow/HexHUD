@@ -302,12 +302,21 @@ local function BuildGamepad(page)
       end
     end
   end
+  local positionShortcuts = Button(page, "Двигать LB+LT и RB+RT", 192)
+  positionShortcuts:SetPoint("TOPLEFT", 470, -63)
+  positionShortcuts:SetScript("OnClick", function()
+    if ns.BeginClassButtonPlacement() then panel:Hide() end
+  end)
   local binds = CreateFrame("Frame", nil, page)
   binds:SetPoint("TOPLEFT", 0, -125)
   binds:SetPoint("BOTTOMRIGHT")
   binds:SetShown(CustomGamepadPanelsEnabled())
   if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
-  refreshers[#refreshers + 1] = function() binds:SetShown(CustomGamepadPanelsEnabled()) end
+  refreshers[#refreshers + 1] = function()
+    local enabled = CustomGamepadPanelsEnabled()
+    binds:SetShown(enabled)
+    positionShortcuts:SetShown(enabled)
+  end
 end
 
 local function ClientGamepadMode()
