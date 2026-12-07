@@ -97,6 +97,7 @@ local singleFrame, fullFrame
 local singleGroups
 local PlaceLayers
 local fullRows = {}
+local classHexes = {}
 local panelLayout = "single"
 local activePlacement, placementDraft
 local singlePanelMouse = true
@@ -128,6 +129,21 @@ local MATRIX_CROSS_SIDE_OFFSET = 5 * MATRIX_CELL_STEP + 3
 local MATRIX_STACKED_SIDE_OFFSET = 7 * MATRIX_CELL_STEP
 local panelAnchor
 local pageLabel
+
+ns.GAMEPAD_BORDER_COLORS = {
+  { "purple", "Фиолетовый", { 0.68, 0.49, 1.00 } },
+  { "gold", "Золотой", { 1.00, 0.77, 0.30 } },
+  { "blue", "Голубой", { 0.30, 0.72, 1.00 } },
+  { "silver", "Серебристый", { 0.82, 0.86, 0.92 } },
+}
+
+function ns.GetGamepadBorderColor()
+  for _, choice in ipairs(ns.GAMEPAD_BORDER_COLORS) do
+    if choice[1] == ns.db.gamepadBorderColor then return choice[1], choice[3] end
+  end
+  local default = ns.GAMEPAD_BORDER_COLORS[1]
+  return default[1], default[3]
+end
 
 function ns.GetGamepadPanelLayout() return panelLayout end
 function ns.GamepadPanelAcceptsMouse() return singlePanelMouse end
@@ -301,7 +317,7 @@ local function SkinNativeGamepadButton(button)
   if skin then
     HideNativeBackdrop(button)
     SizeNativeHalo(button, skin.halo)
-    return skin.rim
+    return
   end
 
   -- Keep Blizzard's mask bindings and shape transitions. Both shapes use our artwork.
@@ -320,7 +336,8 @@ local function SkinNativeGamepadButton(button)
   local sheen = ns.Tex(button, "ARTWORK", "hex_sheen", 1, 1, 1, 1, 1, 0.14)
   sheen:ClearAllPoints()
   sheen:SetAllPoints(button.SquareMask)
-  local rim = ns.Tex(button, "OVERLAY", "hex_border", 1, 1, 1, 0.77, 0.3)
+  local _, color = ns.GetGamepadBorderColor()
+  local rim = ns.Tex(button, "OVERLAY", "hex_border", 1, 1, unpack(color))
   rim:ClearAllPoints()
   rim:SetDrawLayer("OVERLAY", -2)
   rim:SetAllPoints(button.SquareMask)
@@ -328,7 +345,6 @@ local function SkinNativeGamepadButton(button)
   ApplyNativeHexStyle(button)
   if button.SetShapeToCircle then hooksecurefunc(button, "SetShapeToCircle", ApplyNativeHexStyle) end
   if button.SetShapeToSquare then hooksecurefunc(button, "SetShapeToSquare", ApplyNativeHexStyle) end
-  return rim
 end
 
 local function SkinNativeGamepadBar()
@@ -339,11 +355,8 @@ local function SkinNativeGamepadBar()
   if not pu then return end
   local function SkinBar(bar)
     if not bar then return end
-    local color = ns.LAYER_COLORS[BarLayer(bar, pu)] or ns.LAYER_COLORS.other
     for _, slot in ipairs(SLOTS) do
-      local button = GameButton(bar, slot)
-      local rim = SkinNativeGamepadButton(button)
-      if rim then rim:SetVertexColor(color[1], color[2], color[3]) end
+      SkinNativeGamepadButton(GameButton(bar, slot))
     end
   end
   for _, bar in pairs(pu.actionBars or {}) do SkinBar(bar) end
@@ -712,12 +725,15 @@ local function UpdateAll()
   end
 end
 
--- Border colors for the game's current layer.
-local function SetLayerVisual(layer)
-  local c = ns.LAYER_COLORS[layer] or ns.LAYER_COLORS.other
-  for _, h in ipairs(hexes) do
-    h.border:SetVertexColor(c[1], c[2], c[3])
+function ns.ApplyGamepadBorderColor()
+  local _, color = ns.GetGamepadBorderColor()
+  local function Tint(buttons)
+    for _, h in ipairs(buttons) do h.border:SetVertexColor(unpack(color)) end
   end
+  Tint(hexes)
+  Tint(classHexes)
+  for _, row in pairs(fullRows) do Tint(row) end
+  for _, skin in pairs(nativeSkin) do skin.rim:SetVertexColor(unpack(color)) end
 end
 
 -- ---------- building ----------
@@ -761,7 +777,8 @@ local function CreateHex(name, info, size, parent)
   h.active:Hide()
   h.pushed = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.14, "ADD")
   h.pushed:Hide()
-  h.border = ns.Tex(over, "OVERLAY", ns.HexBorder(size), size, size, 1, 0.77, 0.3)
+  local _, color = ns.GetGamepadBorderColor()
+  h.border = ns.Tex(over, "OVERLAY", ns.HexBorder(size), size, size, unpack(color))
   h.pressRim = ns.Tex(over, "OVERLAY", ns.HexBorder(size), size, size, 1, 1, 1, 0.65, "ADD")
   h.pressRim:SetDrawLayer("OVERLAY", 1)
   h.pressRim:SetAlpha(0)
@@ -1004,7 +1021,6 @@ local CLASS_DEFS = {
 local CLASS_OFFSET_Y = 82 -- saved class-button offsets are relative to a point above the main hexes
 local layersFrame
 local PlaceElements -- below
-local classHexes = {}
 local layersUnlocked
 local placementEditor
 local placementUndo, undoButton
@@ -1491,7 +1507,7 @@ end
 
 -- ---------- following the game (main honeycomb) ----------
 
-local lastBar, lastLayer, lastView, lastShown
+local lastBar, lastView, lastShown
 local wait = 0
 local hiddenPageUnit, pageAlpha
 local lootOpen
@@ -1546,13 +1562,7 @@ local function ShowFullRows(view, topBar, activeLayer)
   local set = view:match("^(%a+)%-")
   for layer, row in pairs(fullRows) do
     local key = set .. "-" .. layer
-    local color = ns.LAYER_COLORS[ns.EngineColor(key)]
-    local active = layer == activeLayer
-    row.frame:SetAlpha(active and 1 or 0.67)
-    if active then row.label:SetTextColor(unpack(color)) else row.label:SetTextColor(0.8, 0.83, 0.88) end
-    for _, h in ipairs(row) do
-      h.border:SetVertexColor(unpack(color))
-    end
+    row.frame:SetAlpha(layer == activeLayer and 1 or 0.67)
     RenderEngineRow(row, key, topBar)
   end
 end
@@ -1630,18 +1640,12 @@ local function Follow(elapsed)
   local displayView = fullView or shownView
   if wait > 0 and bar == lastBar and displayView == lastView then return end
   wait = 0.05
-  lastView = displayView
+  lastBar, lastView = bar, displayView
   UpdateLayers(pu)
   if full then
-    lastBar = bar
     ShowFullRows(fullView, topBar, activeLayer or (preview and "base"))
     pageLabel:SetText("")
     return
-  end
-  local visual = shownView and ns.EngineColor(shownView) or layer
-  if bar ~= lastBar or visual ~= lastLayer then
-    lastBar, lastLayer = bar, visual
-    SetLayerVisual(visual)
   end
   if shownView then
     RenderEngineRow(hexes, shownView, topBar)
@@ -1709,7 +1713,6 @@ function ns.InitNativeGamepadSkin()
   pageLabel:SetPoint("BOTTOM", hexes[2], "TOP", 0, 2)
   pageLabel:SetTextColor(1, 0.95, 0.82)
   ns.ApplyButtons()
-  SetLayerVisual(1)
 
   -- Fail safe: if following the game's bar ever errors (a client update changed its frames), stop, give the
   -- game's own gamepad bar its visibility back and say so, instead of leaving you without visible buttons.

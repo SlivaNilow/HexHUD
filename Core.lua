@@ -40,6 +40,7 @@ ns.defaults = {
   scale = 1.3,
   locked = true,
   gamepadScale = 1,
+  gamepadBorderColor = "purple",
   gamepadPanelLayout = "single",
   gamepadPanelSpots = {},
   gamepadCustomLayout = {},
@@ -102,7 +103,7 @@ ns.defaults = {
   },
 }
 
--- Colors per layer: 1 base, 2 left (L2), 3 right (R2), 4 both, then the game's override bars.
+-- Layer and target colors used by the binding editor.
 ns.LAYER_COLORS = {
   { 1.00, 0.77, 0.30 },
   { 0.20, 0.85, 1.00 },

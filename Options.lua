@@ -321,8 +321,14 @@ local function BuildGamepad(page)
   positionPanels:SetScript("OnClick", function()
     if ns.BeginPanelPlacement() then panel:Hide() end
   end)
+  Dropdown(page, 0, -105, "Цвет рамок", ns.GAMEPAD_BORDER_COLORS, ns.GetGamepadBorderColor,
+    function(color)
+      ns.db.gamepadBorderColor = color
+      ns.ApplyGamepadBorderColor()
+      ns.RefreshOptions()
+    end)
   local binds = CreateFrame("Frame", nil, page)
-  binds:SetPoint("TOPLEFT", 0, -125)
+  binds:SetPoint("TOPLEFT", 0, -153)
   binds:SetPoint("BOTTOMRIGHT")
   binds:SetShown(CustomGamepadPanelsEnabled())
   if ns.BuildBindsPage then ns.BuildBindsPage(binds) end

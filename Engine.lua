@@ -4,8 +4,6 @@ local _, ns = ...
 local KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
 local PAGES = { none = 1, enemy = 2, friend = 3 }
 local LAYERS = { base = "topBar", L = "leftBar", R = "rightBar", LR = "bottomBar" }
-local SET_COLORS = { none = 1, enemy = "hostile", friend = "friendly" }
-local LAYER_COLORS = { L = 2, R = 3, LR = 4 }
 local CONDITION = "[vehicleui][overridebar][possessbar][petbattle] game; [@target,harm,nodead] enemy;"
   .. " [@target,help,nodead] friend; none"
 local SPECIAL_KEYS = { "interact", "menu", "cancel", "jump" }
@@ -343,11 +341,6 @@ end
 
 function ns.EngineSpecial(key, index)
   return specials[key] and specials[key][index]
-end
-
-function ns.EngineColor(key)
-  local set, layer = key:match("^(%a+)%-(%a+)$")
-  return LAYER_COLORS[layer] or SET_COLORS[set] or 1
 end
 
 local function Sync()
