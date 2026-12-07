@@ -418,7 +418,11 @@ local function CreateAuraArt(button, mask, outline)
   if radial and rim.SetRenderMode then
     rim:SetStatusBarTexture(texture)
     rim:SetRenderMode(radial)
-    rim:GetStatusBarTexture():SetRadialProgressBarReverse(true)
+    local fill = rim:GetStatusBarTexture()
+    -- The tracker measures angles from six o'clock. Put the seam at twelve.
+    fill:SetRadialProgressBarStartOffset(0.5)
+    fill:SetRadialProgressBarEndOffset(0.5)
+    fill:SetRadialProgressBarReverse(true)
     rim.mode = "trackerRadial"
   else
     -- Clients with only linear bars still drain the outline in step with the tracker.
