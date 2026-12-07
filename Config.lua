@@ -167,6 +167,7 @@ local function Help()
   if ns.BuildGlowOptions then print("  /hexhud glow  - open the resource glow editor") end
   print("  /hexhud glow <spellID> <count|off> [combo|mana|rage|focus|energy|shards|holy]")
   print("  /hexhud targetauras all|debuffs|mine")
+  print("  /hexhud auradebug  - подсветка заклинаний в последнем бою")
   print("  /hexhud unlock | lock  - move the HUD (now " .. (db.locked and "locked" or "unlocked") .. ")")
   print("  /hexhud scale 0.5-2  - size (now " .. db.scale .. ")")
   print("  /hexhud unitposition top | middle | bottom  - HexHUD layout")
@@ -441,6 +442,8 @@ function ns.RunConfigCommand(msg, quiet)
   elseif RELOAD_TOGGLES[cmd] and (a == "on" or a == "off") then
     db[RELOAD_TOGGLES[cmd]] = (a == "on")
     if not quiet then ns.Print("/reload to apply this.") end
+  elseif cmd == "auradebug" then
+    ns.PrintAuraCombat()
   elseif cmd == "dump" then
     Dump()
   elseif cmd == "reset" then
