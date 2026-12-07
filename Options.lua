@@ -281,8 +281,17 @@ local function BuildGamepad(page)
       ns.db.gamepadScale = percent / 100
       ns.ApplyGamepadScale()
     end)
+  Dropdown(page, 266, -48, "Раскладка панели", {
+    { "single", "Одна панель" },
+    { "matrix", "Матрица 4×8" },
+    { "cross", "Компактный крест" },
+  }, function() return ns.db.gamepadPanelLayout end, function(layout)
+    ns.db.gamepadPanelLayout = layout
+    ns.ApplyGamepadPanelLayout()
+    ns.RefreshOptions()
+  end)
   local binds = CreateFrame("Frame", nil, page)
-  binds:SetPoint("TOPLEFT", 0, -58)
+  binds:SetPoint("TOPLEFT", 0, -99)
   binds:SetPoint("BOTTOMRIGHT")
   binds:SetShown(CustomGamepadPanelsEnabled())
   if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
@@ -474,7 +483,7 @@ local function CreateOptions()
     mode = ClientGamepadMode()
     if not TabVisible(selected) then selected = selected == GAMEPAD_TAB and DESKTOP_TAB or GAMEPAD_TAB end
     -- The spell list and eight buttons per row need extra space.
-    if selected == GAMEPAD_TAB and CustomGamepadPanelsEnabled() then panel:SetSize(740, 732)
+    if selected == GAMEPAD_TAB and CustomGamepadPanelsEnabled() then panel:SetSize(740, 773)
     elseif selected == DESKTOP_TAB then panel:SetSize(570, 675)
     elseif selected == 1 then panel:SetSize(556, 580)
     else panel:SetSize(556, 540) end

@@ -449,6 +449,7 @@ function ns.RunConfigCommand(msg, quiet)
     Dump()
   elseif cmd == "reset" then
     ns.ResetDB()
+    if ns.ApplyGamepadPanelLayout then ns.ApplyGamepadPanelLayout() end
     ns.RefreshMinimapButtonPositions()
     ns.ApplyPosition()
     ns.ApplyUnitPlacement(true)

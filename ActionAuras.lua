@@ -407,6 +407,7 @@ end
 
 local function CreateAuraArt(button, mask, outline)
   local art = CreateFrame("Frame", nil, button)
+  art.outline = outline
   art:SetAllPoints(mask or button)
   art:SetFrameLevel(button:GetFrameLevel() + 10)
   art:EnableMouse(false)
@@ -436,7 +437,8 @@ local function CreateAuraArt(button, mask, outline)
     -- Clients with only linear bars still drain the outline in step with the tracker.
     rim:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
     rim:SetReverseFill(true)
-    ns.Mask(rim, outline, rim:GetStatusBarTexture()):SetAllPoints(rim)
+    art.rimMask = ns.Mask(rim, outline, rim:GetStatusBarTexture())
+    art.rimMask:SetAllPoints(rim)
     rim.mode = "trackerMasked"
   end
   rim:SetStatusBarColor(present[1], present[2], present[3], 1)
@@ -449,7 +451,7 @@ local function CreateAuraArt(button, mask, outline)
   art.absent:SetVertexColor(unpack(missing))
   art.absent:Hide()
   -- The controller glyph sits across the lower edge of each custom hex.
-  if outline == "hex_border_s" and not mask and button.badge then
+  if not mask and button.badge then
     button.badge:SetFrameLevel(rim:GetFrameLevel() + 1)
   end
   art:Hide()
@@ -729,6 +731,17 @@ function ns.InitActionAuras()
       local art = aurasOnButton[button]
       if not art and canCreate then art = CreateAuraArt(button, mask, outline) end
       if not art then return end
+      if art.outline ~= outline and canCreate then
+        local texture = ns.MEDIA .. outline
+        art.outline = outline
+        art.full:SetTexture(texture)
+        art.absent:SetTexture(texture)
+        if art.rimMask then
+          art.rimMask:SetTexture(texture, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        else
+          art.rim:GetStatusBarTexture():SetTexture(texture)
+        end
+      end
       local shown = visible and button:IsVisible()
       local id, restricted
       if shown then id, restricted = ActionSpell(slot) end
@@ -755,7 +768,12 @@ function ns.InitActionAuras()
     -- Bindings can switch panels in combat. Prepare the artwork on inactive buttons beforehand.
     local custom = ns.EnginePanelVisible
     for _, button in ipairs(ns.EngineDisplayButtons or {}) do
-      Visit(button, nil, "hex_border_s", button.eslot or button.actionSlot, custom)
+      Visit(button, nil, "hex_border_s", button.eslot or button.actionSlot, custom and not ns.EngineFullPanelVisible)
+    end
+    for _, row in pairs(ns.EngineFullRows or {}) do
+      for _, button in ipairs(row) do
+        Visit(button, nil, button.auraOutline, button.eslot or button.actionSlot, custom and ns.EngineFullPanelVisible)
+      end
     end
     local pu = ns.GamepadPageUnit()
     if pu then

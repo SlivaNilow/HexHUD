@@ -124,6 +124,10 @@ local english = {
   ["Соты в менеджере кулдаунов"] = "Hexagonal Cooldown Manager icons",
 
   ["Панели HexHUD по цели"] = "HexHUD panels by target",
+  ["Раскладка панели"] = "Panel layout",
+  ["Одна панель"] = "Single panel",
+  ["Матрица 4×8"] = "4×8 matrix",
+  ["Компактный крест"] = "Compact cross",
   ["Скрыть верхние значки LB и RB"] = "Hide the upper LB and RB icons",
   ["Масштаб панели геймпада"] = "Gamepad bar scale",
   ["Без цели"] = "No Target",

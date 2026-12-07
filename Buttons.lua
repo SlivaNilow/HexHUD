@@ -93,8 +93,17 @@ local FACE = {
 
 local hexes = {}     -- our eight hexes, by SLOTS index
 local cluster        -- holds all of them; fades as "Action buttons"
+local singleFrame, fullFrame
+local PlaceLayers
+local fullRows = {}
+local panelLayout = "single"
+local FULL_SIZE = 34
+local FULL_LAYERS = { { "base", "База" }, { "L", "L2" }, { "R", "R2" }, { "LR", "L2+R2" } }
+local DIAMOND_X, DIAMOND_Y = { -0.83, 0, 0.83, 0 }, { 0, 0.48, 0, -0.48 }
 local panelAnchor
 local pageLabel
+
+function ns.GetGamepadPanelLayout() return panelLayout end
 
 local nativeSkin = {}
 local resourceGlows = {}
@@ -598,7 +607,13 @@ end
 
 local function UpdateAll()
   if not ns.EnginePanelVisible then return end
-  for _, h in ipairs(hexes) do UpdateHex(h) end
+  if ns.EngineFullPanelVisible then
+    for _, row in pairs(fullRows) do
+      for _, h in ipairs(row) do UpdateHex(h) end
+    end
+  else
+    for _, h in ipairs(hexes) do UpdateHex(h) end
+  end
 end
 
 -- Border colors for the game's current layer.
@@ -679,7 +694,107 @@ end
 -- Glyphs after a settings change or a controller change.
 function ns.ApplyButtons()
   for _, h in ipairs(hexes) do SetGlyph(h) end
+  for _, row in pairs(fullRows) do
+    for _, h in ipairs(row) do SetGlyph(h) end
+  end
   UpdateAll()
+end
+
+local function SetFullCellShape(h, octagonal)
+  local shape = octagonal and "minimap_8_mask" or "hex"
+  local border = octagonal and "minimap_8_border" or ns.HexBorder(h.size)
+  local glow = octagonal and "minimap_8_glow" or "hex_glow"
+  h.bg:SetTexture(ns.MEDIA .. shape)
+  h.SquareMask:SetTexture(ns.MEDIA .. shape, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  h.cooldown:SetSwipeTexture(ns.MEDIA .. shape)
+  h.pushed:SetTexture(ns.MEDIA .. shape)
+  h.border:SetTexture(ns.MEDIA .. border)
+  h.active:SetTexture(ns.MEDIA .. border)
+  h.proc:SetTexture(ns.MEDIA .. glow)
+  h.glow:SetTexture(ns.MEDIA .. glow)
+  h.sheen:SetTexture(ns.MEDIA .. (octagonal and "minimap_8_sheen" or "hex_sheen"))
+  h.inner:SetShown(not octagonal)
+  h.auraOutline = octagonal and "minimap_8_ring" or "hex_border_s"
+end
+
+local function PlaceFullRows()
+  local matrix = panelLayout == "matrix"
+  local step = FULL_SIZE + 3
+  for i, definition in ipairs(FULL_LAYERS) do
+    local layer = definition[1]
+    local row = fullRows[layer]
+    local wing = layer == "L" or layer == "R"
+    local x, y = 0, 0
+    if matrix then
+      y = (2.5 - i) * step
+    elseif wing then
+      x = (layer == "L" and -3.3 or 3.3) * FULL_SIZE
+    else
+      y = (layer == "base" and 1.9 or -1.9) * FULL_SIZE
+    end
+    row.frame:ClearAllPoints()
+    row.frame:SetPoint("CENTER", fullFrame, "CENTER", x, y)
+    row.label:ClearAllPoints()
+    if matrix then
+      row.label:SetPoint("CENTER", row.frame, "CENTER")
+    elseif layer == "base" then
+      row.label:SetPoint("BOTTOM", row.frame, "CENTER", 0, FULL_SIZE)
+    elseif layer == "LR" then
+      row.label:SetPoint("TOP", row.frame, "CENTER", 0, -FULL_SIZE)
+    else
+      row.label:SetPoint("CENTER", row.frame, "CENTER", (layer == "L" and 0.65 or -0.65) * FULL_SIZE, 0)
+    end
+
+    for index, h in ipairs(row) do
+      local column = (index - 1) % 4
+      if matrix then
+        x, y = h.info.side * (24 + (h.info.side == -1 and 3 - column or column) * step + FULL_SIZE / 2), 0
+      else
+        local dx, dy = DIAMOND_X[column + 1], DIAMOND_Y[column + 1]
+        x = (dx + (wing and 0 or h.info.side * 1.39)) * FULL_SIZE
+        y = (dy + (wing and -h.info.side * 0.99 or 0)) * FULL_SIZE
+      end
+      h:ClearAllPoints()
+      h:SetPoint("CENTER", row.frame, "CENTER", x, y)
+      SetFullCellShape(h, matrix)
+    end
+  end
+end
+
+function ns.ApplyGamepadPanelLayout()
+  if not fullFrame or InCombatLockdown() then return end
+  local desired = ns.db.gamepadPanelLayout
+  if desired ~= "matrix" and desired ~= "cross" then desired = "single" end
+  if desired == panelLayout then return end
+  panelLayout = desired
+  if desired ~= "single" then PlaceFullRows() end
+  if PlaceLayers then PlaceLayers() end
+  ns.EngineChanged()
+end
+
+local function CreateFullRows()
+  fullFrame = CreateFrame("Frame", nil, cluster)
+  fullFrame:SetAllPoints(cluster)
+  fullFrame:SetAlpha(0)
+  for rowIndex, definition in ipairs(FULL_LAYERS) do
+    local frame = CreateFrame("Frame", nil, fullFrame)
+    frame:SetSize(1, 1)
+    local row = { frame = frame, label = frame:CreateFontString(nil, "OVERLAY") }
+    row.label:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+    row.label:SetText(ns.OptionsText and ns.OptionsText(definition[2]) or definition[2])
+    for i, info in ipairs(SLOTS) do
+      local h = CreateHex("HexHUDFull" .. rowIndex .. "Button" .. i, info, FULL_SIZE, frame)
+      h.badge:SetSize(13, 13)
+      h.badge.bg:SetSize(13, 13)
+      h.badge.ring:SetSize(13, 13)
+      h.badge.tex:SetSize(8, 8)
+      h.badge.text:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+      row[i] = h
+    end
+    fullRows[definition[1]] = row
+  end
+  PlaceFullRows()
+  ns.EngineFullRows = fullRows
 end
 
 -- ---------- the LB + LT / RB + RT class buttons ----------
@@ -710,7 +825,7 @@ local ELEMENT_DEFAULTS = {
   ["corner:bottom"] = { lblt = { -39, 18 }, rbrt = { 39, 18 } },  -- honeycomb at y 61, inner hexes x +-39
 }
 
-local function PlaceLayers()
+PlaceLayers = function()
   if not layersFrame or InCombatLockdown() then return end
   layersFrame:ClearAllPoints()
   layersFrame:SetPoint("CENTER", cluster, "CENTER", 0, CLASS_OFFSET_Y)
@@ -751,9 +866,14 @@ end
 -- spots: db.classSpots["corner:middle"][element] = { x, y } (relative to the holder's base)
 local elements = {}
 
+local function ClassSpotKey()
+  local key = ns.LayoutKey()
+  return panelLayout == "single" and key or key .. ":" .. panelLayout
+end
+
 local function Spots()
   if type(ns.db.classSpots) ~= "table" then ns.db.classSpots = {} end
-  local key = ns.LayoutKey()
+  local key = ClassSpotKey()
   if type(ns.db.classSpots[key]) ~= "table" then ns.db.classSpots[key] = {} end
   return ns.db.classSpots[key]
 end
@@ -761,6 +881,9 @@ end
 local function ElementPos(e)
   local p = Spots()[e.id]
   if type(p) == "table" and p.x and p.y then return p.x, p.y end
+  if panelLayout ~= "single" then
+    return e.x < 0 and -193 or 193, -56 - CLASS_OFFSET_Y
+  end
   local preset = ELEMENT_DEFAULTS[ns.LayoutKey()]
   preset = preset and preset[e.id]
   -- The original presets are in HUD coordinates. Preserve their spacing from the main hexes.
@@ -829,7 +952,7 @@ end
 
 -- back to the default spots for the current layout
 function ns.ResetLayersPos()
-  if type(ns.db.classSpots) == "table" then ns.db.classSpots[ns.LayoutKey()] = nil end
+  if type(ns.db.classSpots) == "table" then ns.db.classSpots[ClassSpotKey()] = nil end
   PlaceLayers()
 end
 
@@ -878,6 +1001,49 @@ local function NativeArtwork(pu)
   end
 end
 
+local function RenderEngineRow(buttons, view, topBar)
+  for i, h in ipairs(buttons) do
+    local special = ns.EngineSpecial(view, i)
+    local slot = ns.EngineSlot(view, i) or 0
+    local what = special or (slot > 0 and slot) or "empty"
+    if special or what ~= h.what then
+      h.btn, h.bar, h.key = nil, nil, nil
+      h.eslot = not special and slot > 0 and slot or nil
+      h.sbtn = special and topBar and GameButton(topBar, SLOTS[ns.ENGINE_SPECIAL_FACE[special]]) or nil
+      UpdateHex(h)
+    end
+    h.what = what
+  end
+end
+
+local function SetPressed(h, down)
+  if down == h.down then return end
+  h.down = down
+  h.pushed:SetShown(down)
+  if down then h.flash:Stop(); h.flash:Play() end
+end
+
+local function ControllerDown(i)
+  local ok, down = pcall(IsKeyDown, ns.ENGINE_KEYS[i])
+  return ok and not (issecretvalue and issecretvalue(down)) and down == true
+end
+
+local function ShowFullRows(view, topBar)
+  local set, activeLayer = view:match("^(%a+)%-(%a+)$")
+  for layer, row in pairs(fullRows) do
+    local key = set .. "-" .. layer
+    local color = ns.LAYER_COLORS[ns.EngineColor(key)]
+    local active = layer == activeLayer
+    row.frame:SetAlpha(active and 1 or 0.67)
+    if active then row.label:SetTextColor(unpack(color)) else row.label:SetTextColor(0.8, 0.83, 0.88) end
+    for _, h in ipairs(row) do
+      h.border:SetVertexColor(unpack(color))
+      h.glow:SetVertexColor(unpack(color))
+    end
+    RenderEngineRow(row, key, topBar)
+  end
+end
+
 local function Follow(elapsed)
   local pu, main = PageUnit()
   local editing = ns.IsLayoutEditing()
@@ -890,7 +1056,7 @@ local function Follow(elapsed)
     NativeArtwork(useHoneycomb and pu or nil)
     if lastShown ~= false then
       cluster:SetAlpha(0)
-      ns.EnginePanelVisible, lastShown, lastBar, lastView = nil, false, nil, nil
+      ns.EnginePanelVisible, ns.EngineFullPanelVisible, lastShown, lastBar, lastView = nil, nil, false, nil, nil
       ns.SetLayersUnlocked(layersUnlocked)
     end
     return
@@ -909,54 +1075,52 @@ local function Follow(elapsed)
   local layer = BarLayer(bar, pu)
   local view = not editing and type(layer) == "number" and ns.EngineView() or nil
   if view and topBar then bar = topBar end
+  local fullView = panelLayout ~= "single" and (view or (editing and ns.EnginePreviewView())) or nil
+  local full = fullView ~= nil
+  if full ~= ns.EngineFullPanelVisible then
+    ns.EngineFullPanelVisible = full
+    singleFrame:SetAlpha(full and 0 or 1)
+    fullFrame:SetAlpha(full and 1 or 0)
+    lastBar = nil
+  end
   -- Follow the native fade without inheriting the alpha used to suppress PageUnit.
   local alpha = editing and 1 or main:GetEffectiveAlpha()
   if not (issecretvalue and issecretvalue(alpha)) then cluster:SetAlpha(alpha) end
   NativeArtwork(pu)
   -- Short taps are only visible for a few frames.
-  for i, h in ipairs(hexes) do
-    local down
-    if view then
-      local ok, isDown = pcall(IsKeyDown, ns.ENGINE_KEYS[i])
-      down = ok and not (issecretvalue and issecretvalue(isDown)) and isDown == true
-    else
-      local btn = GameButton(bar, h.info)
-      down = btn and btn.GetButtonState and btn:GetButtonState() == "PUSHED" or false
+  if full then
+    local active = view and view:match("%-(%a+)$")
+    for key, row in pairs(fullRows) do
+      for i, h in ipairs(row) do SetPressed(h, key == active and ControllerDown(i) or false) end
     end
-    if down ~= h.down then
-      h.down = down
-      h.pushed:SetShown(down)
-      if down then h.flash:Stop(); h.flash:Play() end
+  else
+    for i, h in ipairs(hexes) do
+      local btn = not view and GameButton(bar, h.info)
+      local down = view and ControllerDown(i) or (btn and btn.GetButtonState and btn:GetButtonState() == "PUSHED")
+      SetPressed(h, down or false)
     end
   end
 
   -- 20 times a second: did the bar, a slot or a special icon change?
   wait = wait - elapsed
-  if wait > 0 and bar == lastBar and view == lastView then return end
+  local displayView = fullView or view
+  if wait > 0 and bar == lastBar and displayView == lastView then return end
   wait = 0.05
-  lastView = view
+  lastView = displayView
   UpdateLayers(pu)
+  if full then
+    lastBar = bar
+    ShowFullRows(fullView, topBar)
+    pageLabel:SetText("")
+    return
+  end
   local visual = view and ns.EngineColor(view) or layer
   if bar ~= lastBar or visual ~= lastLayer then
     lastBar, lastLayer = bar, visual
     SetLayerVisual(visual)
   end
   if view then
-    for i, h in ipairs(hexes) do
-      local special = ns.EngineSpecial(view, i)
-      local slot = ns.EngineSlot(view, i) or 0
-      local what = special and ("special:" .. special) or (slot > 0 and slot) or "empty"
-      if special then
-        h.eslot, h.btn, h.bar, h.key = nil, nil, nil, nil
-        h.sbtn = topBar and GameButton(topBar, SLOTS[ns.ENGINE_SPECIAL_FACE[special]])
-        UpdateHex(h) -- a copied icon: it changes without events (the interact target)
-      elseif what ~= h.what then
-        h.sbtn, h.btn, h.bar, h.key = nil, nil, nil, nil
-        h.eslot = slot > 0 and slot or nil
-        UpdateHex(h)
-      end
-      h.what = what
-    end
+    RenderEngineRow(hexes, view, topBar)
   else
     for _, h in ipairs(hexes) do
       if h.what then h.what, h.eslot, h.sbtn, h.btn = nil, nil, nil, nil end -- back from the engine: redraw
@@ -990,9 +1154,11 @@ function ns.InitNativeGamepadSkin()
   cluster = CreateFrame("Frame", "HexHUDCluster", root)
   cluster:SetSize(root:GetSize())
   cluster:SetAlpha(0)
+  singleFrame = CreateFrame("Frame", nil, cluster)
+  singleFrame:SetAllPoints(cluster)
   ns.EngineDisplayButtons = hexes
   for i, info in ipairs(SLOTS) do
-    hexes[i] = CreateHex("HexHUDButton" .. i, info, L.btnR * 2, cluster)
+    hexes[i] = CreateHex("HexHUDButton" .. i, info, L.btnR * 2, singleFrame)
   end
   ns.OnUnitPlacement(function()
     for _, h in ipairs(hexes) do
@@ -1001,7 +1167,10 @@ function ns.InitNativeGamepadSkin()
       h:SetPoint("CENTER", cluster, "CENTER", x, y)
     end
   end)
+  CreateFullRows()
   CreateLayers()
+  ns.ApplyGamepadPanelLayout()
+  ns.On("PLAYER_REGEN_ENABLED", ns.ApplyGamepadPanelLayout)
   pageLabel = cluster:CreateFontString(nil, "OVERLAY")
   pageLabel:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
   pageLabel:SetPoint("BOTTOM", hexes[2], "TOP", 0, 2)
@@ -1016,7 +1185,7 @@ function ns.InitNativeGamepadSkin()
     local ok, err = pcall(Follow, elapsed)
     if not ok then
       self:SetScript("OnUpdate", nil)
-      ns.engineDisplayFailed, ns.EnginePanelVisible = true, nil
+      ns.engineDisplayFailed, ns.EnginePanelVisible, ns.EngineFullPanelVisible = true, nil, nil
       ns.SetLayersUnlocked(false)
       cluster:SetAlpha(0)
       NativeArtwork(nil)
@@ -1050,11 +1219,18 @@ function ns.InitNativeGamepadSkin()
   -- range and usability change without an event
   C_Timer.NewTicker(0.2, function()
     if not ns.EnginePanelVisible then return end
-    for _, h in ipairs(hexes) do
-      if h.actionSlot and h.icon:IsVisible() then
-        UpdateUsable(h, h.actionSlot)
-        UpdateProc(h, h.actionSlot)
+    local function UpdateRow(row)
+      for _, h in ipairs(row) do
+        if h.actionSlot and h.icon:IsVisible() then
+          UpdateUsable(h, h.actionSlot)
+          UpdateProc(h, h.actionSlot)
+        end
       end
+    end
+    if ns.EngineFullPanelVisible then
+      for _, row in pairs(fullRows) do UpdateRow(row) end
+    else
+      UpdateRow(hexes)
     end
   end)
 
