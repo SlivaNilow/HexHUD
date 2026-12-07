@@ -40,6 +40,9 @@ ns.defaults = {
   scale = 1.3,
   locked = true,
   gamepadScale = 1,
+  glyphs = "auto",
+  glyphStyle = "color",
+  classSpots = {},
   optionsLanguage = "auto",
   hideGamepadShoulders = false,
   units = true,         -- player and target frames
@@ -345,6 +348,7 @@ function ns.SetLocked(locked)
   if not locked and not (type(ns.db.engine) == "table" and ns.db.engine.enabled) then locked = true end
   ns.db.locked = locked
   mover:SetShown(not locked)
+  if ns.SetLayersUnlocked then ns.SetLayersUnlocked(not locked) end
   if ns.UpdateFade then ns.UpdateFade() end
 end
 

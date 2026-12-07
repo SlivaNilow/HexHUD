@@ -7,6 +7,10 @@ local _, ns = ...
 local S3 = math.sqrt(3)
 
 local L = {
+  btnR = 26,
+  gridR = 28.5,
+  clusterX = 190,
+  clusterY = -6,
   mapControls = { size = 25 },
   -- Aura rows below the power bar, running inward from its portrait edge.
   auras = { size = 24, gap = 3, rows = 2 },
@@ -17,13 +21,13 @@ local L = {
 ns.L = L
 
 local layouts = {
-  top = { mainY = L.portrait.y },
-  middle = { mainY = 4 },
-  bottom = { mainY = -49 },
+  top = { mainY = L.portrait.y, buttonLift = -36 },
+  middle = { mainY = 4, buttonLift = 96 },
+  bottom = { mainY = -49, buttonLift = 32 },
 }
 -- When the map is in the corner, lift the bottom frames clear of the bag-item strip.
-local compactBottom = { mainY = -16 }
-local compactMiddle = { mainY = 4, unitInset = -37 }
+local compactBottom = { mainY = -16, buttonLift = 67 }
+local compactMiddle = { mainY = 4, unitInset = -37, buttonLift = 6, buttonInset = 8 }
 local placementAnchors = {}
 local placementHandlers = {}
 local placement = "top"
@@ -44,6 +48,26 @@ end
 
 local function CurrentLayout()
   return LayoutFor(placement, ns.mapInCorner)
+end
+
+function ns.LayoutKey()
+  return (ns.mapInCorner and "corner:" or "center:") .. placement
+end
+
+function ns.ButtonLift()
+  return CurrentLayout().buttonLift
+end
+
+local clusterOffsets = {
+  up = { 0, S3 / 2 * L.gridR }, right = { 1.5 * L.gridR, 0 },
+  down = { 0, -S3 / 2 * L.gridR }, left = { -1.5 * L.gridR, 0 },
+}
+
+function ns.ClusterPos(side, pos)
+  local layout = CurrentLayout()
+  local center = (ns.mapInCorner and 82 or L.clusterX) - (layout.buttonInset or 0)
+  local offset = clusterOffsets[pos]
+  return side * center + offset[1], L.clusterY + layout.buttonLift + offset[2]
 end
 
 function ns.UnitX(x)
