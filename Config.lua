@@ -153,9 +153,50 @@ ns.RESOURCE_GLOW_POWERS = {
 }
 local POWERS = {}
 for _, resource in ipairs(ns.RESOURCE_GLOW_POWERS) do POWERS[resource[1]] = resource[2] end
+local GetGlowSpellPowerCost = (C_Spell and C_Spell.GetSpellPowerCost) or _G.GetSpellPowerCost
+
+local function ReadableNumber(value)
+  return type(value) == "number" and not (issecretvalue and issecretvalue(value))
+end
+
+function ns.GetSuggestedGlowPower(spellID)
+  local primary = UnitPowerType("player")
+  if not ReadableNumber(primary) then primary = nil end
+  local _, class = UnitClass("player")
+  local legacyCombo = GetComboPoints and (class == "ROGUE" or (class == "DRUID" and primary == POWERS.energy))
+  local spellPowers = {}
+  if spellID and GetGlowSpellPowerCost then
+    local ok, costs = pcall(GetGlowSpellPowerCost, spellID)
+    if ok and type(costs) == "table" and not (issecretvalue and issecretvalue(costs)) then
+      for _, cost in ipairs(costs) do
+        if type(cost) == "table" and not (issecretvalue and issecretvalue(cost)) and ReadableNumber(cost.type) then
+          if (ReadableNumber(cost.cost) and cost.cost > 0) or (ReadableNumber(cost.minCost) and cost.minCost > 0) then
+            spellPowers[cost.type] = true
+          end
+        end
+      end
+    end
+  end
+
+  local primarySupported, firstAvailable
+  for _, resource in ipairs(ns.RESOURCE_GLOW_POWERS) do
+    local power = resource[2]
+    local max = UnitPowerMax("player", power)
+    if power == primary or (ReadableNumber(max) and max > 0) or (power == POWERS.combo and legacyCombo) then
+      if spellPowers[power] then return power end
+      if power == primary then primarySupported = true end
+      firstAvailable = firstAvailable or power
+    end
+  end
+  return primarySupported and primary or firstAvailable or POWERS.mana
+end
 
 function ns.SetResourceGlowRule(spellID, count, power)
-  ns.db.resourceGlow[spellID] = count and { count = count, power = power } or nil
+  local existing = ns.db.resourceGlow[spellID]
+  ns.db.resourceGlow[spellID] = count and {
+    count = count,
+    power = power or (existing and existing.power) or ns.GetSuggestedGlowPower(spellID),
+  } or nil
   if ns.UpdateGamepadResourceGlow then ns.UpdateGamepadResourceGlow() end
 end
 
@@ -418,7 +459,7 @@ function ns.RunConfigCommand(msg, quiet)
     local _, _, amount, power = strsplit(" ", strtrim(msg):lower())
     local id, count = tonumber(a), tonumber(amount)
     if not id or not (amount == "off" or (count and count >= 1 and (not power or POWERS[power]))) then return Help() end
-    ns.SetResourceGlowRule(id, count, POWERS[power or "combo"])
+    ns.SetResourceGlowRule(id, count, POWERS[power])
   elseif cmd == "targetauras" and (a == "all" or a == "debuffs" or a == "mine") then
     db.targetAuraFilter = a
     if ns.RefreshTargetAuras then ns.RefreshTargetAuras() end

@@ -15,6 +15,7 @@ function ns.BuildGlowOptions(page, Text, Button)
   local width, rowHeight = 220, 25
   local available, spells, rows = {}, {}, {}
   local selected, powerIndex, rulesOnly = nil, 1, next(ns.db.resourceGlow) ~= nil
+  local chosenPower
 
   local allButton = Button(page, "Заклинания", 105)
   allButton:SetPoint("TOPLEFT", 0, -4)
@@ -77,18 +78,20 @@ function ns.BuildGlowOptions(page, Text, Button)
     powerButton:SetText(T(powers[powerIndex][3]) .. "  >")
   end
 
+  local function SelectPower(id)
+    powerIndex = 1
+    for i, power in ipairs(powers) do
+      if id == power[2] then powerIndex = i break end
+    end
+    UpdatePowerLabel()
+  end
+
   local function SelectSpell(id)
-    selected = id
+    selected, chosenPower = id, false
     local rule = id and ns.db.resourceGlow[id]
     spellName:SetText(id and SpellFor(id).name or T("Выберите заклинание"))
-    powerIndex = 1
-    if rule then
-      for i, power in ipairs(powers) do
-        if rule.power == power[2] then powerIndex = i break end
-      end
-    end
+    if id then SelectPower(rule and rule.power or ns.GetSuggestedGlowPower(id)) end
     amount:SetText(tostring(rule and rule.count or 1))
-    UpdatePowerLabel()
     remove:SetEnabled(rule ~= nil)
     editor:SetShown(id ~= nil)
     for _, row in ipairs(rows) do row.selection:SetShown(id ~= nil and row.spellID == id) end
@@ -172,6 +175,7 @@ function ns.BuildGlowOptions(page, Text, Button)
   minus:SetScript("OnClick", function() amount:SetText(tostring(math.max(1, (ReadCount() or 1) - 1))) end)
   plus:SetScript("OnClick", function() amount:SetText(tostring((ReadCount() or 1) + 1)) end)
   powerButton:SetScript("OnClick", function()
+    chosenPower = true
     powerIndex = powerIndex % #powers + 1
     UpdatePowerLabel()
   end)
@@ -211,4 +215,12 @@ function ns.BuildGlowOptions(page, Text, Button)
       RefreshList()
     end
   end)
+  local function RefreshSuggestedPower(_, unit)
+    if unit == "player" and page:IsVisible() and selected and not chosenPower and not ns.db.resourceGlow[selected] then
+      SelectPower(ns.GetSuggestedGlowPower(selected))
+    end
+  end
+  ns.On("UNIT_DISPLAYPOWER", RefreshSuggestedPower)
+  ns.On("UNIT_MAXPOWER", RefreshSuggestedPower)
+  ns.On("PLAYER_SPECIALIZATION_CHANGED", RefreshSuggestedPower)
 end
