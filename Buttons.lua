@@ -97,6 +97,7 @@ local singleFrame, fullFrame
 local PlaceLayers
 local fullRows = {}
 local panelLayout = "single"
+local singlePanelMouse = true
 local FULL_SIZE = 34
 -- Cross panel centers from the sketch, in units of the distance between
 -- the D-pad and face-button groups within a panel.
@@ -114,6 +115,7 @@ local panelAnchor
 local pageLabel
 
 function ns.GetGamepadPanelLayout() return panelLayout end
+function ns.GamepadPanelAcceptsMouse() return singlePanelMouse end
 
 local nativeSkin = {}
 local resourceGlows = {}
@@ -779,14 +781,21 @@ end
 
 function ns.ApplyGamepadPanelLayout()
   if not fullFrame or InCombatLockdown() then return end
-  if HexHUDOptions and HexHUDOptions:IsShown() then return end
   local desired = ns.db.gamepadPanelLayout
   if desired ~= "matrix" and desired ~= "cross" and desired ~= "raised" then desired = "single" end
-  if desired == panelLayout then return end
-  panelLayout = desired
-  if desired ~= "single" then PlaceFullRows() end
-  if PlaceLayers then PlaceLayers() end
-  ns.EngineChanged()
+  if desired ~= panelLayout then
+    panelLayout = desired
+    if desired ~= "single" then PlaceFullRows() end
+    if PlaceLayers then PlaceLayers() end
+  end
+
+  -- Settings can preview the artwork while the live click targets stay put.
+  if HexHUDOptions and HexHUDOptions:IsShown() then return end
+  local mouse = panelLayout == "single"
+  if mouse ~= singlePanelMouse then
+    singlePanelMouse = mouse
+    ns.EngineChanged()
+  end
 end
 
 local function CreateFullRows()
@@ -1073,11 +1082,14 @@ end
 local function Follow(elapsed)
   local pu, main = PageUnit()
   local editing = ns.IsLayoutEditing()
+  local settingsPreview = ns.IsGamepadLayoutPreviewShown and ns.IsGamepadLayoutPreviewShown()
+  local preview = editing or settingsPreview
   local looting = lootOpen or (LootFrame and LootFrame:IsShown())
   local topBar = pu and pu.actionBars and pu.actionBars.topBar
-  local bar = pu and (pu.activeBar or ((editing or looting) and topBar))
-  local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor and main:IsVisible() and pu
-  if not useHoneycomb or (not bar and not editing) then
+  local bar = pu and (pu.activeBar or ((preview or looting) and topBar))
+  local nativeShown = main and main:IsVisible()
+  local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor and (nativeShown or preview) and pu
+  if not useHoneycomb or (not bar and not preview) then
     -- A gap between native bars leaves the cells empty without flashing the stock artwork.
     NativeArtwork(useHoneycomb and pu or nil)
     if lastShown ~= false then
@@ -1099,12 +1111,13 @@ local function Follow(elapsed)
   -- LB/RB and the class wheels give input back to the game. The honeycomb
   -- mirrors that active bar even if the secure engine still reports its old view.
   local layer = BarLayer(bar, pu)
-  local view = not editing and type(layer) == "number" and ns.EngineView() or nil
-  if view and topBar then bar = topBar end
+  local view = not preview and type(layer) == "number" and ns.EngineView() or nil
+  local shownView = view or (settingsPreview and ns.EnginePreviewView())
+  if shownView and topBar then bar = topBar end
   -- A window can temporarily own the keys even though the player is still
   -- using the same normal action bar. Keep the selected artwork in place.
-  local showFull = panelLayout ~= "single" and (editing or looting or type(layer) == "number")
-  local fullView = showFull and (view or ns.EnginePreviewView()) or nil
+  local showFull = panelLayout ~= "single" and (preview or looting or type(layer) == "number")
+  local fullView = showFull and (shownView or ns.EnginePreviewView()) or nil
   local full = fullView ~= nil
   if full ~= ns.EngineFullPanelVisible then
     ns.EngineFullPanelVisible = full
@@ -1113,9 +1126,9 @@ local function Follow(elapsed)
     lastBar = nil
   end
   -- Follow the native fade without inheriting the alpha used to suppress PageUnit.
-  local alpha = editing and 1 or main:GetEffectiveAlpha()
+  local alpha = preview and 1 or main:GetEffectiveAlpha()
   if not (issecretvalue and issecretvalue(alpha)) then cluster:SetAlpha(alpha) end
-  NativeArtwork(pu)
+  NativeArtwork(nativeShown and pu or nil)
   -- Short taps are only visible for a few frames.
   local activeLayer
   if full then
@@ -1125,7 +1138,7 @@ local function Follow(elapsed)
     end
   else
     for i, h in ipairs(hexes) do
-      local btn = not view and GameButton(bar, h.info)
+      local btn = not preview and not view and GameButton(bar, h.info)
       local down = view and ControllerDown(i) or (btn and btn.GetButtonState and btn:GetButtonState() == "PUSHED")
       SetPressed(h, down or false)
     end
@@ -1133,24 +1146,24 @@ local function Follow(elapsed)
 
   -- 20 times a second: did the bar, a slot or a special icon change?
   wait = wait - elapsed
-  local displayView = fullView or view
+  local displayView = fullView or shownView
   if wait > 0 and bar == lastBar and displayView == lastView then return end
   wait = 0.05
   lastView = displayView
   UpdateLayers(pu)
   if full then
     lastBar = bar
-    ShowFullRows(fullView, topBar, activeLayer or (editing and "base"))
+    ShowFullRows(fullView, topBar, activeLayer or (preview and "base"))
     pageLabel:SetText("")
     return
   end
-  local visual = view and ns.EngineColor(view) or layer
+  local visual = shownView and ns.EngineColor(shownView) or layer
   if bar ~= lastBar or visual ~= lastLayer then
     lastBar, lastLayer = bar, visual
     SetLayerVisual(visual)
   end
-  if view then
-    RenderEngineRow(hexes, view, topBar)
+  if shownView then
+    RenderEngineRow(hexes, shownView, topBar)
   else
     for _, h in ipairs(hexes) do
       if h.what then h.what, h.eslot, h.sbtn, h.btn = nil, nil, nil, nil end -- back from the engine: redraw
@@ -1170,7 +1183,7 @@ local function Follow(elapsed)
   -- the game's page (LB + D-pad), shown when it is not page 1 or while the game's page tracker is open
   local tracker = pu.PageTracker
   local page = tracker and tracker.currentPage
-  if view then
+  if shownView then
     pageLabel:SetText("") -- the engine picks the page itself; the border colour shows the panel
   elseif page and (page ~= 1 or tracker:IsShown()) then
     pageLabel:SetText("PAGE " .. page)

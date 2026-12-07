@@ -267,6 +267,7 @@ end
 
 local function BuildGamepad(page)
   if ns.isRetail then return end
+  function ns.IsGamepadLayoutPreviewShown() return page:IsVisible() end
   Check(page, 0, 0, "Панели HexHUD по цели", CustomGamepadPanelsEnabled,
     function(checked) Command("engine", checked and "on" or "off") end)
   Check(page, 0, -27, "Скрыть верхние значки LB и RB",
@@ -293,6 +294,7 @@ local function BuildGamepad(page)
     button:SetPoint("TOPLEFT", choice[3], -50)
     button:SetScript("OnClick", function()
       ns.db.gamepadPanelLayout = layout
+      ns.ApplyGamepadPanelLayout()
       ns.RefreshOptions()
     end)
     refreshers[#refreshers + 1] = function()

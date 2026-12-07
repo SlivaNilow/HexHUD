@@ -209,7 +209,7 @@ local REFRESH = [[
 local function Push()
   -- The full layouts are artwork. Keep the original mouse hitboxes from
   -- intercepting clicks while their cells are covered by the full layout.
-  local mouseReady = ns.GetGamepadPanelLayout() == "single"
+  local mouseReady = ns.GamepadPanelAcceptsMouse()
   for _, button in ipairs(mouseButtons) do
     if button:GetAttribute("mouse-ready") ~= mouseReady then button:SetAttribute("mouse-ready", mouseReady) end
   end
