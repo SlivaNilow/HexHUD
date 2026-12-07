@@ -101,6 +101,8 @@ local panelLayout = "single"
 local activePlacement, placementDraft
 local singlePanelMouse = true
 local FULL_SIZE = 34
+local FULL_BUTTON_SCALE = (2 * L.btnR) / FULL_SIZE
+local LEGACY_WIDE_MATRIX_SCALE = 0.85
 local BASE_ROW_OFFSET = 0.43
 -- Cross panel centers from the sketch, in units of the distance between
 -- the D-pad and face-button groups within a panel.
@@ -216,24 +218,28 @@ end
 
 local scaleFrame, nativeScale, appliedScale
 
-local function ApplyFullRowsScale()
-  if not fullFrame then return end
-  local matrix = MATRIX_LAYOUTS[panelLayout]
-  local scale = 1
-  local fullWidth
-  if matrix == "sides" then
-    fullWidth = 2 * MATRIX_STACKED_SIDE_OFFSET + 3 * MATRIX_CELL_STEP + FULL_SIZE
-  elseif matrix == "cross" or matrix == "raised" then
-    local panelsAcross = matrix == "cross" and 2 or 3
-    fullWidth = MATRIX_ROW_WIDTH + (panelsAcross - 1) * MATRIX_PANEL_STEP
-    if UsesCompactMatrix() then
-      local sideOffset = matrix == "cross" and MATRIX_CROSS_SIDE_OFFSET or COMPACT_MATRIX_PANEL_STEP
-      fullWidth = 2 * sideOffset + COMPACT_MATRIX_ROW_WIDTH
+local function FullRowsWidth()
+  local groupHalfWidth = MATRIX_LAYOUTS[panelLayout] and (3 * MATRIX_CELL_STEP + FULL_SIZE) / 2
+    or (DIAMOND_X[3] + 0.5) * FULL_SIZE
+  local halfWidth = 0
+  for layer, row in pairs(fullRows) do
+    local rowX = row.x + PanelOffset(layer)
+    local labelX = rowX + PanelOffset("label-" .. layer)
+    halfWidth = math.max(halfWidth, math.abs(labelX) + row.labelBox:GetWidth() / 2)
+    for side, group in pairs(row.groups) do
+      local x = rowX + group.layoutX + PanelOffset(layer .. "-" .. side)
+      halfWidth = math.max(halfWidth, math.abs(x) + groupHalfWidth)
     end
   end
-  if fullWidth then
+  return 2 * halfWidth
+end
+
+local function ApplyFullRowsScale()
+  if not fullFrame then return end
+  local scale = 1
+  if panelLayout ~= "single" then
     local available = (UIParent:GetWidth() - 24) * UIParent:GetEffectiveScale() / cluster:GetEffectiveScale()
-    scale = math.min(0.85, available / fullWidth)
+    scale = math.min(FULL_BUTTON_SCALE, available / FullRowsWidth())
   end
   if scale > 0 and fullFrame:GetScale() ~= scale then
     fullFrame:SetScale(scale)
@@ -245,7 +251,7 @@ function ns.ApplyGamepadScale()
   if InCombatLockdown() then return end
   local desired = ns.GetGamepadScale()
   if cluster and cluster:GetScale() ~= desired then cluster:SetScale(desired) end
-  if ApplyFullRowsScale() and PlaceLayers then PlaceLayers() end
+  if not placementDraft and ApplyFullRowsScale() and PlaceLayers then PlaceLayers() end
   local _, main = PageUnit()
   if not main then return end
   if cluster and main ~= panelAnchor then
@@ -266,6 +272,13 @@ end
 
 function ns.GetGamepadScale()
   return math.max(0.75, math.min(1.75, tonumber(ns.db.gamepadScale) or 1))
+end
+
+function ns.GetAppliedGamepadScale()
+  if fullFrame and panelLayout ~= "single" and CustomPanelsEnabled() then
+    return cluster:GetScale() * fullFrame:GetScale() / FULL_BUTTON_SCALE
+  end
+  return ns.GetGamepadScale()
 end
 
 local function SetNativeHexTexture(texture, asset)
@@ -951,14 +964,15 @@ function ns.ApplyGamepadPanelLayout()
   local custom = placementDraft
   if not custom and desired == "custom" and ns.HasCustomGamepadLayout() then custom = ns.db.gamepadCustomLayout end
   if custom then desired = custom.layout elseif not IsPanelLayout(desired) then desired = "single" end
-  if desired ~= panelLayout or custom ~= activePlacement then
+  local changed = desired ~= panelLayout or custom ~= activePlacement
+  if changed then
     panelLayout, activePlacement = desired, custom
-    ApplyFullRowsScale()
     PlaceSinglePanel()
     PlaceSingleGroups()
     if desired ~= "single" then PlaceFullRows() end
-    if PlaceLayers then PlaceLayers() end
   end
+  local scaleChanged = ApplyFullRowsScale()
+  if (changed or scaleChanged) and PlaceLayers then PlaceLayers() end
 
   -- Settings can preview the artwork while the live click targets stay put.
   if HexHUDOptions and HexHUDOptions:IsShown() then return end
@@ -1071,6 +1085,12 @@ end
 
 PlaceLayers = function()
   if not layersFrame or InCombatLockdown() then return end
+  local matrix = MATRIX_LAYOUTS[panelLayout]
+  local referenceScale = (matrix == "cross" or matrix == "raised" or matrix == "sides")
+    and LEGACY_WIDE_MATRIX_SCALE or 1
+  -- Keep the old shortcut coordinates in their original units and scale them with the full rows.
+  local scale = panelLayout == "single" and 1 or fullFrame:GetScale() / referenceScale
+  if layersFrame:GetScale() ~= scale then layersFrame:SetScale(scale) end
   layersFrame:ClearAllPoints()
   layersFrame:SetPoint("CENTER", cluster, "CENTER", 0, CLASS_OFFSET_Y)
   if PlaceElements then PlaceElements() end
@@ -1121,12 +1141,12 @@ local function ElementPos(e)
   local p = Spots()[e.id]
   if type(p) == "table" and p.x and p.y then return p.x, p.y end
   if panelLayout == "matrixCross" and UsesCompactMatrix() then
-    local scale = fullFrame:GetScale()
+    local scale = LEGACY_WIDE_MATRIX_SCALE
     local x = 2 * MATRIX_CELL_STEP * scale
     return e.x < 0 and -x or x, -(2 * MATRIX_LAYER_STEP + 3) * scale - CLASS_OFFSET_Y
   end
   if panelLayout == "matrixSides" then
-    local x = 4.5 * MATRIX_CELL_STEP * fullFrame:GetScale()
+    local x = 4.5 * MATRIX_CELL_STEP * LEGACY_WIDE_MATRIX_SCALE
     return e.x < 0 and -x or x, -CLASS_OFFSET_Y
   end
   local full = FULL_SHORTCUTS[panelLayout]

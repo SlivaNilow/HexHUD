@@ -139,6 +139,7 @@ local english = {
   ["Удерживайте Shift, чтобы отключить привязку к направляющим."] = "Hold Shift to move without snapping to guides.",
   ["Скрыть верхние значки LB и RB"] = "Hide the upper LB and RB icons",
   ["Масштаб панели геймпада"] = "Gamepad bar scale",
+  ["На экране %.0f%%"] = "On screen %.0f%%",
   ["Без цели"] = "No Target",
   ["Враг"] = "Enemy",
   ["Союзник"] = "Ally",

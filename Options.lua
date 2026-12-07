@@ -276,12 +276,21 @@ local function BuildGamepad(page)
       ns.db.hideGamepadShoulders = checked
       ns.ApplyGamepadShoulderArt()
     end)
+  local scaleHint = Text(page, "", "GameFontHighlightSmall")
+  scaleHint:SetPoint("TOPLEFT", 496, 0)
+  local function RefreshScaleHint()
+    local actual = ns.GetAppliedGamepadScale()
+    local limited = not InCombatLockdown() and actual + 0.005 < ns.GetGamepadScale()
+    scaleHint:SetText(limited and T("На экране %.0f%%"):format(actual * 100) or "")
+  end
   Slider(page, 266, 0, "Масштаб панели геймпада", 75, 175, 5, "%.0f%%",
     function() return ns.GetGamepadScale() * 100 end,
     function(percent)
       ns.db.gamepadScale = percent / 100
       ns.ApplyGamepadScale()
+      RefreshScaleHint()
     end)
+  refreshers[#refreshers + 1] = RefreshScaleHint
   local function SelectLayout(layout)
     ns.db.gamepadPanelLayout = layout
     ns.ApplyGamepadPanelLayout()
