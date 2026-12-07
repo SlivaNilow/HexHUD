@@ -537,14 +537,6 @@ local function BuildGamepadBinds(page)
   end
 end
 
-local function ClientGamepadMode()
-  if ns.isRetail then return false end
-  if InputUtil and InputUtil.IsGamepadUIEnabled then
-    local ok, enabled = pcall(InputUtil.IsGamepadUIEnabled)
-    if ok and type(enabled) == "boolean" then return enabled end
-  end
-end
-
 local function BuildHoldButton(parent, partNames)
   local label = Text(parent, "")
   label:SetPoint("LEFT", parent, "TOPLEFT", 0, -288)
@@ -720,7 +712,7 @@ local function CreateOptions()
     return true
   end
   local function RefreshTabs()
-    mode = ClientGamepadMode()
+    mode = ns.IsGamepadUIMode()
     if not TabVisible(selected) then selected = selected == DESKTOP_TAB and GAMEPAD_SETTINGS_TAB or DESKTOP_TAB end
     if selected == GAMEPAD_SETTINGS_TAB then
       panel:SetSize(610, 492)
@@ -829,7 +821,7 @@ local function CreateOptions()
     modeElapsed = modeElapsed + elapsed
     if modeElapsed < 0.2 then return end
     modeElapsed = 0
-    if ClientGamepadMode() ~= mode then ns.RefreshOptions() end
+    if ns.IsGamepadUIMode() ~= mode then ns.RefreshOptions() end
   end)
   panel:SetScript("OnHide", function()
     panel:StopMovingOrSizing()

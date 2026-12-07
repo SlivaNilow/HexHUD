@@ -1675,8 +1675,9 @@ local function Follow(elapsed)
   local topBar = pu and pu.actionBars and pu.actionBars.topBar
   local bar = pu and (pu.activeBar or ((preview or placingLayout or looting) and topBar))
   local nativeShown = main and main:IsVisible()
+  -- Edit Mode can show the native frame even when the gamepad UI is disabled.
   local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor
-    and (nativeShown or preview or placingLayout) and pu
+    and (nativeShown or preview or placingLayout) and pu and ns.IsGamepadUIMode() ~= false
   if not useHoneycomb or (not bar and not preview) then
     -- A gap between native bars leaves the cells empty without flashing the stock artwork.
     NativeArtwork(useHoneycomb and pu or nil)

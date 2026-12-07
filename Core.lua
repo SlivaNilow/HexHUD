@@ -159,6 +159,14 @@ function ns.ResetDB()
   merge(ns.db, ns.defaults)
 end
 
+function ns.IsGamepadUIMode()
+  if ns.isRetail then return false end
+  if InputUtil and InputUtil.IsGamepadUIEnabled then
+    local ok, enabled = pcall(InputUtil.IsGamepadUIEnabled)
+    if ok and type(enabled) == "boolean" and not (issecretvalue and issecretvalue(enabled)) then return enabled end
+  end
+end
+
 -- ---------- events ----------
 
 local handlers = {}
