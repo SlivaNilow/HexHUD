@@ -180,6 +180,24 @@ local function ReadCatalog()
 end
 
 local viewerNames = { "BuffIconCooldownViewer", "BuffBarCooldownViewer", "EssentialCooldownViewer", "UtilityCooldownViewer" }
+-- ComboGlow mirrors the running duration object handed to a native Cooldown. The
+-- numeric getters on that same widget need not expose its remaining time to Lua.
+local observedClocks = setmetatable({}, { __mode = "k" })
+local function ObserveClock(frame)
+  local cd = frame.Cooldown
+  if not cd or observedClocks[cd] or not cd.SetCooldownFromDurationObject then return end
+  local clock = {}
+  observedClocks[cd] = clock
+  local function Clear() clock.duration = nil end
+  for _, method in ipairs({ "Clear", "SetCooldown", "SetCooldownDuration", "SetCooldownFromExpirationTime", "SetCooldownUNIX" }) do
+    if cd[method] and not pcall(hooksecurefunc, cd, method, Clear) then return end
+  end
+  pcall(hooksecurefunc, cd, "SetCooldownFromDurationObject", function(_, duration)
+    clock.duration = Plain(duration) and duration or nil
+    clock.cooldownID = frame:GetCooldownID()
+  end)
+end
+
 local function ReadNativeItems()
   wipe(nativeItems)
   for i, name in ipairs(viewerNames) do
@@ -188,6 +206,7 @@ local function ReadNativeItems()
       for frame in viewer.itemFramePool:EnumerateActive() do
         local info = frame.GetCooldownInfo and frame:GetCooldownInfo()
         if info and info.spellID then
+          ObserveClock(frame)
           local item = { frame = frame, auraOnly = i <= 2, cooldownID = info.cooldownID }
           local function Index(key)
             local items = nativeItems[key] or {}
@@ -304,7 +323,7 @@ local function MatchAura(spell, buffs, debuffs)
 
   -- Read the stock viewer's published association, including auras first applied in
   -- combat. Use its cached unit: its default scan can pick the player before the target.
-  local indicator
+  local indicator, confirmed, sources
   -- Different ranks (and sometimes the cast and the aura) share only a name.
   -- Prefer an aura viewer even if a cooldown viewer has an exact ID match.
   for _, item in ipairs((name and nativeItems[name]) or nativeItems[spell] or {}) do
@@ -333,26 +352,31 @@ local function MatchAura(spell, buffs, debuffs)
             duration = (aura and Number(aura.duration)) or (match and match.duration),
             expiration = (aura and Number(aura.expirationTime)) or (match and match.expiration) }
         end
-        return item.match
+        confirmed = confirmed or item.match
+        sources = sources or {}
+        sources[#sources + 1] = item.match
       end
       if list and item.auraOnly and frame.IsActive and (not Plain(unit) or not unit) then
         if selfOnly or list == targetDebuffs then
-          indicator = { indicator = frame, viewer = frame, auraOnly = true, list = list }
-          break
+          local candidate = { indicator = frame, viewer = frame, auraOnly = true, list = list }
+          if not indicator or not indicator.indicator then indicator = candidate end
+          sources = sources or {}
+          sources[#sources + 1] = candidate
+        elseif not indicator then
+          indicator = { absentIfInactive = frame }
         end
-        indicator = { absentIfInactive = frame }
       end
     end
   end
-  if match then
-    if indicator and indicator.viewer and indicator.list == match.list then
-      return { list = match.list, instance = match.instance, duration = match.duration, expiration = match.expiration,
-        viewer = indicator.viewer, auraOnly = true }
+  local active = match or confirmed or (indicator and indicator.indicator and indicator)
+  if active then
+    if sources and (#sources > 1 or sources[1] ~= active) then
+      if match then sources[#sources + 1] = match end
+      return { list = active.list, native = active.native, indicator = active.indicator, sources = sources }
     end
-    return match
+    return active
   end
   if not list then return nil, kind and "noTarget" or "unclassified" end
-  if indicator and indicator.indicator then return indicator end
   if list.complete or list.queried[spell] then return missing end
   if indicator then return indicator end
   return nil, "unreadable"
@@ -373,6 +397,10 @@ local function CreateAuraArt(button, mask, outline)
   art.full:SetAllPoints()
   art.full:SetTexture(texture)
   art.full:Hide()
+  art.countdown = art.active:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+  art.countdown:SetPoint("TOP", art.active, "TOP", 0, -2)
+  art.countdown:SetTextColor(1, 1, 1)
+  art.countdown:Hide()
   art.absent = art:CreateTexture(nil, "ARTWORK")
   art.absent:SetAllPoints()
   art.absent:SetTexture(texture)
@@ -399,6 +427,27 @@ local function CreateAuraArt(button, mask, outline)
   return art
 end
 
+local function AuraClockFrame(match)
+  local frame = match.viewer
+  if frame and not match.auraOnly then
+    local cd = frame.Cooldown
+    local auraClock = cd and cd.GetUseAuraDisplayTime and cd:GetUseAuraDisplayTime()
+    if not Plain(auraClock) or not auraClock then return end
+  end
+  return frame
+end
+
+local function ArmDuration(art, data, source)
+  if not Plain(data) or not data or not art.timer.SetCooldownFromDurationObject then return end
+  local zero = data.IsZero and data:IsZero()
+  if Plain(zero) and zero then return "zeroDuration" end
+  if pcall(art.timer.SetCooldownFromDurationObject, art.timer, data) then
+    art.start = nil
+    art.timer:Show()
+    return source, data
+  end
+end
+
 local function ArmAuraTimer(art, match)
   local timer, frame = art.timer, match.viewer
   local function FromStart(start, duration, rate, source)
@@ -419,10 +468,11 @@ local function ArmAuraTimer(art, match)
 
   -- A spell viewer can switch the same widget between the aura and the spell cooldown.
   -- Forever sets UseAuraDisplayTime on its Cooldown when it displays the aura.
-  if frame and not match.auraOnly then
-    local cd = frame.Cooldown
-    local auraClock = cd and cd.GetUseAuraDisplayTime and cd:GetUseAuraDisplayTime()
-    if not Plain(auraClock) or not auraClock then frame = nil end
+  frame = AuraClockFrame(match)
+  local clock = frame and frame.Cooldown and observedClocks[frame.Cooldown]
+  if clock and clock.duration and clock.cooldownID == frame:GetCooldownID() then
+    local source, data = ArmDuration(art, clock.duration, "trackerDuration")
+    if data then return source, data end
   end
   local restricted = false
   if frame and frame.GetCooldownValues then
@@ -462,14 +512,10 @@ local function ArmAuraTimer(art, match)
   if not instance and frame and frame.GetAuraSpellInstanceID then instance = Number(frame:GetAuraSpellInstanceID()) end
   if instance and UA.GetAuraDuration and timer.SetCooldownFromDurationObject then
     local ok, data = pcall(UA.GetAuraDuration, match.list.unit, instance)
-    if ok and Plain(data) and data then
-      local zero = data.IsZero and data:IsZero()
-      if Plain(zero) and zero then return match.duration == 0 and "permanent" or "zeroDuration" end
-      if pcall(timer.SetCooldownFromDurationObject, timer, data) then
-        art.start = nil
-        timer:Show()
-        return "duration", data
-      end
+    if ok then
+      local source, duration = ArmDuration(art, data, "duration")
+      if duration then return source, duration end
+      if source == "zeroDuration" then return match.duration == 0 and "permanent" or source end
     end
   end
   if match.duration == 0 then return "permanent" end
@@ -477,15 +523,55 @@ local function ArmAuraTimer(art, match)
   return instance and "noDuration" or "noInstance"
 end
 
+local clockRuns = { duration = true, trackerDuration = true, auraTime = true, viewerTime = true, barTime = true, iconTime = true }
+local function ViewerLabel(candidate)
+  if not candidate or not candidate.viewer then return end
+  if not candidate.auraOnly then return "панель способностей" end
+  return candidate.viewer.Bar and "полоса эффектов" or "иконка эффектов"
+end
+local function ChooseClock(art, match)
+  if not match.sources then
+    local source, data = ArmAuraTimer(art, match)
+    return source, data, ViewerLabel(match)
+  end
+  local failure, viewer
+  for _, candidate in ipairs(match.sources) do
+    local source, data = ArmAuraTimer(art, candidate)
+    if clockRuns[source] then return source, data, ViewerLabel(candidate) end
+    if not failure or source == "timeRestricted" then failure, viewer = source, ViewerLabel(candidate) end
+  end
+  return failure, nil, viewer
+end
+
+-- Buff bars expose their formatted count directly; icons expose it on their Cooldown.
+-- Forward the display string to our label. Its contents are never used as timer data.
+local function MirrorText(art, candidate)
+  local frame = AuraClockFrame(candidate)
+  if not frame then return end
+  local label = frame.GetDurationFontString and frame:GetDurationFontString()
+  if not label then
+    local cd = frame.Cooldown
+    label = cd and cd.GetCountdownFontString and cd:GetCountdownFontString()
+  end
+  if not label or not label:IsVisible() then return end
+  local ok, value = pcall(label.GetText, label)
+  if not ok or (Plain(value) and (type(value) ~= "string" or value == "")) then return end
+  if pcall(art.countdown.SetText, art.countdown, value) then
+    art.countdown:Show()
+    return true
+  end
+end
+
 local function UpdateAuraArt(art, match)
-  if art.match == match and not (match and (match.viewer or match.absentIfInactive)) then return end
+  if art.match == match and not (match and (match.sources or match.viewer or match.absentIfInactive)) then return end
   art.match = match
   art.full:Hide()
+  art.countdown:Hide()
   art.absent:Hide()
   art.full:SetAlpha(1)
   local timer = art.timer
   timer:SetAlpha(1)
-  art.timeSource = nil
+  art.timeSource, art.clockViewer = nil, nil
   if not match or match == missing or match.absentIfInactive then
     timer:Clear()
     art.start = nil
@@ -505,10 +591,9 @@ local function UpdateAuraArt(art, match)
 
   art.full:SetVertexColor(unpack(present))
   timer:SetSwipeColor(present[1], present[2], present[3], 1)
-  local source, data = ArmAuraTimer(art, match)
-  art.timeSource = source
-  local timed = source == "duration" or source == "auraTime" or source == "viewerTime" or source == "barTime" or source == "iconTime"
-  if timed then
+  local source, data, viewer = ChooseClock(art, match)
+  art.timeSource, art.clockViewer = source, viewer
+  if clockRuns[source] then
     -- A zero duration object represents a permanent aura and has no drawable swipe.
     if data and data.IsZero and art.full.SetAlphaFromBoolean then
       art.full:SetAlphaFromBoolean(data:IsZero(), 1, 0)
@@ -518,6 +603,16 @@ local function UpdateAuraArt(art, match)
     art.start = nil
     timer:Clear()
     art.full:Show()
+    if source ~= "permanent" then
+      if match.sources then
+        for _, candidate in ipairs(match.sources) do
+          if MirrorText(art, candidate) then
+            art.timeSource, art.clockViewer = "trackerText", ViewerLabel(candidate)
+            break
+          end
+        end
+      elseif MirrorText(art, match) then art.timeSource = "trackerText" end
+    end
   end
   if match.indicator then
     local active = match.indicator:IsActive()
@@ -542,15 +637,17 @@ local stateLabels = { aura = "эффект прочитан", viewerAura = "эф
   viewerState = "состояние ведёт трекер", unreadable = "данные недоступны", unclassified = "тип эффекта неизвестен",
   noTarget = "нет подходящей цели" }
 local timeLabels = { duration = "таймер ауры", auraTime = "время ауры", viewerTime = "время эффекта из трекера",
+  trackerDuration = "рамка по объекту таймера Blizzard",
+  trackerText = "отсчёт с виджета Blizzard",
   iconTime = "таймер иконки", barTime = "таймер полосы", permanent = "без срока",
   noInstance = "нет доступного ID экземпляра", noDuration = "клиент не дал таймер экземпляра",
   timeRestricted = "время трекера скрыто", zeroDuration = "клиент вернул нулевую длительность" }
 
-local function RecordDebuff(trace, spell, state, clock)
+local function RecordDebuff(trace, spell, state, clock, clockViewer)
   local name = C_Spell.GetSpellName(spell)
   local entries = (name and nativeItems[name]) or nativeItems[spell]
-  local viewer = "нет записи в показанном трекере"
-  if entries then
+  local viewer = clockViewer or "нет записи в показанном трекере"
+  if not clockViewer and entries then
     local item = entries[1]
     if item.grouped then viewer = "общая запись проклятий"
     elseif item.auraOnly then viewer = item.frame.Bar and "полоса эффектов" or "иконка эффектов"
@@ -622,10 +719,8 @@ function ns.InitActionAuras()
       playerBuffs.dirty, buffs.dirty = true, true
       if debuffs then debuffs.dirty = true end
     end
-    if not canCreate and (poll or playerBuffs.dirty or buffs.dirty or (debuffs and debuffs.dirty)) then
+    if poll or playerBuffs.dirty or buffs.dirty or (debuffs and debuffs.dirty) then
       ReadNativeItems()
-    elseif canCreate then
-      wipe(nativeItems)
     end
     RefreshList(playerBuffs)
     if buffs == targetBuffs then RefreshList(buffs) end
@@ -658,7 +753,7 @@ function ns.InitActionAuras()
           if snapshot then snapshot.spells[id] = state end
           if trace and debuffs and (ns.db.actionAuraKinds[id] == "debuff" or warlockDebuffs[id]
             or warlockDebuffs[C_Spell.GetSpellName(id)] or (catalog[id] and catalog[id].kind == "debuff")) then
-            RecordDebuff(trace, id, state, art.timeSource)
+            RecordDebuff(trace, id, state, art.timeSource, art.clockViewer)
           end
         end
         return
