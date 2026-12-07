@@ -93,6 +93,7 @@ local FACE = {
 
 local hexes = {}     -- our eight hexes, by SLOTS index
 local cluster        -- holds all of them; fades as "Action buttons"
+local panelAnchor
 local pageLabel
 
 local nativeSkin = {}
@@ -135,6 +136,12 @@ function ns.ApplyGamepadScale()
   if cluster and cluster:GetScale() ~= desired then cluster:SetScale(desired) end
   local _, main = PageUnit()
   if not main then return end
+  if cluster and main ~= panelAnchor then
+    -- Edit Mode moves and saves this frame. The same anchor drives the live preview and gameplay.
+    cluster:ClearAllPoints()
+    cluster:SetPoint("CENTER", main, "CENTER")
+    panelAnchor = main
+  end
   local scale = main:GetScale()
   if type(scale) ~= "number" or (issecretvalue and issecretvalue(scale)) then return end
   if main ~= scaleFrame or not appliedScale or math.abs(scale - appliedScale) > 0.001 then
@@ -684,7 +691,7 @@ local CLASS_DEFS = {
   { id = "lblt", key = "LeftClassAction", label = "LB + LT", x = -262 },
   { id = "rbrt", key = "RightClassAction", label = "RB + RT", x = 262 },
 }
-local LAYERS_BASE_Y = L.clusterY + 82 -- their holder's base, above the honeycomb (it moves with the unit placement)
+local CLASS_OFFSET_Y = 82 -- saved class-button offsets are relative to a point above the main hexes
 local layersFrame
 local PlaceElements -- below
 local classHexes = {}
@@ -706,7 +713,7 @@ local ELEMENT_DEFAULTS = {
 local function PlaceLayers()
   if not layersFrame or InCombatLockdown() then return end
   layersFrame:ClearAllPoints()
-  layersFrame:SetPoint("CENTER", cluster, "CENTER", 0, LAYERS_BASE_Y + ns.ButtonLift())
+  layersFrame:SetPoint("CENTER", cluster, "CENTER", 0, CLASS_OFFSET_Y)
   if PlaceElements then PlaceElements() end
 end
 
@@ -756,7 +763,8 @@ local function ElementPos(e)
   if type(p) == "table" and p.x and p.y then return p.x, p.y end
   local preset = ELEMENT_DEFAULTS[ns.LayoutKey()]
   preset = preset and preset[e.id]
-  if preset then return preset[1], preset[2] - (LAYERS_BASE_Y + (ns.ButtonLift() or 0)) end
+  -- The original presets are in HUD coordinates. Preserve their spacing from the main hexes.
+  if preset then return preset[1], preset[2] - (L.clusterY + ns.ButtonLift() + CLASS_OFFSET_Y) end
   return e.x, e.y
 end
 
@@ -872,10 +880,12 @@ end
 
 local function Follow(elapsed)
   local pu, main = PageUnit()
-  local bar = pu and pu.activeBar
+  local editing = ns.IsLayoutEditing()
+  local topBar = pu and pu.actionBars and pu.actionBars.topBar
+  local bar = pu and (pu.activeBar or (editing and topBar))
   local enabled = type(ns.db.engine) == "table" and ns.db.engine.enabled
-  local useHoneycomb = enabled and main and main:IsVisible() and pu and not ns.IsLayoutEditing()
-  if not useHoneycomb or not bar then
+  local useHoneycomb = enabled and main and main == panelAnchor and main:IsVisible() and pu
+  if not useHoneycomb or (not bar and not editing) then
     -- A gap between native bars leaves the cells empty without flashing the stock artwork.
     NativeArtwork(useHoneycomb and pu or nil)
     if lastShown ~= false then
@@ -897,11 +907,10 @@ local function Follow(elapsed)
   -- LB/RB and the class wheels give input back to the game. The honeycomb
   -- mirrors that active bar even if the secure engine still reports its old view.
   local layer = BarLayer(bar, pu)
-  local view = type(layer) == "number" and ns.EngineView() or nil
-  local topBar = pu.actionBars and pu.actionBars.topBar
+  local view = not editing and type(layer) == "number" and ns.EngineView() or nil
   if view and topBar then bar = topBar end
   -- Follow the native fade without inheriting the alpha used to suppress PageUnit.
-  local alpha = main:GetEffectiveAlpha()
+  local alpha = editing and 1 or main:GetEffectiveAlpha()
   if not (issecretvalue and issecretvalue(alpha)) then cluster:SetAlpha(alpha) end
   NativeArtwork(pu)
   -- Short taps are only visible for a few frames.
@@ -980,7 +989,6 @@ function ns.InitNativeGamepadSkin()
   if ns.isRetail then return end
   cluster = CreateFrame("Frame", "HexHUDCluster", root)
   cluster:SetSize(root:GetSize())
-  cluster:SetPoint("CENTER", root)
   cluster:SetAlpha(0)
   ns.EngineDisplayButtons = hexes
   for i, info in ipairs(SLOTS) do

@@ -67,7 +67,7 @@ function ns.ClusterPos(side, pos)
   local layout = CurrentLayout()
   local center = (ns.mapInCorner and 82 or L.clusterX) - (layout.buttonInset or 0)
   local offset = clusterOffsets[pos]
-  return side * center + offset[1], L.clusterY + layout.buttonLift + offset[2]
+  return side * center + offset[1], offset[2]
 end
 
 function ns.UnitX(x)
