@@ -382,18 +382,27 @@ local function MatchAura(spell, buffs, debuffs)
   return nil, "unreadable"
 end
 
--- The source belongs to Blizzard. Forward its values into another StatusBar,
--- which can render them even when addon Lua cannot use them in arithmetic.
-local function CopyTrackerProgress(rim)
-  -- Tracker rows are pooled and can be reassigned between action-button updates.
-  if not rim.owner or rim.owner:GetCooldownID() ~= rim.cooldownID then
-    rim:Hide()
-    rim.sourceBar, rim.owner = nil, nil
-    return
+local function UpdateRimProgress(rim)
+  local clock = rim.clock
+  if not clock then return end
+  if clock.bar then
+    -- Tracker rows are pooled. Never copy progress from a reassigned row.
+    if clock.owner:GetCooldownID() ~= clock.cooldownID then
+      rim:Hide()
+      rim.clock = nil
+      return
+    end
+    -- Forward the range and value without doing arithmetic on restricted values.
+    local low, high = clock.bar:GetMinMaxValues()
+    rim:SetMinMaxValues(low, high)
+    rim:SetValue(clock.bar:GetValue())
+  elseif clock.durationObject then
+    rim:SetMinMaxValues(0, 1)
+    rim:SetValue(clock.durationObject:GetRemainingPercent())
+  else
+    rim:SetMinMaxValues(0, clock.duration)
+    rim:SetValue(math.max(0, clock.expires - GetTime()))
   end
-  local low, high = rim.sourceBar:GetMinMaxValues()
-  rim:SetMinMaxValues(low, high)
-  rim:SetValue(rim.sourceBar:GetValue())
 end
 
 local function CreateAuraArt(button, mask, outline)
@@ -402,7 +411,7 @@ local function CreateAuraArt(button, mask, outline)
   art:SetFrameLevel(button:GetFrameLevel() + 10)
   art:EnableMouse(false)
 
-  -- The swipe and the steady indicator share the same rim; the icon stays clear.
+  -- Timed buffs and debuffs share this outline texture and progress widget.
   local texture = ns.MEDIA .. outline
   art.active = CreateFrame("Frame", nil, art)
   art.active:SetAllPoints()
@@ -419,9 +428,8 @@ local function CreateAuraArt(button, mask, outline)
     rim:SetStatusBarTexture(texture)
     rim:SetRenderMode(radial)
     local fill = rim:GetStatusBarTexture()
-    -- The tracker measures angles from six o'clock. Put the seam at twelve.
-    fill:SetRadialProgressBarStartOffset(0.5)
-    fill:SetRadialProgressBarEndOffset(0.5)
+    -- Rotate the whole sweep from six to twelve o'clock, keeping its full span.
+    fill:SetRotation(math.pi)
     fill:SetRadialProgressBarReverse(true)
     rim.mode = "trackerRadial"
   else
@@ -433,29 +441,17 @@ local function CreateAuraArt(button, mask, outline)
   end
   rim:SetStatusBarColor(present[1], present[2], present[3], 1)
   rim:Hide()
-  rim:SetScript("OnUpdate", CopyTrackerProgress)
-  art.trackerRim = rim
+  rim:SetScript("OnUpdate", UpdateRimProgress)
+  art.rim = rim
   art.absent = art:CreateTexture(nil, "ARTWORK")
   art.absent:SetAllPoints()
   art.absent:SetTexture(texture)
   art.absent:SetVertexColor(unpack(missing))
   art.absent:Hide()
-  local timer = CreateFrame("Cooldown", nil, art.active, "CooldownFrameTemplate")
-  timer:SetAllPoints()
-  timer:SetSwipeTexture(texture)
-  timer:SetReverse(false)
-  timer:SetDrawSwipe(true)
-  timer:SetDrawEdge(false)
-  timer:SetDrawBling(false)
-  if timer.SetUseAuraDisplayTime then timer:SetUseAuraDisplayTime(true) end
-  timer:SetHideCountdownNumbers(true)
-  timer.noCooldownCount = true
-  timer:EnableMouse(false)
   -- The controller glyph sits across the lower edge of each custom hex.
   if outline == "hex_border_s" and not mask and button.badge then
-    button.badge:SetFrameLevel(timer:GetFrameLevel() + 1)
+    button.badge:SetFrameLevel(rim:GetFrameLevel() + 1)
   end
-  art.timer = timer
   art:Hide()
   aurasOnButton[button] = art
   return art
@@ -471,115 +467,97 @@ local function AuraClockFrame(match)
   return frame
 end
 
-local function ArmDuration(art, data, source)
-  if not Plain(data) or not data or not art.timer.SetCooldownFromDurationObject then return end
+local function ClockFromDuration(data, source)
+  if not Plain(data) or not data or not data.GetRemainingPercent then return end
   local zero = data.IsZero and data:IsZero()
-  if Plain(zero) and zero then return "zeroDuration" end
-  if pcall(art.timer.SetCooldownFromDurationObject, art.timer, data) then
-    art.start = nil
-    art.timer:Show()
-    return source, data
+  if Plain(zero) and zero then return nil, "zeroDuration" end
+  return { durationObject = data }, source
+end
+
+local function ClockFromTime(expires, duration, source)
+  if Number(expires) and Number(duration) and duration > 0 and expires > GetTime() then
+    return { expires = expires, duration = duration }, source
   end
 end
 
-local function ArmAuraTimer(art, match)
-  local timer, frame = art.timer, match.viewer
-  local function FromStart(start, duration, rate, source)
-    if not (Number(start) and Number(duration) and duration > 0 and start + duration > GetTime()) then return end
-    rate = Number(rate) or 1
-    if art.start ~= start or art.duration ~= duration or art.rate ~= rate then
-      timer:SetCooldown(start, duration, rate)
-      art.start, art.duration, art.rate = start, duration, rate
-    end
-    timer:Show()
-    return source
+local function ReadAuraClock(match)
+  local clock, source = ClockFromTime(match.expiration, match.duration, "auraTime")
+  if clock then return clock, source end
+
+  -- Cooldown widgets in the spell viewers can also show the spell's cooldown.
+  local frame = AuraClockFrame(match)
+  local cd = frame and frame.Cooldown
+  local observed = cd and observedClocks[cd]
+  if observed and observed.cooldownID == frame:GetCooldownID() then
+    clock, source = ClockFromDuration(observed.duration, "trackerDuration")
+    if clock then return clock, source end
   end
 
-  if match.expiration and match.duration then
-    local source = FromStart(match.expiration - match.duration, match.duration, nil, "auraTime")
-    if source then return source end
-  end
-
-  -- A spell viewer can switch the same widget between the aura and the spell cooldown.
-  -- Forever sets UseAuraDisplayTime on its Cooldown when it displays the aura.
-  frame = AuraClockFrame(match)
-  local clock = frame and frame.Cooldown and observedClocks[frame.Cooldown]
-  if clock and clock.duration and clock.cooldownID == frame:GetCooldownID() then
-    local source, data = ArmDuration(art, clock.duration, "trackerDuration")
-    if data then return source, data end
-  end
   local restricted = false
   if frame and frame.GetCooldownValues then
-    local ok, expires, duration, rate = pcall(frame.GetCooldownValues, frame)
-    if ok and Number(expires) and Number(duration) then
-      local source = FromStart(expires - duration, duration, rate, "viewerTime")
-      if source then return source end
-    elseif ok then
+    local ok, expires, duration = pcall(frame.GetCooldownValues, frame)
+    if ok then
+      clock, source = ClockFromTime(expires, duration, "viewerTime")
+      if clock then return clock, source end
       restricted = not Plain(expires) or not Plain(duration)
     end
   end
-  local cd = frame and frame.Cooldown
   if cd and cd.GetCooldownTimes then
     local ok, startMS, durationMS = pcall(cd.GetCooldownTimes, cd)
     if ok and Number(startMS) and Number(durationMS) then
-      local source = FromStart(startMS / 1000, durationMS / 1000, nil, "iconTime")
-      if source then return source end
+      clock, source = ClockFromTime((startMS + durationMS) / 1000, durationMS / 1000, "iconTime")
+      if clock then return clock, source end
     elseif ok then
       restricted = restricted or not Plain(startMS) or not Plain(durationMS)
     end
   end
+
   local instance = match.instance
   if not instance and frame and frame.GetAuraSpellInstanceID then instance = Number(frame:GetAuraSpellInstanceID()) end
-  if instance and UA.GetAuraDuration and timer.SetCooldownFromDurationObject then
+  if instance and UA.GetAuraDuration then
     local ok, data = pcall(UA.GetAuraDuration, match.list.unit, instance)
     if ok then
-      local source, duration = ArmDuration(art, data, "duration")
-      if duration then return source, duration end
-      if source == "zeroDuration" then return match.duration == 0 and "permanent" or source end
+      clock, source = ClockFromDuration(data, "duration")
+      if clock then return clock, source end
+      if source == "zeroDuration" and match.duration ~= 0 then return nil, source end
     end
   end
-  if match.duration == 0 then return "permanent" end
-  if restricted then return "timeRestricted" end
-  return instance and "noDuration" or "noInstance"
+  if match.duration == 0 then return nil, "permanent" end
+  if restricted then return nil, "timeRestricted" end
+  return nil, instance and "noDuration" or "noInstance"
 end
 
-local clockRuns = { duration = true, trackerDuration = true, auraTime = true, viewerTime = true, iconTime = true }
 local function ViewerLabel(candidate)
-  if not candidate or not candidate.viewer then return end
+  if not candidate.viewer then return end
   if not candidate.auraOnly then return "панель способностей" end
   return candidate.viewer.Bar and "полоса эффектов" or "иконка эффектов"
 end
-local function ChooseClock(art, match)
-  if not match.sources then
-    local source, data = ArmAuraTimer(art, match)
-    return source, data, ViewerLabel(match)
-  end
-  local failure, viewer
-  for _, candidate in ipairs(match.sources) do
-    local source, data = ArmAuraTimer(art, candidate)
-    if clockRuns[source] then return source, data, ViewerLabel(candidate) end
-    if not failure or source == "timeRestricted" then failure, viewer = source, ViewerLabel(candidate) end
-  end
-  return failure, nil, viewer
-end
 
-local function TrackerBar(candidate)
+local function TrackerClock(candidate)
   local frame = candidate.viewer
   if not candidate.auraOnly or not frame or candidate.duration == 0 then return end
   local bar = frame.GetBarFrame and frame:GetBarFrame() or frame.Bar
   if bar and bar.GetMinMaxValues and bar.GetValue then
     local low, high = bar:GetMinMaxValues()
     if Plain(low) and Plain(high) and low == high then return end
-    return bar, frame
+    return { bar = bar, owner = frame, cooldownID = frame:GetCooldownID() }
   end
 end
 
-local function FindTrackerBar(match)
-  if not match.sources then return TrackerBar(match) end
-  for _, candidate in ipairs(match.sources) do
-    local bar, owner = TrackerBar(candidate)
-    if bar then return bar, owner end
+local function ChooseClock(rim, match)
+  local candidates = match.sources or { match }
+  for _, candidate in ipairs(candidates) do
+    local clock = TrackerClock(candidate)
+    if clock then return clock, rim.mode, "полоса эффектов" end
   end
+
+  local failure, viewer
+  for _, candidate in ipairs(candidates) do
+    local clock, source = ReadAuraClock(candidate)
+    if clock then return clock, source, ViewerLabel(candidate) end
+    if not failure or source == "timeRestricted" then failure, viewer = source, ViewerLabel(candidate) end
+  end
+  return nil, failure, viewer
 end
 
 local function UpdateAuraArt(art, match)
@@ -588,19 +566,11 @@ local function UpdateAuraArt(art, match)
   art.full:Hide()
   art.absent:Hide()
   art.full:SetAlpha(1)
-  local timer = art.timer
-  timer:SetAlpha(1)
-  local rim = art.trackerRim
-  local sourceBar, owner
-  if match and match ~= missing then sourceBar, owner = FindTrackerBar(match) end
-  if not sourceBar then
-    rim:Hide()
-    rim.sourceBar, rim.owner = nil, nil
-  end
+  local rim = art.rim
   art.timeSource, art.clockViewer = nil, nil
   if not match or match == missing or match.absentIfInactive then
-    timer:Clear()
-    art.start = nil
+    rim:Hide()
+    rim.clock = nil
     if not match then art:Hide(); return end
     art.absent:SetAlpha(1)
     if match.absentIfInactive then
@@ -616,31 +586,21 @@ local function UpdateAuraArt(art, match)
   end
 
   art.full:SetVertexColor(unpack(present))
-  timer:SetSwipeColor(present[1], present[2], present[3], 1)
-  if sourceBar then
-    local cooldownID = owner:GetCooldownID()
-    if rim.sourceBar ~= sourceBar or rim.cooldownID ~= cooldownID then
-      rim.sourceBar, rim.owner, rim.cooldownID = sourceBar, owner, cooldownID
-      art.start = nil
-      timer:Clear()
-      CopyTrackerProgress(rim)
-    end
-    rim:Show()
-    art.timeSource, art.clockViewer = rim.mode, "полоса эффектов"
-  else
-    local source, data, viewer = ChooseClock(art, match)
-    art.timeSource, art.clockViewer = source, viewer
-    if clockRuns[source] then
-      -- A zero duration object represents a permanent aura and has no drawable swipe.
-      if data and data.IsZero and art.full.SetAlphaFromBoolean then
-        art.full:SetAlphaFromBoolean(data:IsZero(), 1, 0)
-        art.full:Show()
-      end
-    else
-      art.start = nil
-      timer:Clear()
+  local clock, source, viewer = ChooseClock(rim, match)
+  art.timeSource, art.clockViewer = source, viewer
+  rim.clock = clock
+  if clock then
+    UpdateRimProgress(rim)
+    if rim.clock then rim:Show() end
+    -- A zero duration object represents a permanent aura and has no drawable swipe.
+    local object = clock.durationObject
+    if object and object.IsZero and art.full.SetAlphaFromBoolean then
+      art.full:SetAlphaFromBoolean(object:IsZero(), 1, 0)
       art.full:Show()
     end
+  else
+    rim:Hide()
+    art.full:Show()
   end
   if match.indicator then
     local active = match.indicator:IsActive()
