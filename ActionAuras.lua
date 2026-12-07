@@ -327,22 +327,30 @@ local function MatchAura(spell, buffs, debuffs)
         if not item.match or item.match.list ~= source then
           local aura = frame.GetAuraDataCached and frame:GetAuraDataCached()
           if not ReadableTable(aura) then aura = nil end
-          item.match = { list = source, instance = frame.GetAuraSpellInstanceID and Number(frame:GetAuraSpellInstanceID()), native = true,
-            viewer = item.auraOnly and frame or nil,
-            duration = aura and Number(aura.duration), expiration = aura and Number(aura.expirationTime) }
+          local instance = frame.GetAuraSpellInstanceID and Number(frame:GetAuraSpellInstanceID())
+          item.match = { list = source, instance = instance or (match and match.instance), native = true,
+            viewer = frame, auraOnly = item.auraOnly,
+            duration = (aura and Number(aura.duration)) or (match and match.duration),
+            expiration = (aura and Number(aura.expirationTime)) or (match and match.expiration) }
         end
         return item.match
       end
       if list and item.auraOnly and frame.IsActive and (not Plain(unit) or not unit) then
         if selfOnly or list == targetDebuffs then
-          indicator = { indicator = frame, viewer = frame, list = list }
+          indicator = { indicator = frame, viewer = frame, auraOnly = true, list = list }
           break
         end
         indicator = { absentIfInactive = frame }
       end
     end
   end
-  if match then return match end
+  if match then
+    if indicator and indicator.viewer and indicator.list == match.list then
+      return { list = match.list, instance = match.instance, duration = match.duration, expiration = match.expiration,
+        viewer = indicator.viewer, auraOnly = true }
+    end
+    return match
+  end
   if not list then return nil, kind and "noTarget" or "unclassified" end
   if indicator and indicator.indicator then return indicator end
   if list.complete or list.queried[spell] then return missing end
@@ -409,8 +417,13 @@ local function ArmAuraTimer(art, match)
     if source then return source end
   end
 
-  -- Only buff icon/bar viewers expose the aura's timer here. The other two
-  -- viewers can put a spell cooldown on the same widget after the aura ends.
+  -- A spell viewer can switch the same widget between the aura and the spell cooldown.
+  -- Forever sets UseAuraDisplayTime on its Cooldown when it displays the aura.
+  if frame and not match.auraOnly then
+    local cd = frame.Cooldown
+    local auraClock = cd and cd.GetUseAuraDisplayTime and cd:GetUseAuraDisplayTime()
+    if not Plain(auraClock) or not auraClock then frame = nil end
+  end
   local restricted = false
   if frame and frame.GetCooldownValues then
     local ok, expires, duration, rate = pcall(frame.GetCooldownValues, frame)
@@ -449,14 +462,19 @@ local function ArmAuraTimer(art, match)
   if not instance and frame and frame.GetAuraSpellInstanceID then instance = Number(frame:GetAuraSpellInstanceID()) end
   if instance and UA.GetAuraDuration and timer.SetCooldownFromDurationObject then
     local ok, data = pcall(UA.GetAuraDuration, match.list.unit, instance)
-    if ok and Plain(data) and data and pcall(timer.SetCooldownFromDurationObject, timer, data) then
-      art.start = nil
-      timer:Show()
-      return "duration", data
+    if ok and Plain(data) and data then
+      local zero = data.IsZero and data:IsZero()
+      if Plain(zero) and zero then return match.duration == 0 and "permanent" or "zeroDuration" end
+      if pcall(timer.SetCooldownFromDurationObject, timer, data) then
+        art.start = nil
+        timer:Show()
+        return "duration", data
+      end
     end
   end
   if match.duration == 0 then return "permanent" end
-  return restricted and "timeRestricted" or "noTime"
+  if restricted then return "timeRestricted" end
+  return instance and "noDuration" or "noInstance"
 end
 
 local function UpdateAuraArt(art, match)
@@ -489,7 +507,7 @@ local function UpdateAuraArt(art, match)
   timer:SetSwipeColor(present[1], present[2], present[3], 1)
   local source, data = ArmAuraTimer(art, match)
   art.timeSource = source
-  local timed = source and source ~= "noTime" and source ~= "timeRestricted" and source ~= "permanent"
+  local timed = source == "duration" or source == "auraTime" or source == "viewerTime" or source == "barTime" or source == "iconTime"
   if timed then
     -- A zero duration object represents a permanent aura and has no drawable swipe.
     if data and data.IsZero and art.full.SetAlphaFromBoolean then
@@ -520,11 +538,73 @@ local function UpdateAuraArt(art, match)
   art:Show()
 end
 
+local stateLabels = { aura = "эффект прочитан", viewerAura = "эффект виден в трекере", missing = "отсутствует",
+  viewerState = "состояние ведёт трекер", unreadable = "данные недоступны", unclassified = "тип эффекта неизвестен",
+  noTarget = "нет подходящей цели" }
+local timeLabels = { duration = "таймер ауры", auraTime = "время ауры", viewerTime = "время эффекта из трекера",
+  iconTime = "таймер иконки", barTime = "таймер полосы", permanent = "без срока",
+  noInstance = "нет доступного ID экземпляра", noDuration = "клиент не дал таймер экземпляра",
+  timeRestricted = "время трекера скрыто", zeroDuration = "клиент вернул нулевую длительность" }
+
+local function RecordDebuff(trace, spell, state, clock)
+  local name = C_Spell.GetSpellName(spell)
+  local entries = (name and nativeItems[name]) or nativeItems[spell]
+  local viewer = "нет записи в показанном трекере"
+  if entries then
+    local item = entries[1]
+    if item.grouped then viewer = "общая запись проклятий"
+    elseif item.auraOnly then viewer = item.frame.Bar and "полоса эффектов" or "иконка эффектов"
+    else viewer = "панель способностей" end
+  end
+  local info = trace.spells[spell]
+  if not info then
+    info = { changes = {} }
+    trace.spells[spell] = info
+  end
+  local read = CanLookUp(spell) and "разрешён" or "ограничен"
+  local sample = { state = state, clock = clock, viewer = viewer, lookup = read, complete = targetDebuffs.complete }
+  local last = info.changes[#info.changes]
+  if last and last.state == state and last.clock == clock and last.viewer == viewer
+    and last.lookup == read and last.complete == sample.complete then return end
+  sample.at = math.floor(GetTime() - trace.start)
+  if #info.changes >= 8 then table.remove(info.changes, 1) end
+  info.changes[#info.changes + 1] = sample
+  if clock or not info.display or not info.display.clock then info.display = sample end
+end
+
+local function PrintDebuffTrace(trace, brief)
+  if not trace then return end
+  local spells, castSeen = {}, false
+  for id in pairs(trace.spells) do
+    spells[#spells + 1] = id
+    if trace.casts[id] then castSeen = true end
+  end
+  table.sort(spells)
+  local written = 0
+  for _, id in ipairs(spells) do
+    if not brief or (written < 3 and (not castSeen or trace.casts[id])) then
+      local info = trace.spells[id]
+      for _, sample in ipairs(brief and { info.display } or info.changes) do
+        local description = stateLabels[sample.state] or sample.state
+        local details = timeLabels[sample.clock] or sample.viewer
+        if not brief then
+          details = ("%s, %s, поиск по ID %s, полный список %s"):format(sample.viewer,
+            timeLabels[sample.clock] or "таймер не запрошен", sample.lookup, sample.complete and "да" or "нет")
+        end
+        ns.Print(("%s (%d), +%d с — %s, %s"):format(C_Spell.GetSpellName(id) or id, id, sample.at, description, details))
+      end
+      written = written + 1
+    end
+  end
+  if trace.blocked then ns.Print("WoW заблокировал вызов HexHUD — " .. trace.blocked) end
+end
+
 function ns.InitActionAuras()
   if not GetActionInfo or not (UA.GetUnitAuras or UA.GetAuraDataBySpellName or UA.GetAuraDataByIndex or UA.GetUnitAuraInstanceIDs) then return end
   local _, desktopBars = ns.DesktopBarOptions(1)
   local found, visited = {}, {}
   local catalogDirty, warmSlots, nextSnapshot = true, true, 0
+  local trace
   local function WarmSlots()
     for _, set in ipairs({ "none", "friend", "enemy" }) do
       for _, layer in ipairs({ "base", "L", "R", "LR" }) do
@@ -571,10 +651,17 @@ function ns.InitActionAuras()
       if id and found[id] == nil then
         local match, reason = MatchAura(id, buffs, debuffs)
         found[id] = match or false
-        if snapshot then
-          snapshot.spells[id] = reason or (match == missing and "missing")
+        UpdateAuraArt(art, match)
+        if snapshot or (trace and debuffs) then
+          local state = reason or (match == missing and "missing")
             or ((match.absentIfInactive or match.indicator) and "viewerState") or (match.native and "viewerAura") or "aura"
+          if snapshot then snapshot.spells[id] = state end
+          if trace and debuffs and (ns.db.actionAuraKinds[id] == "debuff" or warlockDebuffs[id]
+            or warlockDebuffs[C_Spell.GetSpellName(id)] or (catalog[id] and catalog[id].kind == "debuff")) then
+            RecordDebuff(trace, id, state, art.timeSource)
+          end
         end
+        return
       elseif restricted and snapshot and not id then
         snapshot.unresolvedSlots[slot] = true
       end
@@ -651,18 +738,28 @@ function ns.InitActionAuras()
   end
   ns.On("PLAYER_REGEN_DISABLED", function()
     wipe(ns.db.actionAuraCombat)
+    trace = { start = GetTime(), spells = {}, casts = {} }
+    ns.db.actionAuraTrace = trace
     nextSnapshot = 0
     RefreshAll()
   end)
-  ns.On("PLAYER_REGEN_ENABLED", RefreshAll)
+  ns.On("UNIT_SPELLCAST_SUCCEEDED", function(event, unit, castGUID, spell)
+    if trace and Plain(unit) and unit == "player" and Number(spell) then trace.casts[spell] = true end
+  end)
+  ns.RecordAuraBlock = function(func)
+    if trace and Plain(func) and type(func) == "string" then trace.blocked = func end
+  end
+  ns.On("PLAYER_REGEN_ENABLED", function()
+    RefreshAll()
+    if ns.db.auraAutoReport then PrintDebuffTrace(trace, true) end
+    trace = nil
+  end)
   C_Timer.NewTicker(0.2, Update)
   Update()
 end
 
 function ns.PrintAuraCombat()
-  local labels = { aura = "эффект есть", viewerAura = "эффект есть (панель Blizzard)", missing = "отсутствует",
-    viewerState = "индикатор Blizzard", unreadable = "данные недоступны", unclassified = "тип эффекта неизвестен",
-    noTarget = "нет подходящей цели" }
+  PrintDebuffTrace(ns.db.actionAuraTrace, false)
   local contexts = { self = "на себе", friend = "союзник", enemy = "противник" }
   if not next(ns.db.actionAuraCombat) then ns.Print("Ещё нет записи о подсветке в бою."); return end
   for _, key in ipairs({ "self", "friend", "enemy" }) do
@@ -672,7 +769,7 @@ function ns.PrintAuraCombat()
       local lines = {}
       for spell, state in pairs(snapshot.spells) do
         local name = C_Spell.GetSpellName(spell) or tostring(spell)
-        lines[#lines + 1] = name .. " (" .. spell .. ") — " .. labels[state]
+        lines[#lines + 1] = name .. " (" .. spell .. ") — " .. stateLabels[state]
       end
       table.sort(lines)
       for _, line in ipairs(lines) do print(line) end

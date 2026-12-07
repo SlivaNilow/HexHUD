@@ -73,6 +73,7 @@ ns.defaults = {
   resourceGlow = {},
   actionAuraKinds = {},
   actionAuraCombat = {},
+  auraAutoReport = true,
   consumableActionBar = 0, -- native action bar with the placement button (0 = off)
   mapButtonTray = true, -- collect addon buttons next to the minimap
   mapButtonAngles = {}, -- angles around the minimap rim, in radians

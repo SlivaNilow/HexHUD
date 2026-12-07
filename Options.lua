@@ -251,6 +251,14 @@ local function BuildGeneral(page)
   ModuleRows(right, -267, { "skinBars" })
   Toggle(page, right, -294, "Фон чата", "hideChatBg", "chatbg", nil, true)
   Toggle(page, right, -321, "Скрыть полосы опыта и репутации", "xpBar", "xpbar", "hide")
+  if ns.PrintAuraCombat then
+    Section(right, -357, "Диагностика эффектов")
+    Check(page, right, -378, "Отчёт после боя", function() return ns.db.auraAutoReport end,
+      function(checked) ns.db.auraAutoReport = checked end)
+    local report = Button(page, "Отчёт за последний бой", 205)
+    report:SetPoint("TOPLEFT", right, -411)
+    report:SetScript("OnClick", function() ns.PrintAuraCombat() end)
+  end
 end
 
 local function CustomGamepadPanelsEnabled()

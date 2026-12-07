@@ -320,6 +320,7 @@ end
 for _, e in ipairs({ "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED" }) do
   ns.On(e, function(event, addon, func)
     if addon ~= ADDON then return end
+    if ns.RecordAuraBlock then ns.RecordAuraBlock(func) end
     local stack = debugstack(2, 70, 15) or ""
     local reportSaved = not ns.isRetail and type(func) == "string"
       and func:find("SetPreferredGamepadInteractTarget", 1, true) and SaveGamepadFailure(event, func, stack)
