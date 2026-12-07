@@ -128,6 +128,7 @@ local english = {
   ["Одна панель"] = "Single panel",
   ["Матрица 4×8"] = "4×8 matrix",
   ["Панели крестом"] = "Cross layout",
+  ["База сверху"] = "Base above",
   ["Скрыть верхние значки LB и RB"] = "Hide the upper LB and RB icons",
   ["Масштаб панели геймпада"] = "Gamepad bar scale",
   ["Без цели"] = "No Target",

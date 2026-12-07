@@ -283,9 +283,10 @@ local function BuildGamepad(page)
     end)
   Text(page, "Раскладка панели"):SetPoint("TOPLEFT", 0, -54)
   for _, choice in ipairs({
-    { "single", "Одна панель", 135, 112 },
-    { "matrix", "Матрица 4×8", 254, 112 },
-    { "cross", "Панели крестом", 373, 136 },
+    { "single", "Одна панель", 118, 89 },
+    { "matrix", "Матрица 4×8", 212, 87 },
+    { "cross", "Панели крестом", 304, 109 },
+    { "raised", "База сверху", 418, 96 },
   }) do
     local layout = choice[1]
     local button = Button(page, choice[2], choice[4])

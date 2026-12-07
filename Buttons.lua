@@ -109,6 +109,7 @@ local FULL_LAYERS = {
 local DIAMOND_X, DIAMOND_Y = { -0.83, 0, 0.83, 0 }, { 0, 0.48, 0, -0.48 }
 local CROSS_PAIR_X = 1.39
 local CROSS_PAIR_DISTANCE = 2 * CROSS_PAIR_X * FULL_SIZE
+local LOWER_PANEL_STEP = (2 * (CROSS_PAIR_X + DIAMOND_X[3]) + 1) * FULL_SIZE + 4
 local panelAnchor
 local pageLabel
 
@@ -734,6 +735,7 @@ end
 
 local function PlaceFullRows()
   local matrix = panelLayout == "matrix"
+  local raised = panelLayout == "raised"
   local step = FULL_SIZE + 3
   for i, definition in ipairs(FULL_LAYERS) do
     local layer, _, crossX, crossY = unpack(definition)
@@ -741,6 +743,9 @@ local function PlaceFullRows()
     local x, y = 0, 0
     if matrix then
       y = (2.5 - i) * step
+    elseif raised then
+      if layer == "L" then x = -LOWER_PANEL_STEP elseif layer == "R" then x = LOWER_PANEL_STEP end
+      y = (layer == "base" and 0.43 or -0.43) * CROSS_PAIR_DISTANCE
     else
       x = crossX * CROSS_PAIR_DISTANCE
       y = crossY * CROSS_PAIR_DISTANCE
@@ -750,7 +755,7 @@ local function PlaceFullRows()
     row.label:ClearAllPoints()
     if matrix then
       row.label:SetPoint("CENTER", row.frame, "CENTER")
-    elseif layer == "LR" then
+    elseif layer == "LR" or (raised and layer ~= "base") then
       row.label:SetPoint("TOP", row.frame, "CENTER", 0, -FULL_SIZE)
     else
       row.label:SetPoint("BOTTOM", row.frame, "CENTER", 0, FULL_SIZE)
@@ -776,7 +781,7 @@ function ns.ApplyGamepadPanelLayout()
   if not fullFrame or InCombatLockdown() then return end
   if HexHUDOptions and HexHUDOptions:IsShown() then return end
   local desired = ns.db.gamepadPanelLayout
-  if desired ~= "matrix" and desired ~= "cross" then desired = "single" end
+  if desired ~= "matrix" and desired ~= "cross" and desired ~= "raised" then desired = "single" end
   if desired == panelLayout then return end
   panelLayout = desired
   if desired ~= "single" then PlaceFullRows() end
@@ -893,6 +898,9 @@ end
 local function ElementPos(e)
   local p = Spots()[e.id]
   if type(p) == "table" and p.x and p.y then return p.x, p.y end
+  if panelLayout == "raised" then
+    return e.x < 0 and -LOWER_PANEL_STEP or LOWER_PANEL_STEP, FULL_SIZE - CLASS_OFFSET_Y
+  end
   if panelLayout ~= "single" then
     return e.x < 0 and -193 or 193, -56 - CLASS_OFFSET_Y
   end
