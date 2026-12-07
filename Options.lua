@@ -285,7 +285,7 @@ local function BuildGamepad(page)
   for _, choice in ipairs({
     { "single", "Одна панель", 135, 112 },
     { "matrix", "Матрица 4×8", 254, 112 },
-    { "cross", "Компактный крест", 373, 136 },
+    { "cross", "Панели крестом", 373, 136 },
   }) do
     local layout = choice[1]
     local button = Button(page, choice[2], choice[4])

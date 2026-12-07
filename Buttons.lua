@@ -98,12 +98,11 @@ local PlaceLayers
 local fullRows = {}
 local panelLayout = "single"
 local FULL_SIZE = 34
-local FULL_LAYERS = { { "base", "База" }, { "L", "L2" }, { "R", "R2" }, { "LR", "L2+R2" } }
+-- Each entry gives the layer, its caption, and its position in the D-pad diamond.
+local FULL_LAYERS = { { "base", "База", 2 }, { "L", "L2", 1 }, { "R", "R2", 3 }, { "LR", "L2+R2", 4 } }
 local DIAMOND_X, DIAMOND_Y = { -0.83, 0, 0.83, 0 }, { 0, 0.48, 0, -0.48 }
 local CROSS_PAIR_X = 1.39
--- The inner tips of the two side panels face each other with a small gap.
-local CROSS_SIDE_X = CROSS_PAIR_X + DIAMOND_X[3] + 0.55
-local CROSS_ROW_Y = 1.95
+local CROSS_PANEL_STEP = 3.86 * FULL_SIZE
 local panelAnchor
 local pageLabel
 
@@ -731,16 +730,14 @@ local function PlaceFullRows()
   local matrix = panelLayout == "matrix"
   local step = FULL_SIZE + 3
   for i, definition in ipairs(FULL_LAYERS) do
-    local layer = definition[1]
+    local layer, _, direction = unpack(definition)
     local row = fullRows[layer]
-    local wing = layer == "L" or layer == "R"
     local x, y = 0, 0
     if matrix then
       y = (2.5 - i) * step
-    elseif wing then
-      x = (layer == "L" and -CROSS_SIDE_X or CROSS_SIDE_X) * FULL_SIZE
     else
-      y = (layer == "base" and CROSS_ROW_Y or -CROSS_ROW_Y) * FULL_SIZE
+      x = DIAMOND_X[direction] * CROSS_PANEL_STEP
+      y = DIAMOND_Y[direction] * CROSS_PANEL_STEP
     end
     row.frame:ClearAllPoints()
     row.frame:SetPoint("CENTER", fullFrame, "CENTER", x, y)
