@@ -19,71 +19,9 @@ end
 
 local function DB() return ns.db and ns.db.hide or {} end
 
--- not while the honeycomb could not follow it (Buttons.lua sets ns.mirrorFailed)
-ns.HideRegister("GamepadMainActionBarFrame", function() return DB().gamepadBar and not ns.mirrorFailed end)
-ns.HideRegister("PlayerFrame", function() return ns.db.units and DB().unitFrames end)
-ns.HideRegister("TargetFrame", function() return ns.db.units and DB().unitFrames end)
--- the pet frame is a child of the player frame, but Edit Mode can move it on its own (then the player frame's
--- alpha no longer reaches it); only while HexHUD shows its own pet portrait
-ns.HideRegister("PetFrame", function() return ns.db.units and DB().unitFrames and ns.db.pet end)
--- the party frames, while HexHUD draws its own (Party.lua: not when they are raid-style)
-ns.HideRegister("PartyFrame", function() return ns.PartyFramesWanted and ns.PartyFramesWanted() or false end)
-ns.HideRegister("PlayerCastingBarFrame", function() return ns.db.castBar and DB().castBar end)
-ns.HideRegister("OverlayPlayerCastingBarFrame", function() return ns.db.castBar and DB().castBar end)
 -- XP bars: the modern manager, and the older names in case this client still uses them (missing ones are skipped)
 for _, name in ipairs({ "StatusTrackingBarManager", "MainMenuExpBar", "MainMenuBarMaxLevelBar", "ReputationWatchBar" }) do
-  ns.HideRegister(name, function() return _G.HexHUDMap and ns.db.xpRing and DB().xpBar end)
-end
-
--- Transparent frames still take the mouse at their old spots. While the player / target frames are
--- transparent their mouse is turned off too (the pet frame is a child of the player frame and goes with it),
--- the way EllesmereUI does it; HexHUD's own portraits take those clicks. Out of combat only (they are secure
--- unit buttons); turned back on when the option is turned off.
-local MOUSE = { PlayerFrame = { "PlayerFrame", "PetFrame" }, TargetFrame = { "TargetFrame" },
-  PartyFrame = { "PartyFrame", "PartyMemberFrame1", "PartyMemberFrame2", "PartyMemberFrame3", "PartyMemberFrame4" } }
-local mouseOff = {}  -- frame -> true while HexHUD has its mouse off
-local mousePending
-
-local function SetMouse(f, off)
-  if type(f) ~= "table" or not f.EnableMouse or (f.IsForbidden and f:IsForbidden()) then return end
-  if off and not mouseOff[f] then
-    if f:IsMouseEnabled() then
-      f:EnableMouse(false)
-      mouseOff[f] = true
-    end
-  elseif not off and mouseOff[f] then
-    f:EnableMouse(true)
-    mouseOff[f] = nil
-  end
-end
-
-local function ApplyMouse()
-  if InCombatLockdown() then
-    mousePending = true
-    return
-  end
-  mousePending = nil
-  for owner, names in pairs(MOUSE) do
-    local f = _G[owner]
-    local off = false
-    for _, a in ipairs(active) do if a == f then off = true end end
-    for _, name in ipairs(names) do
-      local frame = _G[name]
-      SetMouse(frame, off)
-      -- the party frame's members are fields, not globals, on newer clients
-      if name == "PartyFrame" and type(frame) == "table" then
-        for i = 1, 4 do SetMouse(frame["MemberFrame" .. i], off) end
-      end
-      -- their health and mana bars show text on hover: no hover either while transparent
-      if type(frame) == "table" then
-        for _, bar in ipairs({ frame.healthbar, frame.manabar }) do
-          if type(bar) == "table" and bar.SetMouseMotionEnabled then
-            pcall(bar.SetMouseMotionEnabled, bar, not off)
-          end
-        end
-      end
-    end
-  end
+  ns.HideRegister(name, function() return DB().xpBar end)
 end
 
 -- Recomputes which frames are transparent; frames that no longer should be get their alpha back.
@@ -101,7 +39,6 @@ function ns.ApplyHider()
       end
     end
   end
-  ApplyMouse()
 end
 
 local enforcer = CreateFrame("Frame")
@@ -233,11 +170,45 @@ local function InitChatAndQuests()
   C_Timer.After(3, ns.ApplyChatBg)
 end
 
+local actionBarFrames = {}
+local function RegisterActionBar(frame)
+  if not frame or actionBarFrames[frame] or (frame.IsForbidden and frame:IsForbidden()) then return end
+  actionBarFrames[frame] = true
+  local nativeAlpha, appliedAlpha
+  ns.FadeRegister("actionbars", frame, function(alpha)
+    if frame.IsForbidden and frame:IsForbidden() then return end
+    if not frame:IsVisible() then alpha = 1 end
+    if alpha == 1 and not appliedAlpha then return end
+
+    local current = frame:GetAlpha()
+    if issecretvalue and issecretvalue(current) then return end
+    if current ~= appliedAlpha then nativeAlpha = current end
+    local desired = nativeAlpha * alpha
+    if math.abs(current - desired) > 0.002 then
+      frame:SetAlpha(desired)
+      current = frame:GetAlpha()
+    end
+    -- Remember the alpha the frame actually stored, including any client rounding.
+    appliedAlpha = alpha < 1 and current or nil
+  end)
+end
+
+local function RegisterActionBars()
+  local _, bars = ns.DesktopBarOptions(1)
+  for _, bar in ipairs(bars) do RegisterActionBar(_G[bar[5]]) end
+  if not ns.isRetail then RegisterActionBar(_G.GamepadMainActionBarFrame) end
+end
+
 function ns.InitHider()
   ns.ApplyHider()
   -- some of these frames are created later (load-on-demand UI, connecting a controller)
   ns.On("PLAYER_ENTERING_WORLD", ns.ApplyHider)
-  ns.On("PLAYER_REGEN_ENABLED", function() if mousePending then ApplyMouse() end end)
   C_Timer.After(3, ns.ApplyHider)
   InitChatAndQuests()
+  ns.FadeForce("actionbars", ns.IsLayoutEditing)
+  RegisterActionBars()
+  ns.On("PLAYER_ENTERING_WORLD", RegisterActionBars)
+  ns.On("ADDON_LOADED", function(_, name)
+    if name == "Blizzard_GamepadActionBars" then RegisterActionBars() end
+  end)
 end

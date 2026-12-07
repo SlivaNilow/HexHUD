@@ -1,0 +1,31 @@
+## Interface: 120105, 120107
+## Title: |cffffc54dHex|rHUD Retail (local preview)
+## Notes: HexHUD's keyboard and mouse HUD for Retail. Local development build.
+## Author: SLCode
+## X-License: MIT
+## Version: 0.1.0
+## IconTexture: Interface\AddOns\HexHUDRetail\Media\hex
+## Category: Action Bars
+## OptionalDeps: EllesmereUI, EllesmereUIChat, EllesmereUIQuestTracker, EllesmereUIActionBars
+## SavedVariables: HexHUDRetailDB
+
+Core.lua
+Layout.lua
+Hider.lua
+Buttons.lua
+Units.lua
+Party.lua
+Auras.lua
+DesktopBars.lua
+BarSkin.lua
+DesktopChrome.lua
+PlateSkin.lua
+Consumables.lua
+JunkSale.lua
+Minimap.lua
+CastBar.lua
+Config.lua
+OptionsLocale.lua
+Options.lua
+MapButtons.lua
+Ellesmere.lua

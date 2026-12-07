@@ -2,7 +2,7 @@ local _, ns = ...
 
 local launcher, panel, empty
 local buttons, records = {}, {}
-local legacyLauncher, legacyPanel
+local legacyLauncher
 local scanQueued, scanAfterCombat
 local COLS, GAP, PAD = 5, 5, 8
 local isSecret = _G.issecretvalue or function() return false end
@@ -196,14 +196,12 @@ local function UseLegacyPanel()
   local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or _G.IsAddOnLoaded
   if not main and not (isLoaded and isLoaded("MinimapButtons")) then return false end
   if main and main ~= legacyLauncher then
+    if legacyLauncher then ns.FadeUnregister("minimap", legacyLauncher) end
     legacyLauncher = main
-    ns.FadeRegister("mapbuttons", main)
-  end
-  local oldPanel = _G.MinimapButtonsPanel
-  if oldPanel and oldPanel ~= legacyPanel then
-    legacyPanel = oldPanel
-    -- The external panel already inherits alpha from its launcher. Register its hover area.
-    ns.FadeRegister("mapbuttons", oldPanel, function() end)
+    -- A standalone launcher needs the fade applied directly. Descendants inherit it.
+    local parent = main:GetParent()
+    while parent and parent ~= MinimapCluster do parent = parent:GetParent() end
+    if not parent then ns.FadeRegister("minimap", main) end
   end
   if launcher then
     launcher:Hide()
@@ -251,19 +249,12 @@ local function QueueScan()
 end
 
 local function CreateTray()
-  local map = _G.HexHUDMap
-  local parent = map and ns.root or UIParent
-  local controls = ns.L.mapControls
-  local size = controls.size
-  launcher = CreateFrame("Button", "HexHUDAddonTrayButton", parent)
+  local parent = MinimapCluster or UIParent
+  local size = ns.L.mapControls.size
+  launcher = CreateFrame("Button", "HexHUDAddonTrayButton", Minimap)
   launcher:SetSize(size, size)
-  launcher:SetFrameStrata("HIGH")
   launcher:EnableMouse(true)
-  if map then
-    launcher:SetPoint("CENTER", map, "CENTER", -ns.L.mapR * controls.x, ns.L.mapR * controls.y)
-  else
-    launcher:SetPoint("CENTER", Minimap, "TOPRIGHT", -12, -12)
-  end
+  ns.RegisterMinimapButtonDrag(launcher, "tray", -120)
   ns.Tex(launcher, "BACKGROUND", "hex", size, size, 0.06, 0.07, 0.10, 1)
   ns.Tex(launcher, "OVERLAY", ns.HexBorder(size), size, size, 1, 0.77, 0.3)
   ns.Tex(launcher, "HIGHLIGHT", "hex", size, size, 1, 0.77, 0.3, 0.18, "ADD")
@@ -280,13 +271,7 @@ local function CreateTray()
   panel:SetSize(176, 30)
   panel:SetFrameStrata("HIGH")
   panel:SetClampedToScreen(true)
-  if map and ns.mapInCorner then
-    panel:SetPoint("TOP", map, "BOTTOM", 0, -8)
-  elseif map then
-    panel:SetPoint("BOTTOM", map, "CENTER", 0, ns.L.cast.y + ns.L.cast.h / 2 + 8)
-  else
-    panel:SetPoint("TOP", Minimap, "BOTTOM", 0, -6)
-  end
+  panel:SetPoint("TOP", Minimap, "BOTTOM", 0, -8)
   panel:Hide()
 
   -- Some addon artwork draws in its original strata. Keep the backdrop behind it.
@@ -301,14 +286,10 @@ local function CreateTray()
   empty = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   empty:SetPoint("CENTER")
   empty:SetText("Нет значков аддонов")
-  ns.FadeRegister("mapbuttons", launcher)
-  ns.FadeRegister("mapbuttons", panel, function(alpha)
-    panel:SetAlpha(alpha)
-    backdrop:SetAlpha(alpha)
-  end)
 
   launcher:RegisterForClicks("LeftButtonUp")
   launcher:SetScript("OnClick", function()
+    if ns.IsLayoutEditing() then return end
     if panel:IsShown() then
       panel:Hide()
     else
@@ -316,15 +297,13 @@ local function CreateTray()
       if not launcher:IsShown() then return end
       panel:Show()
       RefreshPanel()
-      ns.FadePulse("mapbuttons")
-      ns.UpdateFade()
     end
   end)
   launcher:SetScript("OnEnter", function(self)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Значки аддонов")
-    GameTooltip:AddLine("Прозрачность — H → Видимость → Кнопки миникарты", 0.85, 0.88, 0.95)
+    GameTooltip:SetText(ns.OptionsText("Значки аддонов"))
+    GameTooltip:AddLine(ns.OptionsText("Перетащи ЛКМ, чтобы переместить кнопку"), 0.85, 0.88, 0.95)
     GameTooltip:Show()
   end)
   launcher:SetScript("OnLeave", function()

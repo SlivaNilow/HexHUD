@@ -1,10 +1,6 @@
--- The honeycomb: eight hexagons that show what the game's own gamepad action bar shows right now.
+-- Hexagon artwork on the native gamepad bar.
 --
--- The honeycomb binds nothing (the optional button engine, Engine.lua, is where HexHUD binds keys). The game
--- keeps every gamepad button: its L2 / R2 layers, its pages, the targeting
--- bars on L1 / R1, and the fixed actions on the face buttons of its top bar (X interact / loot, Y target menu,
--- B back, A jump). We only read its frames and draw them as hexagons. For the mouse, each hex is also a
--- secure action button that casts the slot it shows (see SyncClick).
+-- The game keeps its gamepad buttons, layers, pages and targeting controls. HexHUD changes their art.
 --
 -- What we read (Blizzard_GamepadActionBars, build 1.60.1):
 --   GamepadMainActionBarFrame.PageUnit.activeBar     the bar the game uses right now (top / left / right /
@@ -13,25 +9,10 @@
 --   bar.Left.ActionButton1-4   D-pad left, up, right, down
 --   bar.Right.ActionButton1-4  X, Y, B, A (Square, Triangle, Circle, Cross)
 --   button.action              the action slot on pageable bars (we ask the action API about it ourselves)
---   button.icon / .SpecialActionIcon / :GetButtonState()   on the other bars, and to flash on a press
--- Reading frames and fields never taints anything; we never write into them and never call their methods
--- that change state.
 
 local _, ns = ...
-local L, root = ns.L, ns.root
-
 local CAB = C_ActionBar or {}
-local function api(name) return _G[name] or CAB[name] end
-local GetActionTexture = api("GetActionTexture")
-local HasAction = api("HasAction")
-local IsUsableAction = api("IsUsableAction")
-local IsActionInRange = api("IsActionInRange")
-local IsCurrentAction = api("IsCurrentAction")
-local IsAutoRepeatAction = api("IsAutoRepeatAction")
-local GetActionDisplayCount = api("GetActionDisplayCount")
-local GetActionInfo = api("GetActionInfo")
-local GetSpellPowerCost = (C_Spell and C_Spell.GetSpellPowerCost) or _G.GetSpellPowerCost
-local IsSpellOverlayed = (C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed) or _G.IsSpellOverlayed
+local GetActionInfo = _G.GetActionInfo or CAB.GetActionInfo
 
 -- index = the game's GAMEPADACTIONBUTTON number (Blizzard_GamepadActionBars/Bindings.xml)
 local SLOTS = {
@@ -45,22 +26,6 @@ local SLOTS = {
   { side = 1, pos = "down", group = "Right", n = 4, face = "A" },
 }
 ns.SLOTS = SLOTS
-
-local FACE = {
-  xbox = {
-    A = { text = "A", 0.38, 0.85, 0.33 }, B = { text = "B", 0.95, 0.30, 0.30 },
-    X = { text = "X", 0.25, 0.55, 1.00 }, Y = { text = "Y", 1.00, 0.82, 0.20 },
-  },
-  ps = {
-    A = { tex = "glyph_cross", 0.45, 0.60, 1.00 }, B = { tex = "glyph_circle", 1.00, 0.35, 0.40 },
-    X = { tex = "glyph_square", 1.00, 0.50, 0.85 }, Y = { tex = "glyph_triangle", 0.30, 0.90, 0.70 },
-  },
-}
-
-local hexes = {}     -- our eight hexes, by SLOTS index
-local cluster        -- holds all of them; fades as "Action buttons"
-local vis            -- inside cluster: visible only while the game's gamepad bar is (see SetVisible)
-local pageLabel
 
 -- ---------- the game's gamepad bar ----------
 
@@ -76,9 +41,11 @@ end
 
 local function ButtonSlot(btn)
   local slot = btn.action
+  if issecretvalue and issecretvalue(slot) then return end
   if type(slot) == "number" and slot > 0 then return slot end
   if btn.GetAttribute then
     slot = btn:GetAttribute("action")
+    if issecretvalue and issecretvalue(slot) then return end
     slot = tonumber(slot)
     if slot and slot > 0 then return slot end
   end
@@ -101,808 +68,207 @@ ns.GamepadPageUnit = PageUnit
 ns.GameButton = GameButton
 ns.ButtonSlot = ButtonSlot
 
--- ---------- controller glyphs ----------
-
-function ns.GlyphSet()
-  local g = ns.db.glyphs
-  if g == "ps" or g == "xbox" then return g end
-  local ok, style = pcall(function()
-    local state = C_GamePad.GetDeviceMappedState(C_GamePad.GetActiveDeviceID())
-    return state and state.labelStyle
-  end)
-  if ok and type(style) == "string" and style:lower():find("shape") then return "ps" end
-  return "xbox"
-end
-
--- ---------- appearance ----------
-
-local function SetGlyph(h)
-  local s, badge = h.info, h.badge
-  if s.noBadge then -- the small LB+LT / RB+RT hexes: no glyph
-    badge:SetAlpha(0)
-    return
-  end
-  local r, g, bl = 0.87, 0.9, 0.96
-  badge.text:Hide()
-  badge.tex:Hide()
-  badge.tex:SetRotation(0)
-  if s.arrow then
-    badge.tex:SetTexture(ns.MEDIA .. "glyph_arrow")
-    badge.tex:SetRotation(math.rad(s.arrow))
-    badge.tex:Show()
-  else
-    local f = FACE[ns.GlyphSet()][s.face]
-    r, g, bl = f[1], f[2], f[3]
-    if f.tex then
-      badge.tex:SetTexture(ns.MEDIA .. f.tex)
-      badge.tex:Show()
-    else
-      badge.text:SetText(f.text)
-      badge.text:Show()
-    end
-  end
-  local style = ns.db.glyphStyle
-  if style == "mono" then r, g, bl = 0.78, 0.8, 0.86 end
-  badge.tex:SetVertexColor(r, g, bl)
-  badge.text:SetTextColor(r, g, bl)
-  badge.ring:SetVertexColor(r, g, bl, style == "mono" and 0.5 or 0.9)
-  -- smaller badge: its anchor offset is in its own (scaled) units, so divide to keep it in place
-  local scale = style == "small" and 0.75 or 1
-  badge:SetScale(scale)
-  badge:ClearAllPoints()
-  badge:SetPoint("CENTER", h, "CENTER", 0, -h.size * 0.31 / scale)
-  badge:SetAlpha(style == "off" and 0 or 1)
-end
-
--- The cooldown the way the game's own action buttons work it out (ActionButton_UpdateCooldown): the action's
--- cooldown while it is active, otherwise a recharging charge. Values go straight into the cooldown widget.
--- Only if that fails (a value the client keeps secret) the duration object is tried.
--- cooldown / charge info tables as the API gives them; older tables have no isActive: then a duration counts
-local function Active(t, duration)
-  if not t then return false end
-  if t.isActive ~= nil then return t.isActive end
-  return (t[duration] or 0) > 0
-end
-
-local function ApplyCooldownInfo(cd, info, charges)
-  if Active(info, "duration") then
-    cd:SetCooldown(info.startTime, info.duration, info.modRate)
-  elseif Active(charges, "cooldownDuration") then
-    cd:SetCooldown(charges.cooldownStartTime, charges.cooldownDuration, charges.chargeModRate)
-  else
-    cd:Clear()
-  end
-end
-
-local function UpdateCooldown(h, slot)
-  local cd = h.cooldown
-  local ok = pcall(function()
-    local info = CAB.GetActionCooldown and CAB.GetActionCooldown(slot)
-    if not info and _G.GetActionCooldown then
-      local start, duration, _, modRate = _G.GetActionCooldown(slot)
-      info = { startTime = start, duration = duration, modRate = modRate }
-    end
-    ApplyCooldownInfo(cd, info, CAB.GetActionCharges and CAB.GetActionCharges(slot))
-  end)
-  if ok then return end
-  if CAB.GetActionCooldownDuration and cd.SetCooldownFromDurationObject then
-    local okDur, dur = pcall(CAB.GetActionCooldownDuration, slot)
-    if okDur and dur and pcall(cd.SetCooldownFromDurationObject, cd, dur) then return end
-  end
-  cd:Clear()
-end
-
-local function LacksSpellPower(spellID)
-  if not GetSpellPowerCost or not spellID then return false end
-  local costs = GetSpellPowerCost(spellID)
-  if not costs then return false end
-  for _, cost in ipairs(costs) do
-    local powerType, required = cost.type, cost.cost
-    if powerType and powerType >= 0 and required and required > 0
-      and (not cost.requiredAuraID or cost.requiredAuraID == 0 or cost.hasRequiredAura) then
-      -- Variable-cost spells only need their minimum to be cast.
-      if cost.minCost and cost.minCost > 0 then
-        required = math.min(required, cost.minCost)
-      end
-      if UnitPower("player", powerType) < required then return true end
-    end
-  end
-  return false
-end
-
--- Usable / out of mana / out of range: the game already works this out for its own button and tints that
--- button's icon, so the hex copies exactly that (tint and grey). Only a hex with no game button behind it
--- (an engine slot) asks the action API itself, the way the game's buttons do.
-local function UpdateUsable(h, slot)
-  local icon = h.icon
-  local source = h.btn and (h.btn.icon or h.btn.Icon)
-  local copied = source and source:IsShown() and pcall(function()
-    local r, g, b = source:GetVertexColor()
-    icon:SetVertexColor(r, g, b)
-    icon:SetDesaturated(source.IsDesaturated and source:IsDesaturated() or false)
-  end)
-  if not copied then
-    local r, g, b, grey = 1, 1, 1, false
-    pcall(function()
-      local usable, noMana = IsUsableAction(slot)
-      local inRange = IsActionInRange(slot, "target")
-      if inRange == false or inRange == 0 then
-        r, g, b = 0.8, 0.3, 0.3
-      elseif noMana then
-        r, g, b = 0.5, 0.5, 1
-      elseif not usable then
-        r, g, b, grey = 0.4, 0.4, 0.4, true
-      end
-    end)
-    icon:SetVertexColor(r, g, b)
-    icon:SetDesaturated(grey)
-  end
-  local activeOK = pcall(function()
-    h.active:SetShown(IsCurrentAction(slot) or IsAutoRepeatAction(slot))
-  end)
-  if not activeOK then
-    h.active:Hide()
-  end
-end
-
-local function SetProc(h, on)
-  if on then
-    h.proc:Show()
-    if not h.procAnim:IsPlaying() then h.procAnim:Play() end
-  else
-    h.procAnim:Stop()
-    h.proc:Hide()
-  end
-end
-
-local function UpdateProc(h, slot)
-  local glow = false
-  pcall(function()
-    local kind, id = GetActionInfo(slot)
-    if kind == "spell" and id and IsSpellOverlayed then glow = IsSpellOverlayed(id) and true or false end
-  end)
-  SetProc(h, glow)
-end
-
-local function CopyTexture(dst, src)
-  local atlas = src.GetAtlas and src:GetAtlas()
-  if atlas then
-    dst:SetAtlas(atlas, false)
-    dst:SetTexCoord(0, 1, 0, 1)
-  else
-    dst:SetTexture(src:GetTexture())
-    dst:SetTexCoord(src:GetTexCoord())
-  end
-end
-
-local function ClearHex(h)
-  h.icon:Hide()
-  h.cooldown:Clear()
-  h.count:SetText("")
-  h.active:Hide()
-  SetProc(h, false)
-end
-
--- An action slot of the game's pageable bars: everything from the action API.
-local function ShowSlot(h, slot)
-  local occupied = (HasAction or GetActionInfo)(slot)
-  if not occupied or occupied == 0 then
-    ClearHex(h)
-    return
-  end
-  local texture = GetActionTexture(slot)
-  if not texture then
-    ClearHex(h)
-    return
-  end
-  h.icon:SetTexture(texture)
-  h.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-  h.icon:Show()
-  h.count:SetText("")
-  pcall(function() h.count:SetText(GetActionDisplayCount(slot) or "") end)
-  UpdateCooldown(h, slot)
-  UpdateUsable(h, slot)
-  UpdateProc(h, slot)
-  return true
-end
-
--- Anything else (targeting, possess and stance bars, special icons): copy what the game's button draws.
-local function ShowCopy(h, btn, special, slot)
-  h.count:SetText("")
-  h.active:Hide()
-  SetProc(h, false)
-  local src = special or btn.icon or btn.Icon
-  if not (src and src:IsShown() and (src:GetTexture() or (src.GetAtlas and src:GetAtlas()))) then
-    ClearHex(h)
-    return
-  end
-  CopyTexture(h.icon, src)
-  h.icon:SetVertexColor(1, 1, 1)
-  h.icon:SetDesaturated((src.IsDesaturated and src:IsDesaturated()) or btn:GetAlpha() < 0.9)
-  h.icon:Show()
-  if not special then
-    local matchesOK, matches = pcall(function()
-      local occupied = slot and (HasAction or GetActionInfo)(slot)
-      local texture = occupied and occupied ~= 0 and GetActionTexture(slot)
-      return texture and texture == src:GetTexture()
-    end)
-    if matchesOK and matches then
-      UpdateUsable(h, slot)
-    else
-      local costOK, lacksPower = pcall(function()
-        return LacksSpellPower(btn.spellID or (btn.GetAttribute and btn:GetAttribute("spell")))
-      end)
-      if costOK and lacksPower then
-        h.icon:SetVertexColor(0.55, 0.55, 0.55)
-        h.icon:SetDesaturated(true)
-      end
-    end
-  end
-  -- the cooldown, worked out as the game's button does it: by its spell (stance, possess and flyout buttons
-  -- carry a spellID), else by its action slot; only failing both, read off the game's cooldown widget
-  local spellID = btn.spellID
-  if not spellID and slot then
-    UpdateCooldown(h, slot)
-    return
-  end
-  local ok = pcall(function()
-    if spellID and C_Spell and C_Spell.GetSpellCooldown then
-      ApplyCooldownInfo(h.cooldown, C_Spell.GetSpellCooldown(spellID),
-        C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(spellID))
-      return
-    end
-    local start, duration = btn.cooldown:GetCooldownTimes()
-    if start and duration and duration > 0 then
-      h.cooldown:SetCooldown(start / 1000, duration / 1000)
-    else
-      h.cooldown:Clear()
-    end
-  end)
-  if not ok then h.cooldown:Clear() end
-end
-
--- ---------- mouse clicks ----------
--- Each hex is a secure action button for the mouse only (no key is ever bound to it). It casts the action
--- slot the hex shows, if it shows one of the game's pageable slots; on everything else (the fixed LOOT / MENU
--- / BACK / JUMP buttons, targeting bars) a click does nothing. Attributes of a secure button cannot change in
--- combat, so a change during combat (L2 held, another page) is applied when combat ends.
-local function SyncClick(h)
-  if InCombatLockdown() or h.secureSlot == h.clickSlot then return end
-  h.secureSlot = h.clickSlot
-  if h.clickSlot then
-    h:SetAttribute("type", "action")
-    h:SetAttribute("action", h.clickSlot)
-  else
-    h:SetAttribute("type", "macro") -- empty macro: does nothing
-    h:SetAttribute("action", nil)
-  end
-end
-
--- What hex h should show for the game's button btn on bar (layer = BarLayer). Full redraw.
-local function UpdateHex(h)
-  if h.eslot then -- a slot of HexHUD's button engine (Engine.lua)
-    h.actionSlot, h.clickSlot = nil, nil
-    if ShowSlot(h, h.eslot) then h.actionSlot, h.clickSlot = h.eslot, h.eslot end
-    SyncClick(h)
-    return
-  end
-  if h.sbtn then -- an engine key set to one of the game's standard actions: that game button's look
-    h.actionSlot, h.clickSlot = nil, nil
-    local icon = h.sbtn.SpecialActionIcon
-    ShowCopy(h, h.sbtn, icon and icon:IsShown() and icon or nil)
-    SyncClick(h)
-    return
-  end
-  local btn, layer, bar = h.btn, h.layer, h.bar
-  h.actionSlot = nil
-  h.clickSlot = nil
-  if not btn then
-    ClearHex(h)
-  else
-    local special = btn.SpecialActionIcon
-    special = special and special:IsShown() and special or nil
-    local slot = ButtonSlot(btn)
-    if layer == 1 and h.info.face then
-      ShowCopy(h, btn, special)
-    elseif type(layer) == "number" then
-      -- Regular layers display only assigned actions. Their template can retain other textures.
-      if not slot then
-        ClearHex(h)
-      elseif ShowSlot(h, slot) then
-        h.actionSlot = slot
-        if bar.supportsActionButtonPaging then h.clickSlot = slot end
-      end
-    elseif special then
-      ShowCopy(h, btn, special)
-    elseif bar.supportsActionButtonPaging and slot then
-      if ShowSlot(h, slot) then h.actionSlot, h.clickSlot = slot, slot end
-    else
-      ShowCopy(h, btn, nil, slot)
-    end
-  end
-  SyncClick(h)
-end
-
-local minis = {}     -- the LB+LT / RB+RT hexes, see below
-
-local function UpdateAll()
-  for _, h in ipairs(hexes) do UpdateHex(h) end
-end
-ns.UpdateAllButtons = UpdateAll
-
--- Border colors for the game's current layer.
-local function SetLayerVisual(layer)
-  local c = ns.LAYER_COLORS[layer] or ns.LAYER_COLORS.other
-  for _, h in ipairs(hexes) do
-    h.border:SetVertexColor(c[1], c[2], c[3])
-    h.glow:SetVertexColor(c[1], c[2], c[3])
-  end
-  if ns.SetMapColor then ns.SetMapColor(c) end
-end
-
--- ---------- building ----------
-
-local function CreateHex(name, info, size, parent, plain)
-  local h = CreateFrame("Button", name, parent, (not plain) and "SecureActionButtonTemplate" or nil)
-  h.info, h.size = info, size
-  h:SetSize(size, size)
-  -- mouse only: act on the release, like a normal mouse click (see SyncClick)
-  h:RegisterForClicks("AnyUp")
-  h:SetAttribute("useOnKeyDown", false)
-  h:SetAttribute("type", "macro")
-  h:SetAttribute("macrotext", "")
-  h:SetAttribute("checkselfcast", true)
-  h:SetAttribute("checkfocuscast", true)
-  h:SetScript("PostClick", function(self) self.flash:Stop(); self.flash:Play() end)
-  h:SetScript("OnEnter", function(self)
-    self.hover:Show()
-    if self.clickSlot and not GameTooltip:IsForbidden() then
-      GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetAction(self.clickSlot)
-      GameTooltip:Show()
-    end
-  end)
-  h:SetScript("OnLeave", function(self)
-    self.hover:Hide()
-    if not GameTooltip:IsForbidden() then GameTooltip:Hide() end
-  end)
-
-  h.bg = ns.Tex(h, "BACKGROUND", "hex", size, size, 0.05, 0.06, 0.09, 0.88)
-  h.proc = ns.Tex(h, "BACKGROUND", "hex_glow", size * 1.6, size * 1.6, 1, 0.82, 0.25, 1, "ADD")
-  h.proc:SetDrawLayer("BACKGROUND", -2)
-  h.proc:Hide()
-  h.procAnim = ns.AddPulse(h.proc)
-  h.glow = ns.Tex(h, "BACKGROUND", "hex_glow", size * 1.6, size * 1.6, 1, 1, 1, 0, "ADD")
-  h.glow:SetDrawLayer("BACKGROUND", -1)
-  h.flash = ns.AddFlash(h.glow)
-
-  h.icon = h:CreateTexture(nil, "ARTWORK")
-  h.icon:SetSize(size - 5, size - 5)
-  h.icon:SetPoint("CENTER")
-  h.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-  ns.Mask(h, "hex", h.icon)
-  h.icon:Hide()
-
-  h.cooldown = CreateFrame("Cooldown", "$parentCooldown", h, "CooldownFrameTemplate")
-  h.cooldown:SetAllPoints(h.icon)
-  h.cooldown:SetDrawSwipe(true)
-  h.cooldown:SetSwipeTexture(ns.MEDIA .. "hex")
-  h.cooldown:SetSwipeColor(0, 0, 0, 0.72)
-  h.cooldown:SetDrawEdge(false)
-  h.cooldown:SetDrawBling(false)
-
-  local over = CreateFrame("Frame", nil, h)
-  h.over = over
-  over:SetAllPoints()
-  over:SetFrameLevel(h.cooldown:GetFrameLevel() + 2)
-  h.sheen = ns.Tex(over, "ARTWORK", "hex_sheen", size, size, 1, 1, 1, 0.16)
-  h.inner = ns.Tex(over, "ARTWORK", "hex_inner", size, size, 1, 1, 1, 0.12)
-  h.active = ns.Tex(over, "ARTWORK", ns.HexBorder(size - 6), size - 6, size - 6, 1, 1, 1, 0.9, "ADD")
-  h.active:Hide()
-  h.pushed = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.14, "ADD")
-  h.pushed:Hide()
-  h.hover = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.08, "ADD")
-  h.hover:Hide()
-  h.border = ns.Tex(over, "OVERLAY", ns.HexBorder(size), size, size, 1, 0.77, 0.3)
-
-  h.count = over:CreateFontString(nil, "OVERLAY", size < 40 and "NumberFontNormalSmall" or "NumberFontNormal")
-  h.count:SetPoint("TOP", 0, -4)
-
-  -- glyph badge: small hex with the controller button
-  local badge = CreateFrame("Frame", nil, over)
-  badge:SetSize(18, 18)
-  badge:SetPoint("CENTER", h, "CENTER", 0, -size * 0.31)
-  badge:SetFrameLevel(over:GetFrameLevel() + 1)
-  badge.bg = ns.Tex(badge, "BACKGROUND", "hex", 18, 18, 0.02, 0.03, 0.05, 0.92)
-  badge.ring = ns.Tex(badge, "BORDER", ns.HexBorder(18), 18, 18)
-  badge.tex = ns.Tex(badge, "ARTWORK", "glyph_arrow", 11, 11)
-  badge.text = badge:CreateFontString(nil, "ARTWORK")
-  badge.text:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-  badge.text:SetPoint("CENTER", 0.5, 0)
-  h.badge = badge
-
-  SetGlyph(h)
-  return h
-end
-
--- Glyphs after a settings change or a controller change.
-function ns.ApplyButtons()
-  for _, h in ipairs(hexes) do SetGlyph(h) end
-  UpdateAll()
-end
-
--- ---------- the LB + LT / RB + RT class buttons ----------
--- The game's two class buttons (pet commands and pet spells for a pet class, a spell flyout for a few others)
--- as two small hexes near the honeycomb. Each is placed on its own: drag it while the HUD is unlocked; the
--- spots are kept per layout (each of the six layouts has room elsewhere). Display only: the game keeps them.
-
-local CLASS_DEFS = {
-  { id = "lblt", key = "LeftClassAction", label = "LB + LT", x = -262 },
-  { id = "rbrt", key = "RightClassAction", label = "RB + RT", x = 262 },
+local nativeSkin = {}
+local resourceGlows = {}
+local NATIVE_SLOT_ART = { "SlotArt", "SlotBackground", "CircleShadow", "SquareShadow" }
+local NATIVE_FOCUS_ART = { "CircleGlowFocus", "SquareGlowFocus", "CircleShadowFocus", "SquareShadowFocus" }
+local SHOULDER_ART = {
+  "LeftShoulderBackground", "LeftShoulderIcon", "RightShoulderBackground", "RightShoulderIcon",
 }
-local LAYERS_BASE_Y = L.clusterY + 82 -- their holder's base, above the honeycomb (it moves with the unit placement)
-local layersFrame
-local PlaceElement, PlaceElements -- below
-local classHexes = {}
-local layersShown, layersUnlocked
+local shoulderAlpha = {}
 
-local function LayoutKey() return ns.LayoutKey() end
-
--- default spots per layout, in HUD coordinates (the minimap's center when the map is in the middle),
--- snapped from where you placed them: map in the middle, at the map's lower corners (the same spot in all
--- three); map in the corner, in the column of the inner hexes, about 5 units from them (above in "top",
--- where the label sits in between).
-local ELEMENT_DEFAULTS = {
-  ["center:top"] = { lblt = { -92, -70 }, rbrt = { 92, -70 } },
-  ["center:middle"] = { lblt = { -92, -70 }, rbrt = { 92, -70 } },
-  ["center:bottom"] = { lblt = { -92, -70 }, rbrt = { 92, -70 } },
-  ["corner:top"] = { lblt = { -39, 9 }, rbrt = { 39, 9 } },       -- honeycomb at y -42, inner hexes x +-39
-  ["corner:middle"] = { lblt = { -31, -43 }, rbrt = { 31, -43 } }, -- honeycomb at y 0, inner hexes x +-31
-  ["corner:bottom"] = { lblt = { -39, 18 }, rbrt = { 39, 18 } },  -- honeycomb at y 61, inner hexes x +-39
-}
-
-local function PlaceLayers()
-  if not layersFrame or InCombatLockdown() then return end
-  ns.MoveAnchor(layersFrame.anchor, 0, LAYERS_BASE_Y)
-  if PlaceElements then PlaceElements() end
-end
-
--- like SetVisible: only alpha in combat, mouse switched after it
-local function SetLayersVisible(shown)
-  layersFrame:SetAlpha(shown and 1 or 0)
-  if InCombatLockdown() then return end
-  for _, h in ipairs(minis) do h:EnableMouse(shown) end
-end
-
-local function Label(parent, text, r, g, b)
-  local fs = parent:CreateFontString(nil, "OVERLAY")
-  fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-  fs:SetText(text)
-  fs:SetTextColor(r or 0.87, g or 0.9, b or 0.96)
-  return fs
-end
-
--- the class buttons have no action slot: copy what the game draws on them (the pet portrait, ...)
-local function UpdateLayers(pu)
-  for _, h in ipairs(classHexes) do
-    local btn = pu[h.classKey]
-    local alpha = layersUnlocked and 1 or 0
-    if btn and btn:IsShown() then
-      local special = btn.SpecialActionIcon
-      ShowCopy(h, btn, special and special:IsShown() and special or nil)
-      alpha = 1
-    else
-      ClearHex(h)
+function ns.ApplyGamepadShoulderArt()
+  if not ns.db.hideGamepadShoulders then
+    for texture, alpha in pairs(shoulderAlpha) do
+      local current = texture:GetAlpha()
+      if not (issecretvalue and issecretvalue(current)) and current == 0 then texture:SetAlpha(alpha) end
     end
-    if h:GetAlpha() ~= alpha then
-      h:SetAlpha(alpha)
-      if not InCombatLockdown() then h:EnableMouse(alpha == 1) end
-    end
-    local down = btn and btn.isPressed and true or false
-    if down ~= h.down then
-      h.down = down
-      h.pushed:SetShown(down)
-    end
-  end
-end
-
--- spots: db.classSpots["corner:middle"][element] = { x, y } (relative to the holder's base)
-local elements = {}
-
-local function Spots()
-  if type(ns.db.classSpots) ~= "table" then ns.db.classSpots = {} end
-  local key = LayoutKey()
-  if type(ns.db.classSpots[key]) ~= "table" then ns.db.classSpots[key] = {} end
-  return ns.db.classSpots[key]
-end
-
-local function ElementPos(e)
-  local p = Spots()[e.id]
-  if type(p) == "table" and p.x and p.y then return p.x, p.y end
-  local preset = ELEMENT_DEFAULTS[LayoutKey()]
-  preset = preset and preset[e.id]
-  if preset then return preset[1], preset[2] - (LAYERS_BASE_Y + (ns.ButtonLift() or 0)) end
-  return e.x, e.y
-end
-
-PlaceElement = function(e)
-  local x, y = ElementPos(e)
-  e.frame:ClearAllPoints()
-  e.frame:SetPoint("CENTER", layersFrame, "CENTER", x, y)
-end
-
-PlaceElements = function()
-  for _, e in ipairs(elements) do PlaceElement(e) end
-end
-
-local function CreateElementHandle(e)
-  local handle = CreateFrame("Frame", nil, root, "BackdropTemplate")
-  handle:SetFrameLevel(root:GetFrameLevel() + 70)
-  handle:SetPoint("TOPLEFT", e.frame, "TOPLEFT", -3, 3)
-  handle:SetPoint("BOTTOMRIGHT", e.frame, "BOTTOMRIGHT", 3, -3)
-  handle:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-  handle:SetBackdropColor(0.35, 0.7, 1, 0.12)
-  handle:SetBackdropBorderColor(0.35, 0.7, 1, 0.9)
-  handle:EnableMouse(true)
-  handle:Hide()
-  local text = Label(handle, e.name)
-  text:SetPoint("TOP", handle, "BOTTOM", 0, -2)
-  local drag
-  handle:SetScript("OnMouseDown", function()
-    if InCombatLockdown() then return end
-    local mx, my = GetCursorPosition()
-    local x, y = ElementPos(e)
-    drag = { mx = mx, my = my, x = x, y = y }
-  end)
-  handle:SetScript("OnUpdate", function()
-    if not drag then return end
-    if InCombatLockdown() then drag = nil return end
-    local scale = layersFrame:GetEffectiveScale()
-    local mx, my = GetCursorPosition()
-    Spots()[e.id] = {
-      x = math.floor(drag.x + (mx - drag.mx) / scale + 0.5),
-      y = math.floor(drag.y + (my - drag.my) / scale + 0.5),
-    }
-    PlaceElement(e)
-  end)
-  handle:SetScript("OnMouseUp", function() drag = nil end)
-  e.handle = handle
-end
-
-local function AddElement(id, name, frame, x, y)
-  local e = { id = id, name = name, frame = frame, x = x, y = y }
-  elements[#elements + 1] = e
-  frame.element = e
-  CreateElementHandle(e)
-  PlaceElement(e)
-  return e
-end
-
-function ns.SetLayersUnlocked(unlocked)
-  layersUnlocked = unlocked
-  for _, e in ipairs(elements) do e.handle:SetShown(unlocked) end
-  -- shown while you place them, even without the game's bar or a class button
-  for _, h in ipairs(classHexes) do if unlocked then h:SetAlpha(1) end end
-end
-
--- back to the default spots for the current layout
-function ns.ResetLayersPos()
-  if type(ns.db.classSpots) == "table" then ns.db.classSpots[LayoutKey()] = nil end
-  PlaceLayers()
-end
-
-local function CreateLayers()
-  layersFrame = CreateFrame("Frame", "HexHUDClassButtons", cluster)
-  layersFrame:SetSize(560, 64)
-  layersFrame:SetAlpha(0)
-  layersFrame.anchor = ns.AnchorForUnitPlacement(layersFrame, 0, LAYERS_BASE_Y, { actionButton = true })
-  for i, def in ipairs(CLASS_DEFS) do
-    local h = CreateHex("HexHUDClassButton" .. i, { noBadge = true }, 30, layersFrame, true)
-    h.classKey = def.key
-    -- its name under it, small and close (as the game's button prompts): it needs no room of its own
-    h.label = Label(h, def.label)
-    h.label:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-    h.label:SetPoint("TOP", h, "BOTTOM", 0, 3)
-    h:SetAlpha(0)
-    AddElement(def.id, def.label, h, def.x, -6)
-    classHexes[i] = h
-    minis[#minis + 1] = h
-  end
-  ns.OnUnitPlacement(PlaceLayers)
-  ns.On("PLAYER_REGEN_ENABLED", PlaceLayers)
-  ns.SetLayersUnlocked(not ns.db.locked)
-end
-
--- ---------- following the game (main honeycomb) ----------
-
-local lastBar, lastLayer, lastShown
-local ENGINE_KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
-local wait = 0
-
--- The honeycomb is shown while the game's gamepad bar is (not in vehicles, not without the gamepad UI).
--- The hexes are secure buttons, so their container cannot be shown or hidden in combat: it only changes its
--- alpha, and the hexes stop taking mouse clicks while hidden (that part out of combat).
-local function SetVisible(shown)
-  vis:SetAlpha(shown and 1 or 0)
-  if InCombatLockdown() then return end
-  for _, h in ipairs(hexes) do h:EnableMouse(shown) end
-end
-
-local function Follow(elapsed)
-  local pu, main = PageUnit()
-  local shown = main and main:IsShown() and pu and pu.activeBar and true or false
-  if shown ~= lastShown then
-    lastShown = shown
-    SetVisible(shown)
-  end
-  -- the class buttons: with the game's bar, or while you place them (HUD unlocked)
-  local layersOn = shown or layersUnlocked or false
-  if layersOn ~= layersShown then
-    layersShown = layersOn
-    SetLayersVisible(layersOn)
-  end
-  if not shown then return end
-
-  local bar = pu.activeBar
-  -- HexHUD's button engine (Engine.lua): its panel; a standard action shows the game's own top-bar button
-  local view = ns.EngineView and ns.EngineView()
-  local topBar = pu.actionBars and pu.actionBars.topBar
-  if view and topBar then bar = topBar end
-  -- every frame: flash a hex when its button is pressed (short taps are only a few frames long)
-  for i, h in ipairs(hexes) do
-    local down
-    if view then
-      local ok, isDown = pcall(IsKeyDown, ENGINE_KEYS[i])
-      down = ok and isDown and true or false
-    else
-      local btn = GameButton(bar, h.info)
-      down = btn and btn.GetButtonState and btn:GetButtonState() == "PUSHED" or false
-    end
-    if down ~= h.down then
-      h.down = down
-      h.pushed:SetShown(down)
-      if down then h.flash:Stop(); h.flash:Play() end
-    end
+    wipe(shoulderAlpha)
+    return
   end
 
-  -- 20 times a second: did the bar, a slot or a special icon change?
-  wait = wait - elapsed
-  if wait > 0 then return end
-  wait = 0.05
-
-  local layer = BarLayer(bar, pu)
-  if layersShown then UpdateLayers(pu) end
-  local visual = view and ns.EngineColor(view) or layer
-  if bar ~= lastBar or visual ~= lastLayer then
-    lastBar, lastLayer = bar, visual
-    SetLayerVisual(visual)
-  end
-  if view then
-    for i, h in ipairs(hexes) do
-      local special = ns.EngineSpecial(view, i)
-      local slot = ns.EngineSlot(view, i)
-      local what = special and ("special:" .. special) or (slot > 0 and slot) or "empty"
-      if special then
-        h.eslot, h.btn, h.bar, h.key = nil, nil, nil, nil
-        h.sbtn = topBar and GameButton(topBar, SLOTS[ns.ENGINE_SPECIAL_FACE[special]])
-        UpdateHex(h) -- a copied icon: it changes without events (the interact target)
-      elseif what ~= h.what then
-        h.sbtn, h.btn, h.bar, h.key = nil, nil, nil, nil
-        h.eslot = slot > 0 and slot or nil
-        UpdateHex(h)
-      end
-      h.what = what
-    end
-  else
-    for _, h in ipairs(hexes) do
-      if h.what then h.what, h.eslot, h.sbtn, h.btn = nil, nil, nil, nil end -- back from the engine: redraw
-      local btn = GameButton(bar, h.info)
-      local special = btn and btn.SpecialActionIcon
-      local slot = btn and ButtonSlot(btn)
-      local key = (special and special:IsShown()) and "special" or slot
-      if btn ~= h.btn or key ~= h.key or bar ~= h.bar then
-        h.btn, h.bar, h.layer, h.key = btn, bar, layer, key
-        UpdateHex(h)
-      elseif (layer == 1 and h.info.face) or key == "special" or not slot or not bar.supportsActionButtonPaging then
-        UpdateHex(h) -- copied icons change without events (interact target, party portraits, ...)
+  local pu = PageUnit()
+  if not pu then return end
+  for _, key in ipairs(SHOULDER_ART) do
+    local texture = pu[key]
+    if texture then
+      local alpha = texture:GetAlpha()
+      if not (issecretvalue and issecretvalue(alpha)) and alpha > 0 then
+        shoulderAlpha[texture] = alpha
+        texture:SetAlpha(0)
       end
     end
   end
+end
 
-  -- the game's page (LB + D-pad), shown when it is not page 1 or while the game's page tracker is open
-  local tracker = pu.PageTracker
-  local page = tracker and tracker.currentPage
-  if view then
-    pageLabel:SetText("") -- the engine picks the page itself; the border colour shows the panel
-  elseif page and (page ~= 1 or tracker:IsShown()) then
-    pageLabel:SetText("PAGE " .. page)
-  else
-    pageLabel:SetText("")
+local scaleFrame, nativeScale, appliedScale
+function ns.ApplyGamepadScale()
+  if InCombatLockdown() then return end
+  local _, main = PageUnit()
+  if not main then return end
+  local scale = main:GetScale()
+  if type(scale) ~= "number" or (issecretvalue and issecretvalue(scale)) then return end
+  if main ~= scaleFrame or not appliedScale or math.abs(scale - appliedScale) > 0.001 then
+    scaleFrame, nativeScale = main, scale
+  end
+  appliedScale = nativeScale * ns.GetGamepadScale()
+  if math.abs(scale - appliedScale) > 0.001 then main:SetScale(appliedScale) end
+end
+
+function ns.GetGamepadScale()
+  return math.max(0.75, math.min(1.75, tonumber(ns.db.gamepadScale) or 1))
+end
+
+local function SetNativeHexTexture(texture, asset)
+  if not (texture and texture.SetTexture) then return end
+  texture:SetTexture(ns.MEDIA .. asset)
+  texture:SetTexCoord(0, 1, 0, 1)
+end
+
+local function HideNativeBackdrop(button)
+  for _, key in ipairs(NATIVE_SLOT_ART) do
+    local texture = button[key]
+    if texture then texture:SetAlpha(0) end
+  end
+  for _, key in ipairs(NATIVE_FOCUS_ART) do
+    local texture = button[key]
+    if texture then texture:SetColorTexture(0, 0, 0, 0) end
+  end
+  local normal = button:GetNormalTexture()
+  if normal then normal:SetAlpha(0) end
+end
+
+local function ApplyNativeHexStyle(button)
+  HideNativeBackdrop(button)
+  local skin = nativeSkin[button]
+  local height = button:GetHeight()
+  if type(height) == "number" and not (issecretvalue and issecretvalue(height)) then
+    skin.rim:SetTexture(ns.MEDIA .. ns.HexBorder(height))
+  end
+  if button.cooldown then button.cooldown:SetSwipeTexture(ns.MEDIA .. "hex") end
+  SetNativeHexTexture(button:GetPushedTexture(), "hex_sheen")
+  SetNativeHexTexture(button:GetHighlightTexture(), "hex_sheen")
+  SetNativeHexTexture(button:GetCheckedTexture(), "hex_border")
+  SetNativeHexTexture(button.Border, "hex_border")
+  SetNativeHexTexture(button.SpellHighlightTexture, "hex_glow")
+end
+
+local function SizeNativeHalo(button, halo)
+  local width, height = button.SquareMask:GetSize()
+  if issecretvalue and (issecretvalue(width) or issecretvalue(height)) then return end
+  if width > 0 and height > 0 then
+    -- The glow texture has a transparent margin. Its bright inner rim follows the button mask.
+    halo:SetSize(width * 1.6, height * 1.6)
   end
 end
 
-function ns.InitButtons()
-  -- cluster: fades as "Action buttons"; vis (inside it): shown / hidden with the game's gamepad bar
-  cluster = CreateFrame("Frame", "HexHUDCluster", root)
-  cluster:SetAllPoints()
-  vis = CreateFrame("Frame", nil, cluster)
-  vis:SetAllPoints()
-  vis:SetAlpha(0)
-  for i, info in ipairs(SLOTS) do
-    local h = CreateHex("HexHUDButton" .. i, info, L.btnR * 2, vis)
-    local x, y = ns.ClusterPos(info.side, info.pos)
-    ns.AnchorForUnitPlacement(h, x, y, { actionButton = true })
-    hexes[i] = h
+local function SkinNativeGamepadButton(button)
+  if not (button and button.CircleMask and button.SquareMask) then return end
+  local skin = nativeSkin[button]
+  if skin then
+    HideNativeBackdrop(button)
+    SizeNativeHalo(button, skin.halo)
+    return skin.rim
   end
-  CreateLayers()
-  -- the game's page number, inside the minimap under the clock (below the map is the consumables strip);
-  -- on a frame above the minimap so the map does not cover it
-  local pageFrame = CreateFrame("Frame", nil, vis)
-  pageFrame:SetAllPoints()
-  pageFrame:SetFrameLevel(root:GetFrameLevel() + 40)
-  pageLabel = pageFrame:CreateFontString(nil, "OVERLAY")
-  pageLabel:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-  pageLabel:SetPoint("CENTER", _G.HexHUDMap or root, "CENTER", 0, L.mapR * math.sqrt(3) / 2 - 24)
-  pageLabel:SetTextColor(1, 0.95, 0.82)
-  ns.ApplyButtons()
-  SetLayerVisual(1)
 
-  -- Fail safe: if following the game's bar ever errors (a client update changed its frames), stop, give the
-  -- game's own gamepad bar its visibility back and say so, instead of leaving you without visible buttons.
-  local follower = CreateFrame("Frame")
-  follower:SetScript("OnUpdate", function(self, elapsed)
-    local ok, err = pcall(Follow, elapsed)
-    if not ok then
-      self:SetScript("OnUpdate", nil)
-      ns.mirrorFailed = true
-      lastShown = false
-      SetVisible(false)
-      layersShown = false
-      SetLayersVisible(false)
-      ns.ApplyHider()
-      ns.Print("|cffff5555could not follow the game's gamepad bar|r, showing the game's own bar again. "
-        .. "Error: " .. tostring(err) .. "  (/hexhud dump for a report)")
+  -- Keep Blizzard's mask bindings and shape transitions. Both shapes use our artwork.
+  local hex = ns.MEDIA .. "hex"
+  button.CircleMask:SetTexture(hex, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  button.SquareMask:SetTexture(hex, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  local halo = ns.Tex(button, "BACKGROUND", "hex_glow", 1, 1, 0.9, 0.79, 0.64, 0.65, "ADD")
+  halo:ClearAllPoints()
+  halo:SetPoint("CENTER", button.SquareMask, "CENTER")
+  halo:SetDrawLayer("BACKGROUND", -8)
+  SizeNativeHalo(button, halo)
+  local bg = ns.Tex(button, "BACKGROUND", "hex", 1, 1, 0.05, 0.06, 0.09, 0.88)
+  bg:ClearAllPoints()
+  bg:SetDrawLayer("BACKGROUND", -7)
+  bg:SetAllPoints(button.SquareMask)
+  local sheen = ns.Tex(button, "ARTWORK", "hex_sheen", 1, 1, 1, 1, 1, 0.14)
+  sheen:ClearAllPoints()
+  sheen:SetAllPoints(button.SquareMask)
+  local rim = ns.Tex(button, "OVERLAY", "hex_border", 1, 1, 1, 0.77, 0.3)
+  rim:ClearAllPoints()
+  rim:SetDrawLayer("OVERLAY", -2)
+  rim:SetAllPoints(button.SquareMask)
+  nativeSkin[button] = { rim = rim, halo = halo }
+  ApplyNativeHexStyle(button)
+  if button.SetShapeToCircle then hooksecurefunc(button, "SetShapeToCircle", ApplyNativeHexStyle) end
+  if button.SetShapeToSquare then hooksecurefunc(button, "SetShapeToSquare", ApplyNativeHexStyle) end
+  return rim
+end
+
+local function SkinNativeGamepadBar()
+  if InCombatLockdown() then return end
+  ns.ApplyGamepadScale()
+  local pu = PageUnit()
+  if not pu then return end
+  local function SkinBar(bar)
+    if not bar then return end
+    local color = ns.LAYER_COLORS[BarLayer(bar, pu)] or ns.LAYER_COLORS.other
+    for _, slot in ipairs(SLOTS) do
+      local button = GameButton(bar, slot)
+      local rim = SkinNativeGamepadButton(button)
+      if rim then rim:SetVertexColor(color[1], color[2], color[3]) end
     end
-  end)
-
-  -- events: redraw everything once in the next frame
-  local updater = CreateFrame("Frame")
-  updater:Hide()
-  updater:SetScript("OnUpdate", function(self)
-    self:Hide()
-    UpdateAll()
-  end)
-  local function dirty() updater:Show() end
-  for _, e in ipairs({
-    "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_USABLE", "ACTIONBAR_UPDATE_STATE",
-    "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELL_UPDATE_USABLE", "UPDATE_SHAPESHIFT_FORM",
-    "UPDATE_BONUS_ACTIONBAR", "PLAYER_TARGET_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD",
-    "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "START_AUTOREPEAT_SPELL",
-    "STOP_AUTOREPEAT_SPELL", "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "UPDATE_MACROS",
-  }) do
-    ns.On(e, dirty)
   end
-  -- after combat: apply what changed on the secure side meanwhile (clicked slots, mouse on / off)
-  ns.On("PLAYER_REGEN_ENABLED", function()
-    for _, h in ipairs(hexes) do SyncClick(h) end
-    if lastShown ~= nil then SetVisible(lastShown) end
-    if layersShown ~= nil then SetLayersVisible(layersShown) end
-  end)
-  -- a different controller (Xbox / PlayStation glyphs) or changed modifier bindings
-  for _, e in ipairs({ "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONNECTED", "UPDATE_BINDINGS" }) do
-    ns.On(e, function() ns.ApplyButtons() end)
-  end
+  for _, bar in pairs(pu.actionBars or {}) do SkinBar(bar) end
+  for _, bar in ipairs(pu.overrideBars or {}) do SkinBar(bar) end
+  SkinBar(pu.activeBar)
+  SkinNativeGamepadButton(pu.LeftClassAction)
+  SkinNativeGamepadButton(pu.RightClassAction)
+end
 
-  -- range and usability change without an event
+local function HasResourceGlow(slot)
+  if not slot then return false end
+  local kind, spell = GetActionInfo(slot)
+  if kind ~= "spell" or not spell then return false end
+  local rule = ns.db.resourceGlow[spell]
+  if not rule then return false end
+  local current = rule.power == 4 and GetComboPoints and GetComboPoints() or UnitPower("player", rule.power)
+  return current >= rule.count
+end
+
+function ns.UpdateGamepadResourceGlow()
+  local pu = PageUnit()
+  local bar = pu and pu.activeBar
+  local enabled = GetActionInfo and next(ns.db.resourceGlow)
+  for _, info in ipairs(SLOTS) do
+    local button = GameButton(bar, info)
+    local ok, glow = false, false
+    if enabled and nativeSkin[button] and button:IsVisible() then
+      ok, glow = pcall(HasResourceGlow, ButtonSlot(button))
+    end
+    local previous = resourceGlows[info]
+    if previous and (previous.button ~= button or not (ok and glow)) then
+      previous.texture:Hide()
+    end
+    if ok and glow then
+      local texture = resourceGlows[button]
+      if not texture and not InCombatLockdown() then
+        texture = ns.Tex(button, "OVERLAY", "hex_glow", 1, 1, 1, 0.82, 0.25, 0.9, "ADD")
+        texture:ClearAllPoints()
+        texture:SetPoint("TOPLEFT", button.SquareMask, "TOPLEFT", -6, 6)
+        texture:SetPoint("BOTTOMRIGHT", button.SquareMask, "BOTTOMRIGHT", 6, -6)
+        resourceGlows[button] = texture
+      end
+      if texture then
+        texture:Show()
+        if not previous or previous.button ~= button then resourceGlows[info] = { button = button, texture = texture } end
+      end
+    end
+  end
+end
+
+function ns.InitNativeGamepadSkin()
+  if ns.isRetail then return end
+  SkinNativeGamepadBar()
+  ns.ApplyGamepadShoulderArt()
+  ns.On("PLAYER_ENTERING_WORLD", SkinNativeGamepadBar)
+  ns.On("PLAYER_REGEN_ENABLED", SkinNativeGamepadBar)
+  C_Timer.NewTicker(1, SkinNativeGamepadBar)
   C_Timer.NewTicker(0.2, function()
-    for _, list in ipairs({ hexes, minis }) do
-      for _, h in ipairs(list) do
-        if h.actionSlot and h.icon:IsVisible() then
-          UpdateUsable(h, h.actionSlot)
-        end
-      end
-    end
+    if ns.db.hideGamepadShoulders then ns.ApplyGamepadShoulderArt() end
+    ns.UpdateGamepadResourceGlow()
   end)
-
-  ns.FadeRegister("buttons", cluster)
 end

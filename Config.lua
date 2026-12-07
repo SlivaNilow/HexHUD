@@ -3,17 +3,167 @@
 
 local ADDON, ns = ...
 
+local gamepadTrace = {}
+local traceSession = date("%Y-%m-%d %H:%M:%S")
+
+local function TraceValue(value)
+  if issecretvalue and issecretvalue(value) then return "secret" end
+  local kind = type(value)
+  if kind == "string" or kind == "number" or kind == "boolean" then return tostring(value) end
+  return kind == "nil" and "-" or kind
+end
+
+function ns.TraceGamepad(event, ...)
+  if ns.isRetail then return end
+  local args = { event }
+  for i = 1, select("#", ...) do args[#args + 1] = TraceValue(select(i, ...)) end
+  local message = table.concat(args, " ")
+  local previous = gamepadTrace[#gamepadTrace]
+  if previous and previous.message == message then return end
+  if #gamepadTrace == 40 then table.remove(gamepadTrace, 1) end
+  gamepadTrace[#gamepadTrace + 1] = { time = GetTime(), message = message }
+end
+
+local function ReadGamepadValue(func, ...)
+  if not func then return "unavailable" end
+  local ok, value = pcall(func, ...)
+  return ok and TraceValue(value) or "unavailable"
+end
+
+local function InputState()
+  local mode = GamepadMode
+  return table.concat({
+    "RB=" .. ReadGamepadValue(IsKeyDown, "PADRSHOULDER"),
+    "LB=" .. ReadGamepadValue(IsKeyDown, "PADLSHOULDER"),
+    "targeting=" .. ReadGamepadValue(mode and mode.IsTargetingModifierDown),
+    "targetingVisual=" .. ReadGamepadValue(mode and mode.HasTargetingModifierVisualState),
+    "menu=" .. ReadGamepadValue(GameMenuFrame and GameMenuFrame.IsShown, GameMenuFrame),
+  }, " ")
+end
+
+local function VariableOrigin(owner, key)
+  if not (owner and issecurevariable) then return "unavailable" end
+  local ok, secure, addon = pcall(issecurevariable, owner, key)
+  if not ok then return "unavailable" end
+  return secure and "secure" or ("tainted: " .. TraceValue(addon))
+end
+
+function ns.TraceGamepadPage(event, pu, desired, target)
+  local tracker = pu.PageTracker
+  local manager = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
+  ns.TraceGamepad(event, "current", tracker and tracker.currentPage, "desired", desired, "target", target,
+    "pageOrigin", VariableOrigin(tracker, "currentPage"), "barOrigin", VariableOrigin(pu, "activeBar"),
+    "stackOrigin", VariableOrigin(manager, "bindingSetStack"),
+    "focusOrigin", VariableOrigin(manager, "currentCoreBindingActive"))
+end
+
+local function GamepadFailureState()
+  local pu, main = ns.GamepadPageUnit()
+  local manager = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
+  local stack = manager and manager.bindingSetStack
+  local snapshot = {
+    input = InputState(),
+    page = TraceValue(pu and pu.PageTracker and pu.PageTracker.currentPage),
+    layer = TraceValue(pu and ns.BarLayer(pu.activeBar, pu)),
+    autoPages = type(ns.db.engine) == "table" and ns.db.engine.enabled == true,
+    coreBindingsOnly = ReadGamepadValue(manager and manager.IsOnlyCoreBindingSetActive, manager),
+    rbBinding = ReadGamepadValue(GetBindingAction, "PADRSHOULDER", true),
+    taint = {
+      preferredInteract = VariableOrigin(_G, "SetPreferredGamepadInteractTarget"),
+      updateInteract = VariableOrigin(main, "UpdateInteractIcons"),
+      activeBar = VariableOrigin(pu, "activeBar"),
+      currentPage = VariableOrigin(pu and pu.PageTracker, "currentPage"),
+      bindingStack = VariableOrigin(manager, "bindingSetStack"),
+      coreBindingActive = VariableOrigin(manager, "currentCoreBindingActive"),
+      assumeCoreBindings = VariableOrigin(manager, "assumeCoreBindingsUsable"),
+    },
+    bindingSets = {},
+  }
+  if type(stack) == "table" and not (issecretvalue and issecretvalue(stack)) then
+    for i = 1, math.min(#stack, 8) do
+      local set = stack[i]
+      snapshot.bindingSets[i] = {
+        name = TraceValue(set and set.name),
+        origin = VariableOrigin(stack, i),
+        treatAsCore = TraceValue(set and set.treatBindsAsCore),
+        treatAsCoreOrigin = VariableOrigin(set, "treatBindsAsCore"),
+      }
+    end
+  end
+  return snapshot
+end
+
+local function SaveGamepadFailure(event, func, stack)
+  if not ns.db then return end
+  local reports = ns.db.gamepadFailures
+  if type(reports) ~= "table" then
+    reports = {}
+    ns.db.gamepadFailures = reports
+  end
+  local version, build = GetBuildInfo()
+  local now = date("%Y-%m-%d %H:%M:%S")
+  local latest = reports[#reports]
+  if type(latest) == "table" and latest.session == traceSession and latest.event == event and latest.stack == stack then
+    latest.count = (latest.count or 1) + 1
+    latest.lastSeen = now
+    return
+  end
+
+  if #reports >= 4 then table.remove(reports, 1) end
+  local report = { version = version, build = build, session = traceSession, time = now,
+    clock = GetTime(), event = event, func = func, stack = stack, count = 1, trace = {} }
+  reports[#reports + 1] = report
+  for i, entry in ipairs(gamepadTrace) do report.trace[i] = entry end
+  local ok, snapshot = pcall(GamepadFailureState)
+  if ok then report.state = snapshot else report.snapshotError = TraceValue(snapshot) end
+  return true
+end
+
+if not ns.isRetail then
+  for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_SOFT_ENEMY_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+    ns.On(event, function(name) ns.TraceGamepad(name) end)
+  end
+  ns.On("PLAYER_LOGIN", function()
+    local previous
+    C_Timer.NewTicker(0.1, function()
+      if ReadGamepadValue(InputUtil and InputUtil.IsGamepadUIEnabled) ~= "true" then
+        previous = nil
+        return
+      end
+      local state = InputState()
+      if state ~= previous then
+        previous = state
+        ns.TraceGamepad("input", state)
+      end
+    end)
+  end)
+end
+
 -- settings that only take effect after a /reload
 local RELOAD_TOGGLES = {
-  units = "units", tot = "targetTarget", xp = "xpRing", clock = "clock",
-  coords = "coords", castbar = "castBar", pet = "pet", combo = "comboPoints", tcast = "targetCast",
-  auras = "targetAuras", mapicons = "mapIcons", info = "targetInfo", buffskin = "skinBuffs",
-  consumables = "consumables", mapbuttontray = "mapButtonTray", consumvertical = "consumVertical", barskin = "skinBars", party = "partyFrames",
+  units = "units", xp = "xpRing",
+  castbar = "castBar", pet = "pet", combo = "comboPoints", tcast = "targetCast",
+  auras = "targetAuras", buffskin = "skinBuffs",
+  mapbuttontray = "mapButtonTray", barskin = "skinBars", party = "partyFrames",
 }
--- what the consumables honeycomb includes: immediate (out of combat)
+if ns.isRetail then RELOAD_TOGGLES.coords = "coords" end
+-- Which optional item types the placement button adds.
 local CONSUM_TOGGLES = { bandages = "consumBandages", scrolls = "consumScrolls" }
 -- game frames that are made transparent (Hider.lua): immediate
-local HIDE_TOGGLES = { gamepadbar = "gamepadBar", frames = "unitFrames", gamecast = "castBar", xpbar = "xpBar" }
+local HIDE_TOGGLES = { xpbar = "xpBar" }
+ns.RESOURCE_GLOW_POWERS = {
+  { "combo", 4, "Очки серии приёмов" }, { "holy", 9, "Энергия Света" },
+  { "shards", 7, "Осколки души" }, { "energy", 3, "Энергия" },
+  { "rage", 1, "Ярость" }, { "focus", 2, "Концентрация" }, { "mana", 0, "Мана" },
+}
+local POWERS = {}
+for _, resource in ipairs(ns.RESOURCE_GLOW_POWERS) do POWERS[resource[1]] = resource[2] end
+
+function ns.SetResourceGlowRule(spellID, count, power)
+  ns.db.resourceGlow[spellID] = count and { count = count, power = power } or nil
+  if ns.UpdateGamepadResourceGlow then ns.UpdateGamepadResourceGlow() end
+end
 
 local function onoff(v) return v and "|cff40ff40on|r" or "|cffff5050off|r" end
 
@@ -21,15 +171,17 @@ local function Help()
   local db = ns.db
   ns.Print("commands:")
   print("  /hexhud  - open the settings window")
+  print("  /hexhud bars  - keyboard/mouse bar page rules")
+  if ns.BuildGlowOptions then print("  /hexhud glow  - open the resource glow editor") end
+  print("  /hexhud glow <spellID> <count|off> [combo|mana|rage|focus|energy|shards|holy]")
+  print("  /hexhud targetauras all|debuffs|mine")
   print("  /hexhud unlock | lock  - move the HUD (now " .. (db.locked and "locked" or "unlocked") .. ")")
   print("  /hexhud scale 0.5-2  - size (now " .. db.scale .. ")")
-  print("  /hexhud unitposition top | middle | bottom  - player and target frame placement")
-  print("  /hexhud glyphs auto | xbox | ps  - controller icons (now " .. db.glyphs .. ", detected " .. ns.GlyphSet() .. ")")
-  print("  /hexhud icons color | mono | small | off  - style of the controller icons (now " .. db.glyphStyle .. ")")
+  print("  /hexhud unitposition top | middle | bottom  - HexHUD layout")
   print("  /hexhud fade on|off | <0-1>  - fade out of combat, or the faded opacity")
   print("  when each part shows (/hexhud show lists them):")
   print("    /hexhud show <part> <conditions>  - e.g. /hexhud show chat lb hover messages, /hexhud show minimap always")
-  print("      parts: buttons units minimap mapbuttons consumables chat quests")
+  print("      parts: actionbars units minimap chat quests")
   print("      conditions: always hover combat outofcombat party raid target casting lb select messages (or none)")
   print("      controller: add one key such as PADRSHOULDER or PADLTRIGGER")
   print("    /hexhud faded <part> 0-1  - opacity while hidden;  /hexhud delay <part> <seconds>  - stays up this long")
@@ -37,26 +189,23 @@ local function Help()
   print("  nameplates (outside dungeons; the game locks them inside):")
   print("    /hexhud petplate on|off  - your pet's nameplate made narrower (" .. onoff(db.petPlate) .. ")")
   print("    /hexhud petwidth 20-200  - its width (now " .. db.petPlateWidth .. ")")
-  print("    /hexhud otherpets on|off  - other players' pets' nameplates (" .. onoff(not db.hideOtherPets) .. ")")
+  print("    /hexhud otherpets on|off  - nameplates for other players' pets and companions (" .. onoff(not db.hideOtherPets) .. ")")
   print("  game frames made transparent (they keep working):")
-  print("    /hexhud gamepadbar on|off  - the game's gamepad bar (" .. onoff(db.hide.gamepadBar) .. ")")
-  print("    /hexhud frames on|off  - the game's player, target and pet frames (" .. onoff(db.hide.unitFrames) .. ")")
-  print("    /hexhud gamecast on|off  - the game's cast bar (" .. onoff(db.hide.castBar) .. ")")
   print("    /hexhud xpbar on|off  - the XP bars at the bottom (" .. onoff(db.hide.xpBar) .. ")")
   print("  parts of the HUD (/reload after changing):")
-  print("    units " .. onoff(db.units) .. ", tot " .. onoff(db.targetTarget)
-    .. ", xp " .. onoff(db.xpRing) .. ", clock " .. onoff(db.clock) .. ", coords " .. onoff(db.coords)
+  print("    units " .. onoff(db.units)
+    .. ", xp " .. onoff(db.xpRing) .. (ns.isRetail and (", coords " .. onoff(db.coords)) or "")
     .. ", castbar " .. onoff(db.castBar) .. ", pet " .. onoff(db.pet) .. ", combo " .. onoff(db.comboPoints)
-    .. ", tcast " .. onoff(db.targetCast) .. ", auras " .. onoff(db.targetAuras) .. ", mapicons " .. onoff(db.mapIcons)
-    .. ", info " .. onoff(db.targetInfo) .. ", buffskin " .. onoff(db.skinBuffs) .. ", mapbuttontray " .. onoff(db.mapButtonTray)
-    .. ", consumvertical " .. onoff(db.consumVertical) .. ", barskin " .. onoff(db.skinBars) .. ", party " .. onoff(db.partyFrames))
-  print("  /hexhud minimap center | corner  - position of the HexHUD minimap")
+    .. ", tcast " .. onoff(db.targetCast) .. ", auras " .. onoff(db.targetAuras)
+    .. ", buffskin " .. onoff(db.skinBuffs) .. ", mapbuttontray " .. onoff(db.mapButtonTray)
+    .. ", barskin " .. onoff(db.skinBars) .. ", party " .. onoff(db.partyFrames))
+  print("  /hexhud tot on|off  - show the game's target of target (" .. onoff(ns.ShowTargetOfTarget()) .. ")")
   print("  /hexhud binds  - the binds window: every panel with its buttons, spells and macros to drag on")
-  print("  /hexhud engine on|off  - button engine: pages by target (1 none, 2 enemy, 3 friend), L2 / R2 layers (beta)")
+  print("  /hexhud engine on|off  - native gamepad pages by target (1 default, 2 enemy, 3 friend)")
   print("  /hexhud selectmap on|off  - Select opens the world map (" .. onoff(db.selectMap) .. ")")
-  print("  /hexhud layersreset  - LB+LT / RB+RT buttons and consumables back to their default spots (for this layout)")
   print("  /hexhud infoscale 0.6-2  - text size of the target info under the target portrait (now " .. db.targetInfoScale .. ")")
-  print("  consumables strip (" .. onoff(db.consumables) .. ", /hexhud consumables on|off and /reload):")
+  print("  /hexhud info on|off  - target tooltip in Gamepad mode (" .. onoff(db.targetInfo) .. ")")
+  print("  consumable placement: select the bar in /hexhud bars")
   print("    /hexhud bandages on|off  - include bandages (" .. onoff(db.consumBandages) .. ")")
   print("    /hexhud scrolls on|off  - include scrolls (" .. onoff(db.consumScrolls) .. ")")
   print("    /hexhud consum  - list the bag items and which ones the strip shows")
@@ -124,7 +273,7 @@ local function Dump()
   add(("client %s (%s), %s %s"):format(tostring(version), tostring(build), ADDON,
     tostring(C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))))
   local okUI, gpui = pcall(function() return InputUtil.IsGamepadUIEnabled() end)
-  add("gamepad UI enabled: " .. tostring(okUI and gpui) .. ", glyphs " .. ns.GlyphSet())
+  add("gamepad UI enabled: " .. tostring(okUI and gpui))
   local okLabel, labelStyle = pcall(function()
     return C_GamePad.GetDeviceMappedState(C_GamePad.GetActiveDeviceID()).labelStyle
   end)
@@ -162,6 +311,12 @@ local function Dump()
     add(("%s: alpha %s"):format(name, f and ("%.2f"):format(f:GetAlpha()) or "missing"))
   end
   add("Minimap parent: " .. Name(Minimap and Minimap:GetParent()))
+  local failures = ns.db.gamepadFailures
+  local failure = type(failures) == "table" and failures[#failures]
+  if failure then
+    add(("last gamepad failure: %s %s at %s (%d times); see HexHUDDB.gamepadFailures"):format(
+      failure.event, failure.func, failure.time, failure.count))
+  end
   for _, line in ipairs(lines) do print("  " .. line) end
   ns.db.dump = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
   ns.Print("saved in the SavedVariables file too (HexHUDDB.dump) after you log out.")
@@ -172,8 +327,12 @@ end
 for _, e in ipairs({ "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED" }) do
   ns.On(e, function(event, addon, func)
     if addon ~= ADDON then return end
+    local stack = debugstack(2, 70, 15) or ""
+    local reportSaved = not ns.isRetail and type(func) == "string"
+      and func:find("SetPreferredGamepadInteractTarget", 1, true) and SaveGamepadFailure(event, func, stack)
     ns.Print(("|cffff5555%s|r: %s%s"):format(event, tostring(func), InCombatLockdown() and " (in combat)" or ""))
-    for line in (debugstack(2, 30, 0) or ""):gmatch("[^\n]+") do
+    if reportSaved then ns.Print("Диагностика геймпада записана. /reload сохранит её в HexHUDDB.") end
+    for line in stack:gmatch("[^\n]+") do
       if line:find("AddOns/HexHUD/") and not line:find("Config.lua") and not line:find("Core.lua") then
         print("    " .. line:gsub("^.-AddOns/HexHUD/", ""))
         break
@@ -226,21 +385,14 @@ function ns.RunConfigCommand(msg, quiet)
     ns.ApplyChatBg()
   elseif CONSUM_TOGGLES[cmd] and (a == "on" or a == "off") then
     db[CONSUM_TOGGLES[cmd]] = (a == "on")
-    if not quiet and InCombatLockdown() then
-      ns.Print("applied when combat ends.")
-    end
-    if ns.RefreshConsumables then ns.RefreshConsumables() end
   elseif cmd == "consum" then
     if ns.DumpConsumables then ns.DumpConsumables() end
+  elseif cmd == "info" and (a == "on" or a == "off") then
+    db.targetInfo = (a == "on")
+    if ns.RefreshTargetInfo then ns.RefreshTargetInfo() end
   elseif cmd == "infoscale" and tonumber(a) then
     db.targetInfoScale = math.max(0.6, math.min(2, tonumber(a)))
     if _G.HexHUDTargetInfo then _G.HexHUDTargetInfo:SetScale(db.targetInfoScale) end
-  elseif cmd == "glyphs" and (a == "auto" or a == "xbox" or a == "ps") then
-    db.glyphs = a
-    ns.ApplyButtons()
-  elseif cmd == "icons" and (a == "color" or a == "mono" or a == "small" or a == "off") then
-    db.glyphStyle = a
-    ns.ApplyButtons()
   elseif cmd == "fade" and (a == "on" or a == "off" or tonumber(a)) then
     for _, cfg in pairs(db.fadeCfg) do
       if tonumber(a) then
@@ -254,30 +406,44 @@ function ns.RunConfigCommand(msg, quiet)
     db.hide[HIDE_TOGGLES[cmd]] = (a == "on")
     ns.ApplyHider()
   elseif cmd == "enginedebug" then
-    if ns.EngineDebug then ns.EngineDebug() end
+    local pu = ns.GamepadPageUnit and ns.GamepadPageUnit()
+    if pu and pu.GetCurrentPage then ns.Print("gamepad page " .. tostring(pu:GetCurrentPage())) end
   elseif cmd == "binds" then
     if ns.ToggleBinds then ns.ToggleBinds() end
+  elseif cmd == "bars" then
+    if ns.ToggleDesktopOptions then ns.ToggleDesktopOptions() end
+  elseif cmd == "glow" then
+    if not a or a == "" then
+      if ns.BuildGlowOptions then ns.ShowGlowOptions() else Help() end
+      return
+    end
+    local _, _, amount, power = strsplit(" ", strtrim(msg):lower())
+    local id, count = tonumber(a), tonumber(amount)
+    if not id or not (amount == "off" or (count and count >= 1 and (not power or POWERS[power]))) then return Help() end
+    ns.SetResourceGlowRule(id, count, POWERS[power or "combo"])
+  elseif cmd == "targetauras" and (a == "all" or a == "debuffs" or a == "mine") then
+    db.targetAuraFilter = a
+    if ns.RefreshTargetAuras then ns.RefreshTargetAuras() end
   elseif cmd == "engine" then
     if a == "on" or a == "off" then
       if InCombatLockdown() then return ns.Print("not in combat.") end
       if type(db.engine) ~= "table" then db.engine = {} end
       db.engine.enabled = (a == "on")
+      if not db.engine.enabled and not db.locked then ns.SetLocked(true) end
       if ns.ApplyEngine then ns.ApplyEngine() end
-      if ns.UpdateAllButtons then ns.UpdateAllButtons() end
-      if not quiet then ns.Print("button engine " .. a .. ".") end
+      if not quiet then ns.Print("automatic gamepad pages " .. a .. ".") end
     else
       ns.Print("/hexhud engine on|off")
     end
   elseif cmd == "selectmap" and (a == "on" or a == "off") then
     db.selectMap = (a == "on")
     if ns.ApplySelectMap then ns.ApplySelectMap() end
-  elseif cmd == "layersreset" then
-    if InCombatLockdown() then return ns.Print("not in combat.") end
-    if ns.ResetLayersPos then ns.ResetLayersPos() end
-    if ns.ResetConsumablesPos then ns.ResetConsumablesPos() end
-  elseif cmd == "minimap" and (a == "center" or a == "corner" or a == "on" or a == "off") then
-    db.minimapPlacement = (a == "corner" or a == "off") and "corner" or "center"
-    if not quiet then ns.Print("/reload to apply this.") end
+  elseif cmd == "tot" and (a == "on" or a == "off") then
+    if ns.SetShowTargetOfTarget(a == "on") then
+      db.targetTarget = nil
+    else
+      ns.Print("Не удалось переключить показ цели цели.")
+    end
   elseif RELOAD_TOGGLES[cmd] and (a == "on" or a == "off") then
     db[RELOAD_TOGGLES[cmd]] = (a == "on")
     if not quiet then ns.Print("/reload to apply this.") end
@@ -285,16 +451,21 @@ function ns.RunConfigCommand(msg, quiet)
     Dump()
   elseif cmd == "reset" then
     ns.ResetDB()
+    ns.RefreshMinimapButtonPositions()
     ns.ApplyPosition()
-    ns.ApplyUnitPlacement()
+    ns.ApplyUnitPlacement(true)
     ns.SetLocked(true)
-    ns.ApplyButtons()
+    if ns.ApplyDesktopBars then ns.ApplyDesktopBars() end
+    if ns.RefreshConsumablePlacement then ns.RefreshConsumablePlacement() end
+    if ns.ApplyGamepadScale then ns.ApplyGamepadScale() end
+    if ns.ApplyGamepadShoulderArt then ns.ApplyGamepadShoulderArt() end
     ns.ApplyHider()
     ns.ApplyChatBg()
+    if ns.RefreshPlateSkin then ns.RefreshPlateSkin() end
     if ns.RefreshNameplates then ns.RefreshNameplates() end
-    if ns.RefreshConsumables then ns.RefreshConsumables() end
     if _G.HexHUDTargetInfo then _G.HexHUDTargetInfo:SetScale(db.targetInfoScale) end
     if not quiet then ns.Print("defaults restored; /reload for the parts of the HUD.") end
+    if ns.RefreshTargetInfo then ns.RefreshTargetInfo() end
   else
     Help()
   end

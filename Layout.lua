@@ -1,4 +1,4 @@
--- All sizes and positions, relative to the center of the minimap (= center of the root frame).
+-- Sizes and positions of the HexHUD artwork.
 -- Hexagons are "flat-top": points left and right. A hex with radius r is 2r wide and sqrt(3)*r high;
 -- the textures are square, so a frame of 2r x 2r. Same numbers as HexPad (the bar textures depend on them).
 
@@ -7,20 +7,9 @@ local _, ns = ...
 local S3 = math.sqrt(3)
 
 local L = {
-  btnR = 26,        -- action button
-  gridR = 28.5,     -- radius used to lay out the honeycomb (btnR + a small gap)
-  ringDist = 104,   -- distance minimap center -> ring hex
-  mapR = 92,
-  mapControls = { x = 0.63, y = 0.75, size = 25 }, -- mirrored launcher positions on the map
-  xpRing = 197,     -- frame of the XP ring around the minimap (hex_ring texture)
-  cast = { w = 200, h = 14, y = 118 },  -- cast bar above the zone name (cast texture)
+  mapControls = { size = 25 },
   -- Aura rows below the power bar, running inward from its portrait edge.
-  auras = { size = 24, gap = 3, rows = 2, x = 304 },
-  -- target info (what the mouse-over tooltip says: level, class, guild, quest objectives) under the target
-  -- portrait; x, y = its top-left corner (it grows to the right, away from the face buttons)
-  targetInfo = { x = 272, y = 26, sideX = 410 },
-  clusterX = 190,   -- center of the D-pad / face button honeycomb
-  clusterY = -6,
+  auras = { size = 24, gap = 3, rows = 2 },
   -- health and power form one block; these numbers match the hp_* / pw_* textures
   bars = { inner = 114, top = 94, mid = 66, bottom = 57, tipY = 80, gap = 2 },
   portrait = { r = 40, x = 352, y = 84 },
@@ -28,27 +17,33 @@ local L = {
 ns.L = L
 
 local layouts = {
-  -- Leave a gap between both aura rows and the top action hex.
-  top = { mainY = L.portrait.y, buttonLift = -36 },
-  -- The health bars' centers are four units below their portraits.
-  middle = { mainY = 4, buttonLift = 96 },
-  bottom = { mainY = -49, buttonLift = 32 },
+  top = { mainY = L.portrait.y },
+  middle = { mainY = 4 },
+  bottom = { mainY = -49 },
 }
--- When the map is in the corner, lift the bottom frames clear of the bag-item strip (and keep them clear of
--- the LB+LT / RB+RT buttons under the honeycomb).
-local compactBottom = { mainY = -16, buttonLift = 67 }
--- In the horizontal row the action hexes occupy the gap between the unit bars.
-local compactMiddle = { mainY = 4, buttonLift = 6, buttonInset = 8, unitInset = -37 }
+-- When the map is in the corner, lift the bottom frames clear of the bag-item strip.
+local compactBottom = { mainY = -16 }
+local compactMiddle = { mainY = 4, unitInset = -37 }
 local placementAnchors = {}
 local placementHandlers = {}
 local placement = "top"
+local nativePlacement
+local handles = {}
+
+function ns.IsLayoutEditing()
+  return not InCombatLockdown() and EditModeManagerFrame and EditModeManagerFrame.editModeActive and true or false
+end
+
+local function LayoutFor(mode, corner)
+  if corner then
+    if mode == "bottom" then return compactBottom end
+    if mode == "middle" then return compactMiddle end
+  end
+  return layouts[mode]
+end
 
 local function CurrentLayout()
-  if ns.mapInCorner then
-    if placement == "bottom" then return compactBottom end
-    if placement == "middle" then return compactMiddle end
-  end
-  return layouts[placement]
+  return LayoutFor(placement, ns.mapInCorner)
 end
 
 function ns.UnitX(x)
@@ -57,25 +52,30 @@ function ns.UnitX(x)
   return x + (x < 0 and inset or -inset)
 end
 
+function ns.LayoutOffset(group)
+  local offset = group and ns.db and ns.db.layoutOffsets[group]
+  return offset and offset.x or 0, offset and offset.y or 0
+end
+
+function ns.LayoutSnap(value)
+  local step = ns.db.desktopBars.grid == false and 1 or 8
+  return math.floor(value / step + 0.5) * step
+end
+
 local function PlaceForUnitPlacement(anchor)
   local options = anchor.options
   local layout = CurrentLayout()
   local x, y = anchor.x, anchor.y
-  if options and options.actionButton then
-    y = y + layout.buttonLift
-    local inset = layout.buttonInset or 0
-    if x ~= 0 then x = x + (x < 0 and inset or -inset) end
+  local position = options and options[placement]
+  x = ns.UnitX((position and position.x) or x)
+  if position and position.y then
+    y = position.y + layout.mainY - layouts[placement].mainY
   else
-    local position = options and options[placement]
-    x = ns.UnitX((position and position.x) or x)
-    if position and position.y then
-      y = position.y + layout.mainY - layouts[placement].mainY
-    else
-      y = y + layout.mainY - L.portrait.y
-    end
+    y = y + layout.mainY - L.portrait.y
   end
+  local dx, dy = ns.LayoutOffset(options and options.group)
   anchor.frame:ClearAllPoints()
-  anchor.frame:SetPoint("CENTER", ns.root, "CENTER", x, y)
+  anchor.frame:SetPoint("CENTER", ns.root, "CENTER", x + dx, y + dy)
 end
 
 function ns.AnchorForUnitPlacement(frame, x, y, options)
@@ -85,41 +85,67 @@ function ns.AnchorForUnitPlacement(frame, x, y, options)
   return anchor
 end
 
--- moves a frame anchored with AnchorForUnitPlacement to another base spot (out of combat)
-function ns.MoveAnchor(anchor, x, y)
-  anchor.x, anchor.y = x, y
-  PlaceForUnitPlacement(anchor)
-end
-
--- which of the six layouts is on: "center:top" ... "corner:bottom" (minimap placement : unit placement)
-function ns.LayoutKey()
-  return (ns.mapInCorner and "corner" or "center") .. ":" .. placement
-end
-
--- how far the action buttons are lifted in the current layout
-function ns.ButtonLift()
-  return CurrentLayout().buttonLift
-end
-
 function ns.OnUnitPlacement(handler)
   placementHandlers[#placementHandlers + 1] = handler
   local layout = CurrentLayout()
   handler(placement, layout.mainY)
 end
 
-function ns.ApplyUnitPlacement()
+function ns.ApplyUnitPlacement(refresh)
   if InCombatLockdown() then return end
-  local mode = ns.db.unitPlacement
+  local mode = nativePlacement or ns.db.unitPlacement
   if not layouts[mode] then mode = "top" end
-  if mode == placement then return end
+  if mode == placement and refresh ~= true then return end
   placement = mode
   for _, anchor in ipairs(placementAnchors) do PlaceForUnitPlacement(anchor) end
   local layout = CurrentLayout()
   for _, handler in ipairs(placementHandlers) do handler(placement, layout.mainY) end
 end
 
+local function SetOffset(group, x, y)
+  local oldX, oldY = ns.LayoutOffset(group)
+  if x == oldX and y == oldY then return end
+  ns.db.layoutOffsets[group] = { x = x, y = y }
+  ns.ApplyUnitPlacement(true)
+end
+
+function ns.RegisterLayoutHandle(group, title, anchor)
+  local handle = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
+  handle:SetFrameStrata("HIGH")
+  handle:SetSize(110, 20)
+  handle:SetPoint("BOTTOM", anchor, "TOP", 0, 5)
+  handle:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8" })
+  handle:SetBackdropColor(0.16, 0.12, 0.06, 0.9)
+  handle:SetNormalFontObject(GameFontNormalSmall)
+  handle:SetText(title)
+  handle:RegisterForDrag("LeftButton")
+  handle:SetScript("OnDragStart", function(self)
+    if InCombatLockdown() then return end
+    local startX, startY = ns.LayoutOffset(group)
+    local x0, y0 = GetCursorPosition()
+    self:SetScript("OnUpdate", function()
+      if InCombatLockdown() then self:SetScript("OnUpdate", nil); return end
+      local x, y = GetCursorPosition()
+      local scale = ns.root:GetEffectiveScale()
+      SetOffset(group, ns.LayoutSnap(startX + (x - x0) / scale), ns.LayoutSnap(startY + (y - y0) / scale))
+    end)
+  end)
+  local function Stop(self) self:SetScript("OnUpdate", nil) end
+  handle:SetScript("OnDragStop", Stop)
+  handle:SetScript("OnHide", Stop)
+  handles[#handles + 1] = handle
+  handle:SetShown(ns.IsLayoutEditing())
+end
+
+function ns.RefreshLayoutHandles()
+  local editing = ns.IsLayoutEditing()
+  for _, handle in ipairs(handles) do handle:SetShown(editing) end
+end
+
 -- Action buttons and unit click areas are secure, so any change requested in combat waits.
 ns.On("PLAYER_REGEN_ENABLED", ns.ApplyUnitPlacement)
+ns.On("PLAYER_REGEN_DISABLED", ns.RefreshLayoutHandles)
+ns.On("PLAYER_REGEN_ENABLED", ns.RefreshLayoutHandles)
 
 -- Bounding box of the health and power shape, measured from the center outwards (u = |x|).
 local function ShapeBox(top, bottom)
@@ -139,35 +165,58 @@ L.power = { w = pw, h = ph, x = px, y = py }
 
 -- Both sides of this strip have the same slope. Shift the crop up and along
 -- that slope to continue the health bar's cuts without changing their angle.
-local castW, castH, castX, castY = ShapeBox(L.bars.top, L.portrait.y)
-local castRise = castH + 2
+local castW, castH, castX = ShapeBox(L.bars.top, L.portrait.y)
 local healthLeft = hx - hw / 2
-L.targetCast = {
-  x = castX + castRise / S3,
-  y = castY + castRise,
-  w = castW,
-  h = castH,
-  bottomInset = castH / S3,
-  texCoords = { (castX - castW / 2 - healthLeft) / hw, (castX + castW / 2 - healthLeft) / hw, 0, castH / hh },
-}
+L.targetCastCrop = { (castX - castW / 2 - healthLeft) / hw, (castX + castW / 2 - healthLeft) / hw, 0, castH / hh }
 
--- Honeycomb of 4: top/bottom touch, left/right slide in halfway between.
-local CLUSTER = {
-  up = { 0, S3 / 2 * L.gridR },
-  right = { 1.5 * L.gridR, 0 },
-  down = { 0, -S3 / 2 * L.gridR },
-  left = { -1.5 * L.gridR, 0 },
-}
-
--- Position of a ring hex against a slanted side of the minimap. angle in degrees.
-function ns.RingPos(angle)
-  local rad = math.rad(angle)
-  return math.cos(rad) * L.ringDist, math.sin(rad) * L.ringDist
+local function LayoutCopyKey(layoutType, name)
+  if layoutType == Enum.EditModeLayoutType.Character then
+    return (UnitGUID("player") or "") .. ":" .. name
+  end
+  return name
 end
 
--- side: -1 left (D-pad), 1 right (face buttons)
-function ns.ClusterPos(side, pos)
-  local o = CLUSTER[pos]
-  local clusterX = ns.mapInCorner and 82 or L.clusterX
-  return side * clusterX + o[1], L.clusterY + o[2]
+local function RefreshGamepadLayoutCopy()
+  if InCombatLockdown() then return end
+  local manager = EditModeManagerFrame
+  local active = manager and manager:GetActiveLayoutInfo()
+  nativePlacement = active and active.layoutType ~= Enum.EditModeLayoutType.Preset and active.layoutName
+    and ns.db.gamepadLayoutCopies[LayoutCopyKey(active.layoutType, active.layoutName)] or nil
+  if ns.RefreshMinimapLayout then ns.RefreshMinimapLayout() end
+  ns.ApplyUnitPlacement()
+end
+
+function ns.InitGamepadLayoutCopies()
+  local manager = EditModeManagerFrame
+  if ns.isRetail or not (manager and manager.ShowRenameLayoutDialog and manager.RenameLayout
+    and manager.DeleteLayout and EditModeLayoutDialog) then return end
+  local originalName, layoutType, originalIndex
+  hooksecurefunc(manager, "ShowRenameLayoutDialog", function(_, index, layout)
+    originalName, layoutType, originalIndex = layout.layoutName, layout.layoutType, index
+  end)
+  hooksecurefunc(manager, "RenameLayout", function(_, index, name)
+    local layout = manager:GetLayouts()[index]
+    if index ~= originalIndex or not (layout and layout.layoutName == name) then return end
+    local copies = ns.db.gamepadLayoutCopies
+    local oldKey, newKey = LayoutCopyKey(layoutType, originalName), LayoutCopyKey(layoutType, name)
+    if oldKey ~= newKey and copies[oldKey] then
+      copies[newKey], copies[oldKey] = copies[oldKey], nil
+    end
+    originalName, layoutType, originalIndex = nil, nil, nil
+    RefreshGamepadLayoutCopy()
+  end)
+  hooksecurefunc(manager, "DeleteLayout", function(_, index)
+    local dialog = EditModeLayoutDialog
+    if not dialog:IsShown() or dialog:GetLayoutIndex() ~= index then return end
+    local layout = dialog:GetLayoutInfo()
+    if layout and layout.layoutType ~= Enum.EditModeLayoutType.Preset and layout.layoutName then
+      ns.db.gamepadLayoutCopies[LayoutCopyKey(layout.layoutType, layout.layoutName)] = nil
+    end
+  end)
+  local function RefreshAfterLayoutChange() C_Timer.After(0, RefreshGamepadLayoutCopy) end
+  ns.On("EDIT_MODE_LAYOUTS_UPDATED", RefreshAfterLayoutChange)
+  ns.On("PLAYER_SPECIALIZATION_CHANGED", RefreshAfterLayoutChange)
+  ns.On("PLAYER_REGEN_ENABLED", RefreshGamepadLayoutCopy)
+  EventRegistry:RegisterCallback("EditMode.SavedLayouts", RefreshAfterLayoutChange, ns)
+  RefreshGamepadLayoutCopy()
 end

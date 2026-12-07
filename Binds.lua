@@ -1,19 +1,14 @@
--- The binds window (/hexhud binds): the button engine's 12 panels (Engine.lua). Three tabs, one per target
--- (no target / enemy / friend = the game's gamepad pages 1 / 2 / 3), each with the four layers (base, L2,
--- R2, L2+R2) as rows of eight labelled buttons. On the left your spells and macros, and the game's four
--- standard actions (jump, interact, back, target menu), which can go on any button.
---   click a spell / macro / standard action on the left, then click a button (or drag a spell onto it)
---   drag a bound spell away to take it off, right-click a button to clear it, hover for its tooltip
--- A tab with nothing bound uses the tab before it (friend -> enemy -> no target), so the base always works.
--- Out of combat only (action slots cannot change in combat).
+-- The binds window edits the game's three gamepad pages, each with four trigger layers.
 
 local _, ns = ...
+local T = ns.OptionsText
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local GOLD = { 1, 0.77, 0.3 }
 local SIZE, GAP = 38, 8
 local CAB = C_ActionBar or {}
 local GetActionTexture = _G.GetActionTexture or CAB.GetActionTexture
+local GetActionInfo = _G.GetActionInfo or CAB.GetActionInfo
 local HasAction = _G.HasAction or CAB.HasAction
 local PickupAction = _G.PickupAction or CAB.PickupAction
 local PlaceAction = _G.PlaceAction or CAB.PutActionInSlot
@@ -30,12 +25,15 @@ local ROWS = {
   { layer = "LR", title = "L2+R2", desc = "зажаты оба триггера", color = 4 },
 }
 local KEY_NAMES = { "влево", "вверх", "вправо", "вниз", "X", "Y", "B", "A" }
+local BASE_ACTIONS = { [5] = "Взаимод.", [6] = "Меню цели", [7] = "Отмена", [8] = "Прыжок" }
 
-local window, status, listChild, tabNote
+local window, status, listChild
+local copyButton, copyPicker, copyMenu
+local copySources = {}
+local copying
 local slotButtons, tabButtons, listRows = {}, {}, {}
 local currentTab = 1
 local listMode = "spells"
-local menu                      -- the small menu a click on a button opens (game actions, clear)
 
 local function Text(parent, size, layer)
   local t = parent:CreateFontString(nil, layer or "OVERLAY")
@@ -52,21 +50,17 @@ end
 
 local function CanEdit()
   if InCombatLockdown() then
-    Say("В бою бинды менять нельзя.", 1, 0.4, 0.3)
+    Say(T("В бою бинды менять нельзя."), 1, 0.4, 0.3)
     return false
   end
   return true
 end
 
-local function Changed()
-  if ns.EngineChanged then ns.EngineChanged() end
-end
-
 -- the game's top bar button that does a standard action (for its icon)
-local function SpecialIcon(special)
+local function SpecialIcon(index)
   local pu = ns.GamepadPageUnit and ns.GamepadPageUnit()
   local bar = pu and pu.actionBars and pu.actionBars.topBar
-  local btn = bar and ns.GameButton(bar, ns.SLOTS[ns.ENGINE_SPECIAL_FACE[special]])
+  local btn = bar and ns.GameButton(bar, ns.SLOTS[index])
   local src = btn and ((btn.SpecialActionIcon and btn.SpecialActionIcon:IsShown() and btn.SpecialActionIcon)
     or btn.icon or btn.Icon)
   return src
@@ -88,21 +82,20 @@ end
 
 -- ---------- the buttons of a panel ----------
 
-local function Where(b)
-  return TABS[currentTab].set, b.row.layer, b.index
-end
-
-local function UpdateSlot(b)
-  local set, layer, i = Where(b)
-  local special = ns.EngineSpecialOf and ns.EngineSpecialOf(set, layer, i)
-  local slot = ns.EngineSlotOf and ns.EngineSlotOf(set, layer, i) or 0
-  b.special, b.slot = special, slot
-  b.label:SetText(special and ns.ENGINE_SPECIAL_NAMES[special] or "")
+local function UpdateSlot(b, set, inherited)
+  local layer, i = b.row.layer, b.index
+  local special = layer == "base" and BASE_ACTIONS[i]
+  local slot = ns.GamepadPageSlot(set, layer, i)
+  b.special, b.slot, b.inherited = special, slot, inherited
+  b.navSkip = inherited
+  b.navRightClick = not inherited and slot ~= nil
+  b:SetAlpha(inherited and 0.7 or 1)
+  b.label:SetText(special and T(special) or "")
   b.icon:Hide()
   if special then
-    if SetIconFrom(b.icon, SpecialIcon(special)) then b.icon:Show() end
+    if SetIconFrom(b.icon, SpecialIcon(i)) then b.icon:Show() end
     b.icon:SetVertexColor(0.8, 0.8, 0.8)
-  elseif slot > 0 and HasAction(slot) then
+  elseif slot and HasAction(slot) then
     b.icon:SetTexture(GetActionTexture(slot))
     b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     b.icon:SetVertexColor(1, 1, 1)
@@ -111,95 +104,44 @@ local function UpdateSlot(b)
 end
 
 local function RefreshTab()
-  for _, b in ipairs(slotButtons) do UpdateSlot(b) end
+  local set = TABS[currentTab].set
+  local _, legacySource = ns.GamepadPageInheritance(set)
+  local source = copySources[set] or legacySource
+  local inUse = ns.GamepadPageInUse(set)
+  copyButton:SetShown(source ~= nil)
+  copyPicker:SetShown(source ~= nil)
+  for _, tab in ipairs(TABS) do
+    if tab.set == source then copyPicker.text:SetText(T(tab.title)) end
+  end
+  for _, b in ipairs(slotButtons) do
+    UpdateSlot(b, inUse, inUse ~= set)
+  end
   for i, t in ipairs(tabButtons) do
     local c = ns.LAYER_COLORS[TABS[i].color] or GOLD
     t:SetBackdropBorderColor(c[1], c[2], c[3], i == currentTab and 1 or 0.35)
     t.text:SetTextColor(i == currentTab and 1 or 0.6, i == currentTab and 1 or 0.6, i == currentTab and 1 or 0.6)
   end
-  local set = TABS[currentTab].set
-  local inUse = ns.EngineSetInUse and ns.EngineSetInUse(set) or set
-  if inUse ~= set then
-    for _, t in ipairs(TABS) do
-      if t.set == inUse then tabNote:SetText("Здесь пусто: пока работает вкладка «" .. t.title .. "».") end
-    end
-  else
-    tabNote:SetText("")
-  end
 end
 
 local function PlaceOn(b)
-  if not CanEdit() then return end
-  local set, layer, i = Where(b)
-  if not GetCursorInfo() then return end
-  local slot = ns.EngineSlotForSpell(set, layer, i)
-  if not slot or slot == 0 then ClearCursor() Say("Эта кнопка недоступна.", 1, 0.4, 0.3) return end
-  PlaceAction(slot)
+  if not CanEdit() or not GetCursorInfo() then return end
+  if b.inherited then return Say(T("Скопируйте привязки, чтобы изменить их на этой вкладке."), 1, 0.8, 0.4) end
+  if not b.slot then return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3) end
+  PlaceAction(b.slot)
   ClearCursor()
-  Say(b.row.title .. " · " .. b.key .. " назначена.")
-  Changed()
+  Say(T("Назначена кнопка %s (%s)."):format(b.key, T(b.row.title)))
   RefreshTab()
 end
 
 local function Clear(b)
-  if not CanEdit() then return end
-  local set, layer, index = Where(b)
-  ns.EngineSetSpecial(set, layer, index, nil)
-  if b.slot and b.slot > 0 and HasAction(b.slot) then
+  if b.inherited or not b.slot or not CanEdit() then return end
+  if HasAction(b.slot) then
     ClearCursor()
     PickupAction(b.slot)
     ClearCursor()
   end
-  Say(b.row.title .. " · " .. b.key .. " очищена.")
-  Changed()
+  Say(T("Очищена кнопка %s (%s)."):format(b.key, T(b.row.title)))
   RefreshTab()
-end
-
--- HexHUD's own little menu (a Blizzard menu opened from addon code breaks the Gamepad UI)
-local function ShowMenu(b)
-  if not menu then
-    menu = CreateFrame("Frame", "HexHUDBindsMenu", window, "BackdropTemplate")
-    menu:SetFrameStrata("FULLSCREEN_DIALOG")
-    menu:SetFrameLevel(window:GetFrameLevel() + 50) -- above the buttons' icons
-    menu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    menu:SetBackdropColor(0.05, 0.06, 0.09, 0.98)
-    menu:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
-    local entries = {}
-    for _, special in ipairs(ns.ENGINE_SPECIALS) do
-      entries[#entries + 1] = { text = ns.ENGINE_SPECIAL_NAMES[special], special = special }
-    end
-    entries[#entries + 1] = { text = "Очистить", clear = true }
-    for n, e in ipairs(entries) do
-      local item = CreateFrame("Button", nil, menu)
-      item:SetSize(130, 22)
-      item:SetPoint("TOPLEFT", 4, -4 - (n - 1) * 22)
-      local t = Text(item, 11)
-      t:SetPoint("LEFT", 6, 0)
-      t:SetText(e.text)
-      t:SetTextColor(e.clear and 1 or 1, e.clear and 0.55 or 0.9, e.clear and 0.45 or 0.6)
-      local hl = item:CreateTexture(nil, "HIGHLIGHT")
-      hl:SetAllPoints()
-      hl:SetColorTexture(1, 1, 1, 0.1)
-      item:SetScript("OnClick", function()
-        local target = menu.target
-        menu:Hide()
-        if not (target and CanEdit()) then return end
-        if e.clear then return Clear(target) end
-        local set, layer, index = Where(target)
-        ns.EngineSetSpecial(set, layer, index, e.special)
-        Say(target.row.title .. " · " .. target.key .. ": " .. e.text .. ".")
-        Changed()
-        RefreshTab()
-      end)
-    end
-    menu:SetSize(138, 8 + #entries * 22)
-    tinsert(UISpecialFrames, menu:GetName())
-  end
-  if menu:IsShown() and menu.target == b then menu:Hide() return end
-  menu.target = b
-  menu:ClearAllPoints()
-  menu:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -16)
-  menu:Show()
 end
 
 local function KeyBadge(parent, info)
@@ -229,8 +171,7 @@ local function CreateSlot(parent, row, i)
   b:SetBackdropColor(0.05, 0.06, 0.09, 0.95)
   local c = ns.LAYER_COLORS[row.color] or GOLD
   b:SetBackdropBorderColor(c[1], c[2], c[3], 0.8)
-  b.row, b.index, b.key = row, i, KEY_NAMES[i]
-  b.navRightClick = true -- gamepad X clears it (Nav.lua)
+  b.row, b.index, b.key = row, i, T(KEY_NAMES[i])
   b.icon = b:CreateTexture(nil, "ARTWORK")
   b.icon:SetPoint("TOPLEFT", 2, -2)
   b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -249,24 +190,28 @@ local function CreateSlot(parent, row, i)
   b:SetScript("OnClick", function(self, button)
     if button == "RightButton" then return Clear(self) end
     if GetCursorInfo() then return PlaceOn(self) end
-    ShowMenu(self) -- nothing on the cursor: the game actions / clear
   end)
   b:SetScript("OnDragStart", function(self)
-    if not CanEdit() or self.special or not (self.slot and self.slot > 0 and HasAction(self.slot)) then return end
+    if self.inherited or not self.slot or not CanEdit() or not HasAction(self.slot) then return end
     PickupAction(self.slot)
-    Changed()
+    RefreshTab()
   end)
   b:SetScript("OnEnter", function(self)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     if self.special then
-      GameTooltip:SetText(self.row.title .. " · " .. self.key)
-      GameTooltip:AddLine("Действие игры: " .. ns.ENGINE_SPECIAL_NAMES[self.special], 1, 1, 1)
+      GameTooltip:SetText(T(self.row.title) .. " (" .. self.key .. ")")
+      GameTooltip:AddLine(T("Действие игры: %s"):format(T(self.special)), 1, 1, 1)
     elseif self.slot and self.slot > 0 and HasAction(self.slot) then
       GameTooltip:SetAction(self.slot)
     else
-      GameTooltip:SetText(self.row.title .. " · " .. self.key)
-      GameTooltip:AddLine("Пусто: перетащите сюда заклинание или выберите действие слева.", 1, 1, 1, true)
+      GameTooltip:SetText(T(self.row.title) .. " (" .. self.key .. ")")
+      if not self.inherited then
+        GameTooltip:AddLine(T("Пусто: перетащите сюда заклинание или выберите действие слева."), 1, 1, 1, true)
+      end
+    end
+    if self.inherited then
+      GameTooltip:AddLine(T("Скопируйте привязки, чтобы изменить их на этой вкладке."), 1, 0.8, 0.4, true)
     end
     GameTooltip:Show()
   end)
@@ -274,14 +219,14 @@ local function CreateSlot(parent, row, i)
   return b
 end
 
--- ---------- spells, macros, standard actions ----------
+-- ---------- spells and macros ----------
 
 -- Spells grouped as in the game's spellbook (general, the class's specs), and with "highest rank only"
 -- (db.bindsTopRank, on by default) only the top rank of each spell. Header rows carry only a title.
 
 local function TopRankOnly() return ns.db.bindsTopRank ~= false end
 
-local function Spells()
+function ns.GetBindsSpells(topRankOnly)
   local out = {}
   if not (C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and Enum and Enum.SpellBookSpellBank) then return out end
   local bank = Enum.SpellBookSpellBank.Player
@@ -295,13 +240,13 @@ local function Spells()
         if info and info.itemType == Enum.SpellBookItemType.Spell and not info.isPassive and not info.isOffSpec then
           local _, sub = C_SpellBook.GetSpellBookItemName(i, bank)
           sub = type(sub) == "string" and sub or ""
-          local e = { base = info.name, name = info.name, icon = info.iconID, spellID = info.spellID,
+          local e = { base = info.name, name = info.name, icon = info.iconID, spellID = info.spellID, skillLine = tab,
             rank = tonumber(sub:match("%d+")) or 0,
             tooltip = function() GameTooltip:SetSpellBookItem(i, bank) end,
             pickup = function() C_SpellBook.PickupSpellBookItem(i, bank) end }
           if sub ~= "" then e.name = info.name .. " (" .. sub .. ")" end
           local target = group
-          local same = TopRankOnly() and target.byName[e.base]
+          local same = topRankOnly and target.byName[e.base]
           if same then
             if e.rank > same.rank then -- keep the higher rank in the first one's place
               for k, v in pairs(e) do same[k] = v end
@@ -320,6 +265,77 @@ local function Spells()
     for _, e in ipairs(g.list) do out[#out + 1] = e end
   end
   return out
+end
+
+local function HighestRanks()
+  local byID, highest = {}, {}
+  for _, spell in ipairs(ns.GetBindsSpells(false)) do
+    if spell.spellID and spell.rank > 0 then
+      local family = spell.skillLine .. ":" .. spell.base
+      byID[spell.spellID] = { family = family, rank = spell.rank }
+      local best = highest[family]
+      if not best or spell.rank > best.rank then highest[family] = spell end
+    end
+  end
+  return byID, highest
+end
+
+local function ActionSpell(slot)
+  local kind, id = GetActionInfo(slot)
+  if issecretvalue and (issecretvalue(kind) or issecretvalue(id)) then return end
+  if kind == "spell" then return id end
+end
+
+local function UpgradeRanks()
+  if not CanEdit() then return end
+  if GetCursorInfo() then
+    Say(T("Освободите курсор перед обновлением рангов."), 1, 0.4, 0.3)
+    return
+  end
+  if not (GetActionInfo and PlaceAction and ns.GamepadPageSlot) then
+    Say(T("Обновление рангов недоступно."), 1, 0.4, 0.3)
+    return
+  end
+
+  local byID, highest = HighestRanks()
+  local seen, upgrades = {}, {}
+  for _, tab in ipairs(TABS) do
+    for _, row in ipairs(ROWS) do
+      for i = 1, #KEY_NAMES do
+        local slot = ns.GamepadPageSlot(tab.set, row.layer, i)
+        if slot and not seen[slot] then
+          seen[slot] = true
+          local id = ActionSpell(slot)
+          local current = id and byID[id]
+          local best = current and highest[current.family]
+          if best and best.rank > current.rank then
+            upgrades[#upgrades + 1] = { slot = slot, original = id, spell = best }
+          end
+        end
+      end
+    end
+  end
+
+  local updated = 0
+  for _, upgrade in ipairs(upgrades) do
+    if InCombatLockdown() or GetCursorInfo() then break end
+    if ActionSpell(upgrade.slot) == upgrade.original then
+      local picked = pcall(upgrade.spell.pickup)
+      if picked and GetCursorInfo() == "spell" then
+        pcall(PlaceAction, upgrade.slot)
+      end
+      ClearCursor()
+      if ActionSpell(upgrade.slot) == upgrade.spell.spellID then updated = updated + 1 end
+    end
+  end
+  if #upgrades == 0 then
+    Say(T("Низшие ранги не найдены."))
+  elseif updated < #upgrades then
+    Say(T("Обновлено рангов: %d из %d."):format(updated, #upgrades))
+  else
+    Say(T("Обновлено рангов: %d."):format(updated))
+  end
+  RefreshTab()
 end
 
 local function Macros()
@@ -342,7 +358,7 @@ local function Macros()
 end
 
 local function RefreshList()
-  local entries = listMode == "spells" and Spells() or Macros()
+  local entries = listMode == "spells" and ns.GetBindsSpells(TopRankOnly()) or Macros()
   for i, e in ipairs(entries) do
     local r = listRows[i]
     if not r then
@@ -366,7 +382,7 @@ local function RefreshList()
         if self.entry.header or not CanEdit() then return end
         ClearCursor()
         self.entry.pickup()
-        Say("«" .. self.entry.name .. "» на курсоре: щёлкните по кнопке справа.")
+        Say(T("«%s» на курсоре: щёлкните по кнопке справа."):format(self.entry.name))
       end
       r:SetScript("OnClick", Take)
       r:SetScript("OnDragStart", Take)
@@ -405,6 +421,143 @@ end
 
 -- ---------- the window ----------
 
+local function ReadSlot(slot)
+  local kind, id, subtype = GetActionInfo(slot)
+  if issecretvalue and (issecretvalue(kind) or issecretvalue(id) or issecretvalue(subtype)) then return end
+  if not kind then return false end
+  return { kind = kind, id = id, subtype = subtype }
+end
+
+local function SameAction(a, b)
+  return a == b or (a and b and a.kind == b.kind and a.id == b.id and a.subtype == b.subtype)
+end
+
+local function GetPickup(action)
+  local kind, id, subtype = action.kind, action.id, action.subtype
+  if id == nil then return end
+  if kind == "spell" then return C_Spell and C_Spell.PickupSpell or PickupSpell, id end
+  if kind == "macro" then return PickupMacro, id end
+  if kind == "item" then
+    if PlayerHasToy and PlayerHasToy(id) and C_ToyBox and C_ToyBox.PickupToyBoxItem then
+      return C_ToyBox.PickupToyBoxItem, id
+    end
+    return C_Item and C_Item.PickupItem or PickupItem, id
+  end
+  if kind == "equipmentset" and C_EquipmentSet then
+    local setID = type(id) == "number" and id or C_EquipmentSet.GetEquipmentSetID(id)
+    if setID then return C_EquipmentSet.PickupEquipmentSet, setID end
+  end
+  if kind == "flyout" and C_SpellBook and Enum.SpellBookItemType.Flyout then
+    local bank = Enum.SpellBookSpellBank.Player
+    for which = 1, C_SpellBook.GetNumSpellBookSkillLines() do
+      local line = C_SpellBook.GetSpellBookSkillLineInfo(which)
+      if line then
+        for slot = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
+          local info = C_SpellBook.GetSpellBookItemInfo(slot, bank)
+          if info and info.itemType == Enum.SpellBookItemType.Flyout and info.actionID == id then
+            return C_SpellBook.PickupSpellBookItem, slot, bank
+          end
+        end
+      end
+    end
+  end
+  if (kind == "mount" or kind == "summonmount" or (kind == "companion" and subtype == "MOUNT")) and C_MountJournal then
+    if id == 268435455 then return C_MountJournal.Pickup, 0 end
+    local mountID = kind == "companion" and C_MountJournal.GetMountFromSpell(id) or id
+    for index = 1, C_MountJournal.GetNumDisplayedMounts() do
+      if C_MountJournal.GetDisplayedMountID(index) == mountID then return C_MountJournal.Pickup, index end
+    end
+  end
+  if (kind == "battlepet" or kind == "summonpet" or (kind == "companion" and subtype == "CRITTER"))
+    and type(id) == "string" and C_PetJournal then
+    return C_PetJournal.PickupPet, id
+  end
+  if kind == "outfit" and C_TransmogOutfitInfo then return C_TransmogOutfitInfo.PickupOutfit, id end
+end
+
+local function PickUpCopy(action)
+  if not action.pickup then return false end
+  local ok
+  if action.bank then
+    ok = pcall(action.pickup, action.pickupID, action.bank)
+  else
+    ok = pcall(action.pickup, action.pickupID)
+  end
+  return ok and GetCursorInfo() ~= nil
+end
+
+local function PrepareActionCopy(action)
+  if not action then return true end
+  action.pickup, action.pickupID, action.bank = GetPickup(action)
+  local ready = PickUpCopy(action)
+  ClearCursor()
+  return ready
+end
+
+local function WriteSlot(slot, action)
+  if SameAction(ReadSlot(slot), action) then return true end
+  if InCombatLockdown() then return false end
+  -- PickupAction removes a binding, so filled source slots are recreated from their original action.
+  if action then
+    if PickUpCopy(action) then pcall(PlaceAction, slot) end
+  else
+    pcall(PickupAction, slot)
+  end
+  ClearCursor()
+  return SameAction(ReadSlot(slot), action)
+end
+
+local function CopyPage(source, target)
+  if not CanEdit() or copying then return end
+  if GetCursorInfo() then return Say(T("Освободите курсор перед копированием."), 1, 0.4, 0.3) end
+  if not (GetActionInfo and PickupAction and PlaceAction) then
+    return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
+  end
+  source = ns.GamepadPageInUse(source)
+  local changes = {}
+  for _, row in ipairs(ROWS) do
+    for i = 1, #KEY_NAMES do
+      if row.layer ~= "base" or not BASE_ACTIONS[i] then
+        local from = ns.GamepadPageSlot(source, row.layer, i)
+        local to = ns.GamepadPageSlot(target, row.layer, i)
+        if not (from and to) then return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3) end
+        local before, after = ReadSlot(to), ReadSlot(from)
+        if before == nil or after == nil then
+          return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
+        end
+        if not SameAction(before, after) then
+          if not (PrepareActionCopy(after) and PrepareActionCopy(before)) then
+            return Say(T("Не удалось подготовить кнопку %s (%s) к копированию.")
+              :format(T(KEY_NAMES[i]), T(row.title)), 1, 0.4, 0.3)
+          end
+          changes[#changes + 1] = { slot = to, before = before, after = after }
+        end
+      end
+    end
+  end
+
+  copying = true
+  for i, change in ipairs(changes) do
+    if not WriteSlot(change.slot, change.after) then
+      local recovered = true
+      for j = i, 1, -1 do
+        local previous = changes[j]
+        if not WriteSlot(previous.slot, previous.before) then recovered = false end
+      end
+      copying = nil
+      RefreshTab()
+      if recovered then
+        return Say(T("Копирование не удалось. Прежние привязки восстановлены."), 1, 0.4, 0.3)
+      end
+      return Say(T("Копирование прервано. Часть прежних привязок не удалось восстановить."), 1, 0.4, 0.3)
+    end
+  end
+  copying = nil
+  ns.UseOwnGamepadPage(target)
+  RefreshTab()
+  Say(T("Привязки скопированы. Теперь их можно менять на этой вкладке."))
+end
+
 local function Button(parent, label, width)
   local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
   b:SetSize(width, 24)
@@ -413,14 +566,78 @@ local function Button(parent, label, width)
   b:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
   b.text = Text(b, 11)
   b.text:SetPoint("CENTER")
-  b.text:SetText(label)
+  b.text:SetText(T(label))
   local hl = b:CreateTexture(nil, "HIGHLIGHT")
   hl:SetAllPoints()
   hl:SetColorTexture(1, 0.8, 0.4, 0.12)
   return b
 end
 
--- The binds content lives on the settings window's "Бинды" tab (Options.lua): one window, one gamepad
+local function BuildCopyControls(parent, x)
+  copyButton = Button(parent, "Скопировать с", 114)
+  copyButton:SetPoint("TOPLEFT", x, -73)
+  copyPicker = Button(parent, "", 130)
+  copyPicker:SetPoint("LEFT", copyButton, "RIGHT", 6, 0)
+  copyPicker.text:SetPoint("CENTER", -7, 0)
+  local arrow = copyPicker:CreateTexture(nil, "OVERLAY")
+  arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+  arrow:SetSize(14, 14)
+  arrow:SetPoint("RIGHT", -5, 0)
+
+  copyMenu = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  copyMenu:SetSize(138, 56)
+  copyMenu:SetPoint("TOPLEFT", copyPicker, "BOTTOMLEFT", 0, -2)
+  copyMenu:SetFrameStrata("FULLSCREEN_DIALOG")
+  copyMenu:SetFrameLevel(parent:GetFrameLevel() + 50)
+  copyMenu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  copyMenu:SetBackdropColor(0.05, 0.06, 0.09, 0.98)
+  copyMenu:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
+  copyMenu:EnableMouse(true)
+  copyMenu:Hide()
+
+  local choices = {}
+  for i = 1, #TABS - 1 do
+    local choice = Button(copyMenu, "", 130)
+    choice:SetPoint("TOPLEFT", 4, -3 - (i - 1) * 26)
+    choice:SetScript("OnClick", function(self)
+      copyMenu:Hide()
+      copySources[TABS[currentTab].set] = self.source
+      Say("")
+      RefreshTab()
+    end)
+    choices[i] = choice
+  end
+
+  copyButton:SetScript("OnClick", function()
+    copyMenu:Hide()
+    local set = TABS[currentTab].set
+    local _, legacySource = ns.GamepadPageInheritance(set)
+    local source = copySources[set] or legacySource
+    if source then CopyPage(source, set) end
+  end)
+  copyButton:SetScript("OnEnter", function(self)
+    if GameTooltip:IsForbidden() then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(T("Заменяет привязки текущей вкладки во всех четырёх слоях."), 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  copyButton:SetScript("OnLeave", function() if not GameTooltip:IsForbidden() then GameTooltip:Hide() end end)
+  copyPicker:SetScript("OnClick", function()
+    if copyMenu:IsShown() then return copyMenu:Hide() end
+    local i = 1
+    for index, tab in ipairs(TABS) do
+      if index ~= currentTab then
+        local choice = choices[i]
+        choice.source = tab.set
+        choice.text:SetText(T(tab.title))
+        i = i + 1
+      end
+    end
+    copyMenu:Show()
+  end)
+end
+
+-- The binds content lives on the settings window's "Геймпад" tab (Options.lua): one window, one gamepad
 -- navigation. Its coordinates are those of the former 700 x 560 window, placed so its rows sit under the tabs.
 local function Create(parent)
   window = CreateFrame("Frame", "HexHUDBinds", parent)
@@ -439,15 +656,18 @@ local function Create(parent)
   top:SetPoint("TOPLEFT", 12, -70)
   local topLabel = Text(top, 11)
   topLabel:SetPoint("LEFT", top, "RIGHT", 2, 0)
-  topLabel:SetText("Только высший ранг")
+  topLabel:SetText(T("Только высший ранг"))
   top:SetChecked(TopRankOnly())
   top:SetScript("OnClick", function(self)
     ns.db.bindsTopRank = self:GetChecked() and true or false
     RefreshList()
   end)
+  local upgrade = Button(window, "Выставить высшие ранги", 200)
+  upgrade:SetPoint("TOPLEFT", 14, -97)
+  upgrade:SetScript("OnClick", UpgradeRanks)
   local list = CreateFrame("ScrollFrame", nil, window, "UIPanelScrollFrameTemplate")
-  list:SetPoint("TOPLEFT", 14, -96)
-  list:SetSize(200, 416)
+  list:SetPoint("TOPLEFT", 14, -128)
+  list:SetSize(200, 384)
   listChild = CreateFrame("Frame", nil, list)
   listChild:SetSize(196, 1)
   list:SetScrollChild(listChild)
@@ -456,37 +676,38 @@ local function Create(parent)
   -- UI's binding stack, which the game reads before SetPreferredGamepadInteractTarget (ADDON_ACTION_FORBIDDEN).
   -- Open it with the game's own button; the binds window sits on the right so the book stays visible.
   local help = Text(window, 13)
-  help:SetPoint("TOPLEFT", 250, -440)
+  help:SetPoint("TOPLEFT", 250, -454)
   help:SetWidth(430)
   help:SetJustifyH("LEFT")
   help:SetSpacing(2)
   help:SetTextColor(0.75, 0.77, 0.82)
-  help:SetText("Перетащите заклинание или макрос (из списка или из книги заклинаний игры) на кнопку.\n"
-    .. "Клик по кнопке — меню: прыжок, взаимодействие, отмена, меню цели или очистить.\n"
-    .. "Правый клик — очистить. Перетащите заклинание с кнопки, чтобы снять его.")
+  help:SetText(T("Перетащите заклинание или макрос (из списка или из книги заклинаний игры) на кнопку.") .. "\n"
+    .. T("Правый клик — очистить. Перетащите заклинание с кнопки, чтобы снять его."))
 
   -- right: tabs and the four panels
   local x0 = 250
   for i, tab in ipairs(TABS) do
     local t = Button(window, tab.title, 130)
     t:SetPoint("TOPLEFT", x0 + (i - 1) * 136, -42)
-    t:SetScript("OnClick", function() currentTab = i; RefreshTab() end)
+    t:SetScript("OnClick", function()
+      copyMenu:Hide()
+      currentTab = i
+      Say("")
+      RefreshTab()
+    end)
     tabButtons[i] = t
   end
-  tabNote = Text(window, 12)
-  tabNote:SetPoint("TOPLEFT", x0, -72)
-  tabNote:SetTextColor(1, 0.75, 0.4)
-
-  local y = -92
+  BuildCopyControls(window, x0)
+  local y = -106
   for _, row in ipairs(ROWS) do
     local c = ns.LAYER_COLORS[row.color] or GOLD
     local t = Text(window, 13)
     t:SetPoint("TOPLEFT", x0, y)
-    t:SetText(row.title)
+    t:SetText(T(row.title))
     t:SetTextColor(c[1], c[2], c[3])
     local d = Text(window, 10)
     d:SetPoint("LEFT", t, "RIGHT", 8, 0)
-    d:SetText(row.desc)
+    d:SetText(T(row.desc))
     d:SetTextColor(0.6, 0.62, 0.68)
     for i = 1, 8 do
       local b = CreateSlot(window, row, i)
@@ -498,26 +719,29 @@ local function Create(parent)
   end
 
   status = Text(window, 12)
-  status:SetPoint("BOTTOMLEFT", 250, 14)
-  status:SetPoint("BOTTOMRIGHT", -290, 14)
+  status:SetPoint("TOPLEFT", help, "BOTTOMLEFT", 0, -8)
+  status:SetPoint("TOPRIGHT", help, "BOTTOMRIGHT", 0, -8)
   status:SetJustifyH("LEFT")
+  status:SetJustifyV("TOP")
   Say("")
 
   window:SetScript("OnShow", function() RefreshList(); RefreshTab() end)
-  window:SetScript("OnHide", function() if menu then menu:Hide() end end)
+  window:SetScript("OnHide", function() copyMenu:Hide() end)
   window:SetScript("OnEvent", function(_, event)
-    if not window:IsShown() then return end
+    if not window:IsShown() or copying then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then RefreshTab() else RefreshList() end
   end)
   window:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
   window:RegisterEvent("UPDATE_MACROS")
   window:RegisterEvent("SPELLS_CHANGED")
+  RefreshTab()
 end
 
--- built into the settings window's "Бинды" tab
+-- Built into the settings window's "Геймпад" tab.
 function ns.BuildBindsPage(page)
   if not window then Create(page) end
 end
 
--- the click menu of a button, for the gamepad navigation (B closes it first)
-function ns.BindsMenu() return menu end
+function ns.BindsMenu()
+  return copyMenu
+end

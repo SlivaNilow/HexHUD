@@ -2,12 +2,12 @@
 --   * auras: small hexagons under the target's power bar, from the portrait inwards. Debuffs
 --     first, colored by type (magic blue, curse purple, disease brown, poison green), then buffs.
 --     Mouse-over shows the tooltip; the icons do not take clicks.
---   * target info: the mouse-over tooltip's text, shown all the time under the target portrait.
+--   * target info: the mouse-over tooltip's text beside the target portrait.
 -- And the player's own buffs and debuffs: Blizzard's frames, given the same hexagon look (see the end).
 -- Aura data can be secret on some clients: it is only handed to widgets, anything else is in a pcall.
 
 local _, ns = ...
-local L, root = ns.L, ns.root
+local L = ns.L
 
 local UNIT = "target"
 local GetAuraDataByIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
@@ -16,7 +16,8 @@ local GetAuraDuration = C_UnitAuras and C_UnitAuras.GetAuraDuration
 local function GetAura(i, filter)
   if GetAuraDataByIndex then
     local ok, aura = pcall(GetAuraDataByIndex, UNIT, i, filter)
-    return ok and aura or nil
+    if ok and not (issecretvalue and issecretvalue(aura)) then return aura end
+    return
   end
   if UnitAura then
     local name, icon, count, dispel, duration, expires = UnitAura(UNIT, i, filter)
@@ -30,7 +31,7 @@ local function ShowTooltip(self)
   if GameTooltip:IsForbidden() then return end
   GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
   local id, ok = self.auraInstanceID, false
-  if id then
+  if not (issecretvalue and issecretvalue(id)) and id then
     local method = self.harmful and GameTooltip.SetUnitDebuffByAuraInstanceID or GameTooltip.SetUnitBuffByAuraInstanceID
     ok = method and pcall(method, GameTooltip, UNIT, id)
   end
@@ -78,9 +79,10 @@ end
 
 local function SetDuration(b, aura)
   local ok = false
-  if aura.auraInstanceID and GetAuraDuration and b.cd.SetCooldownFromDurationObject then
+  local id = aura.auraInstanceID
+  if not (issecretvalue and issecretvalue(id)) and id and GetAuraDuration and b.cd.SetCooldownFromDurationObject then
     ok = pcall(function()
-      local d = GetAuraDuration(UNIT, aura.auraInstanceID)
+      local d = GetAuraDuration(UNIT, id)
       assert(d)
       b.cd:SetCooldownFromDurationObject(d)
     end)
@@ -99,7 +101,7 @@ end
 
 local function SetIcon(b, aura, index, filter)
   b.index, b.filter, b.auraInstanceID = index, filter, aura.auraInstanceID
-  b.harmful = filter == "HARMFUL"
+  b.harmful = filter:find("HARMFUL", 1, true) ~= nil
   b.icon:SetTexture(aura.icon)
   if not pcall(function()
     b.count:SetText((aura.applications and aura.applications > 1) and aura.applications or "")
@@ -118,30 +120,22 @@ local function SetIcon(b, aura, index, filter)
 end
 
 local function InitTargetAuras()
+  local target = ns.GetUnitBlock(UNIT)
+  if not target then return end
   local A = L.auras
-  local f = CreateFrame("Frame", "HexHUDTargetAuras", root)
-  f:SetAllPoints()
+  local f = CreateFrame("Frame", "HexHUDTargetAuras", target)
+  f:SetAllPoints(target)
   local icons = {}
   local step = A.size + A.gap
-  local maxColumns = math.max(1, math.floor((L.power.w + A.gap) / step))
-  for i = 1, maxColumns * A.rows do
+  local columns = math.max(1, math.floor((L.power.w + A.gap) / step))
+  for i = 1, columns * A.rows do
     icons[i] = CreateIcon(f, A.size)
+    local column = (i - 1) % columns
+    local row = math.floor((i - 1) / columns)
+    icons[i]:SetPoint("TOPRIGHT", target.power, "BOTTOMRIGHT", -column * step, -3 - row * step)
   end
 
-  local columns, startX, barBottom
-  local positionedCount
-  local function PositionIcons(count)
-    if count == positionedCount then return end
-    positionedCount = count
-    for i = 1, count do
-      local b = icons[i]
-      local column = (i - 1) % columns
-      local row = math.floor((i - 1) / columns)
-      local x = ns.UnitX(startX - column * step)
-      b:ClearAllPoints()
-      b:SetPoint("CENTER", root, "CENTER", x, barBottom - 14 - row * A.size)
-    end
-  end
+  local filters = { all = { "HARMFUL", "HELPFUL" }, debuffs = { "HARMFUL" }, mine = { "HARMFUL|PLAYER" } }
 
   local function Update()
     if not UnitExists(UNIT) then
@@ -151,7 +145,7 @@ local function InitTargetAuras()
     f:Show()
     local shown = 0
     local limit = columns * A.rows
-    for _, filter in ipairs({ "HARMFUL", "HELPFUL" }) do
+    for _, filter in ipairs(filters[ns.db.targetAuraFilter] or filters.all) do
       for i = 1, 40 do
         if shown >= limit then break end
         local aura = GetAura(i, filter)
@@ -161,41 +155,27 @@ local function InitTargetAuras()
       end
     end
     for i = shown + 1, #icons do icons[i]:Hide() end
-    PositionIcons(shown)
   end
 
-  ns.OnUnitPlacement(function(mode, mainY)
-    local powerLeft = L.power.x - L.power.w / 2
-    local powerRight = L.power.x + L.power.w / 2
-    local offset = mode == "bottom" and 16 or (mode == "top" and 8 or 0)
-    startX = math.min(A.x + offset, powerRight - A.size / 2)
-    columns = math.max(1, math.floor((startX - powerLeft - A.size / 2) / step) + 1)
-    barBottom = mainY + L.bars.bottom - L.portrait.y
-    positionedCount = nil
-    Update()
-  end)
   local ev = CreateFrame("Frame")
   pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", UNIT)
   ev:SetScript("OnEvent", Update)
   ns.On("PLAYER_TARGET_CHANGED", Update)
   ns.On("PLAYER_ENTERING_WORLD", Update)
-  ns.FadeRegister("units", f)
+  ns.RefreshTargetAuras = Update
+  Update()
 end
 
 -- ---------- target info ----------
 -- What the mouse-over tooltip says about the target (level, race, class, guild, creature type, quest
--- objectives that Questie and the game add), shown all the time under the target portrait. It is our own
+-- objectives that Questie and the game add), shown beside the target portrait in Gamepad UI. It is our own
 -- tooltip frame (the game's GameTooltip is left alone); addons that add lines to unit tooltips, like Questie,
 -- add them here too. No mouse, no clicks.
 
 local function InitTargetInfo()
-  local I = L.targetInfo
-  local anchor = CreateFrame("Frame", nil, root)
-  anchor:SetSize(1, 1)
-  ns.AnchorForUnitPlacement(anchor, I.x, I.y, {
-    middle = { x = I.sideX, y = 0 },
-    bottom = { x = I.sideX, y = -36 },
-  })
+  local target = ns.GetUnitBlock(UNIT)
+  if not target then return end
+  local anchor = target.portrait
 
   local tip = CreateFrame("GameTooltip", "HexHUDTargetInfo", UIParent, "GameTooltipTemplate")
   tip:SetFrameStrata("LOW") -- under real tooltips and windows
@@ -228,27 +208,28 @@ local function InitTargetInfo()
     bar:Hide()
   end
 
-  local placement = "top"
-  local companionEnabled = ns.db.targetTarget
+  local function GamepadUI()
+    local ok, active = pcall(function() return InputUtil.IsGamepadUIEnabled() end)
+    return ok and active and true or false
+  end
+
   local function Refresh()
-    if not UnitExists(UNIT) then
+    if not ns.db.targetInfo or not GamepadUI() or not UnitExists(UNIT) then
       tip:Hide()
       return
     end
-    local besideCompanion = companionEnabled and UnitExists("targettarget")
-    local rootToTip = root:GetEffectiveScale() / tip:GetEffectiveScale()
-    local tipPoint = placement == "middle" and "LEFT" or "TOPLEFT"
-    local offset = besideCompanion and placement == "bottom" and -20 * rootToTip or 0
+    local gap = 6
     tip:SetOwner(anchor, "ANCHOR_NONE")
     tip:ClearAllPoints()
-    tip:SetPoint(tipPoint, anchor, "CENTER", 0, offset)
+    tip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", gap, 0)
     tip:SetUnit(UNIT)
     tip:Show()
-    -- Keep a tall tooltip from extending up into the companion's health bar.
-    local topLimit = 22 * rootToTip
-    if besideCompanion and placement == "middle" and tip:GetHeight() / 2 > topLimit then
+    local right, width, screenRight = anchor:GetRight(), tip:GetWidth(), UIParent:GetRight()
+    if not (issecretvalue and (issecretvalue(right) or issecretvalue(width) or issecretvalue(screenRight)))
+      and right and width and screenRight
+      and right * anchor:GetEffectiveScale() + (width + gap) * tip:GetEffectiveScale() > screenRight * UIParent:GetEffectiveScale() then
       tip:ClearAllPoints()
-      tip:SetPoint("TOPLEFT", anchor, "CENTER", 0, topLimit)
+      tip:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, gap)
     end
     -- border in the target's color, dimmed
     local ok, r, g, b = pcall(function()
@@ -271,10 +252,7 @@ local function InitTargetInfo()
     Refresh()
   end)
   local function Soon() dirty:Show() end
-  ns.OnUnitPlacement(function(mode)
-    placement = mode
-    Soon()
-  end)
+  ns.RefreshTargetInfo = Soon
   ns.On("PLAYER_TARGET_CHANGED", Soon)
   ns.On("PLAYER_ENTERING_WORLD", Soon)
   for _, e in ipairs({ "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "GROUP_ROSTER_UPDATE" }) do ns.On(e, Soon) end
@@ -283,8 +261,15 @@ local function InitTargetInfo()
     pcall(ev.RegisterUnitEvent, ev, e, UNIT)
   end
   ev:SetScript("OnEvent", Soon)
-  -- quest progress text can change without an event on the target
-  C_Timer.NewTicker(2, function() if UnitExists(UNIT) then Soon() end end)
+  local previousMode, nextRefresh = nil, 0
+  C_Timer.NewTicker(0.2, function()
+    local gamepad = ns.db.targetInfo and GamepadUI() or false
+    local now = GetTime()
+    if gamepad ~= previousMode or (gamepad and UnitExists(UNIT) and now >= nextRefresh) then
+      previousMode, nextRefresh = gamepad, now + 2
+      Soon()
+    end
+  end)
 end
 
 -- ---------- the player's buffs and debuffs: Blizzard's, in HexHUD's look ----------
@@ -366,6 +351,7 @@ local function InitBuffSkin()
   SkinAll()
   ns.On("PLAYER_ENTERING_WORLD", SkinAll)
   C_Timer.NewTicker(0.2, function()
+    SkinAll()
     for btn, s in pairs(skinned) do
       if btn:IsVisible() then SyncBorder(btn, s) end
     end
@@ -376,5 +362,5 @@ function ns.InitAuras()
   if ns.db.skinBuffs then InitBuffSkin() end
   if not ns.db.units then return end
   if ns.db.targetAuras then InitTargetAuras() end
-  if ns.db.targetInfo then InitTargetInfo() end
+  InitTargetInfo()
 end

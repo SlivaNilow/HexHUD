@@ -2,7 +2,7 @@
 --
 -- Rules this addon keeps, so it can never break the game the way HexPad did:
 --   * no key bindings, with two opt-outs you can turn off: Select opens the world map (MapKey.lua) and the
---     button engine (Engine.lua, beta, off by default: enemy / friendly panels); everything else stays the
+--     automatic selection of native gamepad pages by target (Engine.lua); everything else stays the
 --     game's, LB / RB and the pet and stance wheels always
 --   * secure buttons only for the mouse (click a portrait to target it / right-click for its menu, click a
 --     hex to cast what it shows); they are only changed out of combat, and the root only moves out of combat
@@ -23,7 +23,7 @@
 --   Party.lua    party frames in the same look (when the game's are not raid-style)
 --   Auras.lua    target auras, target info tooltip, hexagon look for the player buffs
 --   BarSkin.lua  hexagon look for the standard action bars without the Gamepad UI
---   Consumables.lua  food / drink / potions strip (secure item buttons)
+--   Consumables.lua  place bag consumables on a native action bar
 --   MapButtons.lua   addon minimap buttons collected next to the map
 --   MapKey.lua   Select opens the world map
 --   Ellesmere.lua    shows / hides EllesmereUI's chat with HexHUD's fade settings
@@ -31,7 +31,9 @@
 --   Config.lua   /hexhud commands and the diagnostic dump; Options.lua the settings window
 
 local ADDON, ns = ...
-_G.HexHUD = ns
+_G[ADDON] = ns
+ns.isRetail = ADDON == "HexHUDRetail"
+local savedKey = ns.isRetail and "HexHUDRetailDB" or "HexHUDDB"
 
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 
@@ -39,58 +41,53 @@ ns.defaults = {
   pos = { "CENTER", "BOTTOM", 0, 130 },
   scale = 1.3,
   locked = true,
-  glyphs = "auto",      -- "auto" (from the connected controller) | "xbox" | "ps"
-  glyphStyle = "color", -- controller icons on the hexes: "color" | "mono" | "small" | "off"
+  gamepadScale = 1,
+  optionsLanguage = "auto",
+  hideGamepadShoulders = false,
   units = true,         -- player and target frames
   unitPlacement = "top", -- top, middle (beside the minimap), or bottom
-  targetTarget = true,  -- small target-of-target portrait above the target
+  gamepadLayoutCopies = {}, -- native Edit Mode copies and their HexHUD button layout
   pet = true,           -- small pet portrait above the player (Blizzard's pet frame hides with the player frame)
   comboPoints = true,   -- combo points under the target's power bar
   targetCast = true,    -- the target's cast bar above its name
   targetAuras = true,   -- the target's debuffs and buffs in a row above its name
+  targetAuraFilter = "all",
   targetInfo = true,    -- the target's tooltip text (level, class, guild, quests) under its portrait
   targetInfoScale = 1,  -- text size of that panel
   skinBuffs = true,     -- the game's own player buffs and debuffs drawn as hexagons (they keep working as before)
-  consumables = true,   -- honeycomb of the food, drink, potions, elixirs and flasks in your bags
   consumBandages = false, -- ... with bandages
   consumScrolls = false,  -- ... with scrolls
   autoSellJunk = false,  -- sell poor-quality vendor trash when opening a merchant
-  consumSpots = {},     -- the consumables strip per layout: ["center:top"] = { x, y }
-  classSpots = {},      -- the LB+LT / RB+RT buttons per layout: ["corner:middle"].lblt = { x, y }
-  consumPos = { x = 0, y = -108 }, -- center of the strip, relative to the minimap center (under the map)
   bindsScale = 1.15,
   optionsScale = 1,     -- size of the settings window (/hexhud)
   bindsTopRank = true,  -- the binds window lists only the highest rank of each spell    -- size of the binds window (/hexhud binds)
   selectMap = true,     -- Select opens / closes the world map while no other window is open
   partyFrames = true,   -- party frames in HexHUD's look (when the game's party frames are not raid-style)
-  partyPos = { x = 30, y = -300 }, -- top-left of that column, from the screen's top-left
   skinBars = true,      -- hexagon look for the standard action bars when the Gamepad UI is off
-  consumVertical = false, -- consumables as a column (for a screen edge) instead of a row
-  consumMax = 24,       -- most items on the strip
-  mapIcons = true,      -- mail, tracking and calendar next to the minimap
+  desktopBars = { bars = {} },
+  layoutOffsets = {},
+  plateSkin = true,
+  styleDesktopChrome = true,
+  skinCooldowns = false,
+  resourceGlow = {},
+  consumableActionBar = 0, -- native action bar with the placement button (0 = off)
   mapButtonTray = true, -- collect addon buttons next to the minimap
-  minimapPlacement = "center", -- the HexHUD map in the center or upper-right corner
+  mapButtonAngles = {}, -- angles around the minimap rim, in radians
   xpRing = true,        -- XP as a ring around the minimap
-  clock = true,         -- clock inside the minimap
   coords = true,        -- coordinates below the minimap
   castBar = true,       -- own cast bar above the minimap
   -- game frames made transparent while HexHUD draws the same thing (Hider.lua)
   hide = {
-    gamepadBar = true,  -- the game's gamepad action bar (it keeps working, it is only invisible)
-    unitFrames = true,  -- the game's player and target frames
-    castBar = true,     -- the game's own cast bar
-    xpBar = true,       -- the XP / reputation bars at the bottom
+    xpBar = false,      -- the XP / reputation bars at the bottom
   },
   hideChatBg = true,    -- no background behind the chat windows
   petPlate = true,      -- your pet's nameplate made narrower (outside dungeons)
   petPlateWidth = 70,   -- its width
   hideOtherPets = true, -- other players' pets get no nameplate (outside dungeons)
   fadeCfg = {
-    buttons = { always = true, hover = true, combat = true, target = true, casting = false, faded = 0.7, delay = 2 },
+    actionbars = { always = true, hover = true, faded = 0.7, delay = 2 },
     units = { always = true, hover = true, combat = true, target = true, casting = false, faded = 0.7, delay = 2 },
     minimap = { always = true, hover = false, combat = false, target = false, casting = false, faded = 0.7, delay = 2 },
-    mapbuttons = { followMinimap = true, always = false, hover = true, faded = 0.7, delay = 2 },
-    consumables = { always = true, hover = true, combat = false, target = false, casting = false, faded = 0, delay = 2 },
     -- the game's chat and quest list: hidden, shown while LB is held or the mouse is over them; the chat also
     -- for a few seconds after a message from a person (whisper, party, raid, guild) and while you type
     chat = { always = false, hover = true, lb = true, messages = true, faded = 0, delay = 6 },
@@ -146,8 +143,8 @@ local function merge(dst, src)
 end
 
 function ns.ResetDB()
-  wipe(HexHUDDB)
-  merge(HexHUDDB, ns.defaults)
+  wipe(ns.db)
+  merge(ns.db, ns.defaults)
 end
 
 -- ---------- events ----------
@@ -260,6 +257,7 @@ function ns.ApplyPosition()
   root:ClearAllPoints()
   root:SetPoint(p[1], UIParent, p[2], p[3], p[4])
   root:SetScale(ns.db.scale)
+  if ns.RefreshMinimapLayout then ns.RefreshMinimapLayout() end
 end
 
 -- Drag overlay while the HUD is unlocked.
@@ -341,14 +339,14 @@ end)
 mover:SetScript("OnMouseUp", function()
   drag = nil
   guide:Hide()
+  if ns.RefreshMinimapLayout then ns.RefreshMinimapLayout() end
 end)
 
 function ns.SetLocked(locked)
+  if not locked and ns.IsLayoutEditing and ns.IsLayoutEditing() then return end
+  if not locked and not (type(ns.db.engine) == "table" and ns.db.engine.enabled) then locked = true end
   ns.db.locked = locked
   mover:SetShown(not locked)
-  if ns.SetConsumablesUnlocked then ns.SetConsumablesUnlocked(not locked) end
-  if ns.SetLayersUnlocked then ns.SetLayersUnlocked(not locked) end
-  if ns.SetPartyUnlocked then ns.SetPartyUnlocked(not locked) end
   if ns.UpdateFade then ns.UpdateFade() end
 end
 
@@ -383,11 +381,9 @@ ns.FADE_BUTTONS = {
 ns.FADE_BUTTON_NAMES = {}
 for _, choice in ipairs(ns.FADE_BUTTONS) do ns.FADE_BUTTON_NAMES[choice[1]] = choice[2] end
 ns.FADE_ELEMENTS = {
-  { key = "buttons", name = "Action buttons" },
   { key = "units", name = "Player and target" },
+  { key = "actionbars", name = "Action bars", enforce = true },
   { key = "minimap", name = "Minimap" },
-  { key = "mapbuttons", name = "Minimap buttons" },
-  { key = "consumables", name = "Consumables" },
   -- the game's own frames: their alpha is put back every tick in case the game changes it
   { key = "chat", name = "Chat", enforce = true },
   { key = "quests", name = "Quest list", enforce = true },
@@ -455,14 +451,8 @@ local function Tick()
     local e = elements[key]
     local cfg = db.fadeCfg[key]
     local want = 1
-    if key == "mapbuttons" and cfg.followMinimap then
-      -- Give the mouse time to reach the panel when its launcher reveals it.
-      local now = GetTime()
-      local hovered = Hovered(e)
-      if hovered then e.shownAt = now end
-      local recentlyShown = e.shownAt and now - e.shownAt < (cfg.delay or 0)
-      want = (hovered or recentlyShown) and 1 or elements.minimap.alpha
-    elseif cfg and db.locked and not cfg.always and not (e.force and e.force()) then
+    if cfg and db.locked and not cfg.always and not (e.force and e.force())
+      and not (key == "units" and ns.IsLayoutEditing and ns.IsLayoutEditing()) then
       local show = (cfg.combat and combat) or (cfg.outofcombat and not combat)
         or (cfg.party and party) or (cfg.raid and raid)
         or (cfg.target and target) or (cfg.casting and casting) or (cfg.hover and Hovered(e))
@@ -489,7 +479,11 @@ local function Tick()
     elseif e.enforce then
       -- the game sets these frames' alpha itself now and then (chat fading, the tracker): put ours back
       for _, f in ipairs(e.frames) do
-        if not f.apply and math.abs(f.frame:GetAlpha() - e.alpha) > 0.01 then f.frame:SetAlpha(e.alpha) end
+        if f.apply then
+          f.apply(e.alpha)
+        elseif math.abs(f.frame:GetAlpha() - e.alpha) > 0.01 then
+          f.frame:SetAlpha(e.alpha)
+        end
       end
     end
   end
@@ -501,18 +495,23 @@ function ns.UpdateFade() Tick() end
 
 ns.On("ADDON_LOADED", function(_, name)
   if name ~= ADDON then return end
-  HexHUDDB = HexHUDDB or {}
-  if HexHUDDB.minimapPlacement == nil and HexHUDDB.minimap == false then
-    HexHUDDB.minimapPlacement = "corner"
-  end
+  local db = _G[savedKey] or {}
   -- the quest list skin is gone: the quest list is EllesmereUI's, HexHUD only fades it
-  HexHUDDB.skinQuests, HexHUDDB.questBackdropOpacity = nil, nil
+  db.skinQuests, db.questBackdropOpacity = nil, nil
   -- the full layout (all layers at once) was tried and removed: it did not fit with readable hexes
-  HexHUDDB.fullLayout, HexHUDDB.layersPos, HexHUDDB.layerSpots = nil, nil, nil
+  db.fullLayout, db.layersPos, db.layerSpots = nil, nil, nil
   -- the pet panels (replacing the game's pet wheels) were removed: the wheels stay the game's
-  HexHUDDB.petPanel, HexHUDDB.petSlot = nil, nil
-  merge(HexHUDDB, ns.defaults)
-  ns.db = HexHUDDB
+  db.petPanel, db.petSlot = nil, nil
+  -- Old profiles hid the native bars while the addon drew replacements.
+  if db.desktopProgress ~= nil and type(db.hide) == "table" then db.hide.xpBar = false end
+  db.desktopProgress = nil
+  if db.consumableActionBar == nil then db.consumableActionBar = db.foodActionBar end
+  db.foodActionBar = nil
+  db.minimapShape = nil
+  if type(db.fadeCfg) == "table" then db.fadeCfg.mapbuttons = nil end
+  if db.visibilityPart == "mapbuttons" then db.visibilityPart = "minimap" end
+  merge(db, ns.defaults)
+  _G[savedKey], ns.db = db, db
 end)
 
 ns.On("PLAYER_REGEN_ENABLED", function()
@@ -520,17 +519,17 @@ ns.On("PLAYER_REGEN_ENABLED", function()
 end)
 
 ns.On("PLAYER_LOGIN", function()
-  ns.mapInCorner = ns.db.minimapPlacement == "corner"
+  ns.mapInCorner = true
   ns.ApplyPosition()
   ns.ApplyUnitPlacement()
   ns.SetLocked(ns.db.locked)
-  for _, init in ipairs({ "InitMinimap", "InitButtons", "InitEngine", "InitUnits", "InitParty", "InitAuras", "InitConsumables", "InitCastBar",
-    "InitHider", "InitBarSkin", "InitJunkSale", "InitOptions", "InitMapButtons", "InitSelectMap" }) do
+  for _, init in ipairs({ "InitMinimap", "InitNativeGamepadSkin", "InitEngine", "InitUnits", "InitParty", "InitAuras", "InitConsumables", "InitCastBar",
+    "InitHider", "InitDesktopBars", "InitBarSkin", "InitActionAuras", "InitDesktopChrome", "InitPlateSkin", "InitJunkSale", "InitOptions", "InitMapButtons",
+    "InitSelectMap", "InitGamepadLayoutCopies" }) do
     if ns[init] then
       local ok, err = pcall(ns[init])
       if not ok then
         ns.Print("|cffff5555" .. init .. " failed:|r " .. tostring(err))
-        if init == "InitButtons" then ns.mirrorFailed = true end -- keep the game's own bar visible then
       end
     end
   end

@@ -2,9 +2,7 @@
 
 # HexHUD
 
-A honeycomb HUD for **WoW Forever** played with a **gamepad** (the game's Gamepad UI). Your gamepad action
-bar, player / target / pet / party frames, minimap and consumables, drawn as hexagons in one cluster at the
-bottom of the screen.
+A honeycomb HUD for **WoW Forever** with gamepad action buttons, styled unit frames and a hexagonal minimap.
 
 A fork of [HexPad](https://www.curseforge.com/wow/addons/hexpad) (MIT): same look and textures, rebuilt as a
 **skin over the game's own gamepad UI** instead of a replacement for it.
@@ -26,36 +24,38 @@ moved.
 ## What you get
 
 - **Honeycomb action bar** mirroring the game's gamepad bar: D-pad and X / Y / B / A, the layer in use
-  (colored border per layer), cooldowns, charges, usability, procs, page number. Hexes are clickable with the
-  mouse too.
+  (colored border per layer), cooldowns, charges, usability, procs, page number. Mouse clicks on hexes use
+  their actions out of combat.
 - **LB+LT / RB+RT buttons** (pet portrait, class flyout) as two small hexes, each movable.
-- **Player and target frames**: hexagon portrait, slanted health and power bars, level, rest / combat /
-  leader / raid mark icons, combo points, target cast bar, target auras, a target info tooltip under the
-  target, target of target, pet.
-- **Party frames** in the same look (when the game's party frames are not raid-style).
-- **Minimap in a hexagon**, in the middle of the HUD or in the corner: zone, clock, coordinates, XP ring,
-  mail / tracking / calendar, addon buttons collected in a tray.
-- **Consumables strip**: one hexagon per food, drink, potion, elixir and flask in your bags, clickable (also in
-  combat), as a row or a column.
+- **Unit frames**: hexagon portraits and styled bars for the player, target, focus, pet and target of target.
+  The persistent target tooltip appears in Gamepad UI. Move the native frames and player cast bar in Edit Mode.
+- **Native party frames** in the same look, with the game's raid-style frames left available.
+- **Native boss frames** with styled health, power and cast bars. They can be previewed and moved in Edit Mode.
+- **Native minimap in a hexagon**, with the game's zone, clock, mail, tracking and calendar, plus optional
+  coordinates, XP ring and an addon-button tray. Position the minimap and party frames in Edit Mode.
+- **Consumable placement**: choose a native bar in `/hexhud bars`. Click the refresh icon beside it to fill
+  free slots with food, drinks, potions, elixirs and flasks. Bandages and scrolls are optional.
 - **Fading per part**: in the Visibility tab, choose when each part shows at full opacity. Conditions include
   in or out of combat, in a party or raid, mouse over, target, casting, holding a chosen controller button,
   and a new chat message for chat. Chat and the quest list use LB by default, including with EllesmereUI.
-- **Six layouts**: minimap in the middle or in the corner × unit frames top / middle / bottom.
+- **HexHUD control layouts** at the top, middle or bottom, adjusted to the position of the native minimap.
 - **Select opens the world map** while no other window is open (the game's own map command).
-- **Hexagon look for the standard action bars** when the Gamepad UI is off.
+- **Page rules for built-in keyboard and mouse action bars** when the Gamepad UI is off. Use `/hexhud bars`
+  to configure paging by target, mouseover or modifier keys. Use the game's Edit Mode to place and size bars.
+- **Hexagonal player auras** on the game's buff and debuff frames. Position them in the game's Edit Mode.
+- **Native nameplate styling** with a beveled health bar, a current-target marker and icons for active quest objectives.
 - **Gamepad navigation in the settings window**: D-pad moves, A presses, B closes, LB / RB switch tabs.
-  The window has its own scale slider and a **HexHUD** button in the game menu (Esc).
-- Optional: **button engine** (beta, off by default). Instead of the game's pages, HexHUD picks a set of
-  panels by your target — no target, enemy, friend — with four layers each (base, LT, RT, LT+RT): 12 panels.
-  Any button can also be Jump, Interact, Cancel or the target menu. A set with nothing bound shows the one
-  before it. The engine steps aside for vehicles, possess, pet battles and while a game window is open.
-  Set it up on the **Binds** tab: drag spells and macros from the list (spellbook groups, ranks, tooltips)
-  onto the buttons, or click a button for its menu.
+  Open it from the **HexHUD** button in the game menu, the **H** button on the minimap,
+  or with `/hexhud`.
+- Optional **gamepad pages by target**. HexHUD selects the game's page 1 by default, page 2 for a living
+  enemy, and page 3 for a living ally. During combat, the automatic selection waits until combat ends.
+  Each page uses the game's base, LT, RT and LT+RT layers. Drag spells and macros onto native slots from
+  the editor on the **Gamepad** tab. Use **Copy from** on the enemy or ally tab to replace its four layers
+  with an editable copy of another tab.
 
 ## Requirements
 
-- **WoW Forever** with the **Gamepad UI** turned on. Without it only the minimap, unit frames, consumables
-  and the bar skin do anything.
+- **WoW Forever** in keyboard and mouse or Gamepad UI mode. The interface mode selects the matching bars.
 - EllesmereUI is optional. When its chat or quest tracker run, HexHUD only shows / hides them.
 
 ## Getting started
@@ -66,32 +66,31 @@ Install, log in, done. `/hexhud` opens the settings window. To move things: `/he
 | Command | What it does |
 |---|---|
 | `/hexhud` | settings window |
-| `/hexhud unlock` · `lock` | move the HUD, the LB+LT / RB+RT buttons, consumables, party frames |
+| `/hexhud unlock` · `lock` | move the HUD and the LB+LT / RB+RT buttons |
 | `/hexhud scale 0.5-2` | size |
-| `/hexhud minimap center` · `corner` | where the minimap sits (`/reload`) |
-| `/hexhud unitposition top` · `middle` · `bottom` | player and target frame placement |
-| `/hexhud consumvertical on` · `off` | consumables as a column (`/reload`) |
+| `/hexhud tot on` · `off` | show or hide the game's target of target |
+| `/hexhud unitposition top` · `middle` · `bottom` | HexHUD controls layout |
 | `/hexhud selectmap on` · `off` | Select opens the world map |
-| `/hexhud engine on` · `off` | button engine (beta) |
-| `/hexhud binds` | settings window on the Binds tab |
+| `/hexhud engine on` · `off` | automatically select the native gamepad page by target |
+| `/hexhud binds` | settings window on the Gamepad tab |
+| `/hexhud bars` | page rules for built-in keyboard and mouse action bars |
+| `/hexhud glow <spellID> <count\|off> [combo\|mana\|rage\|focus\|energy\|shards\|holy]` | highlight an action when its resource reaches the threshold |
 | `/hexhud layersreset` | default spots for this layout |
 | `/hexhud dump` | diagnostic report, saved to SavedVariables |
 | `/hexhud reset` | all defaults |
 
 ## Key bindings
 
-HexHUD binds keys in exactly two places, both of which you can turn off:
+HexHUD handles bindings in two places, each with its own switch.
 
 - **Select → world map**, only while no other window is open (with a window open Select switches windows as
   the game does).
-- **Button engine** (off by default): the D-pad, X / Y / B / A and the triggers press HexHUD's buttons
-  for the current set and layer. Done with Blizzard's secure handlers, so it also works in combat; LB / RB
-  and the LB+LT / RB+RT wheels stay the game's.
+- **Keyboard and mouse bars**: the keys assigned to the game's bars also activate HexHUD's current page.
 
 ## Status
 
 Built and played on one setup: WoW Forever 1.60, ruRU client, Xbox controller, a few characters. The
-party frames, the button engine and the standard bar skin are written from the game's code and only lightly
+party frames and the standard bar skin are written from the game's code and only lightly
 tested. Bug reports with the output of `/hexhud dump` are very welcome.
 
 ## Credits and license
@@ -114,35 +113,37 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 ## Что внутри
 
 - **Соты панели** повторяют панель геймпада: D-pad и X / Y / B / A, текущий слой (цвет рамки), кулдауны,
-  заряды, доступность, проки, номер страницы. По сотам можно кликать мышкой.
+  заряды, доступность, проки, номер страницы. Вне боя действия на сотах можно применять кликом мыши.
 - **Кнопки LB+LT / RB+RT** (портрет пета, классовое меню) — две маленькие соты, каждую можно передвинуть.
-- **Рамки игрока и цели**: шестиугольный портрет, скошенные полосы здоровья и ресурса, уровень, значки
-  отдыха / боя / лидера / метки, очки серии, полоса каста цели, эффекты цели, подсказка о цели, цель цели,
-  пет.
-- **Рамки группы** в том же стиле (если у игры не включены рамки группы в стиле рейда).
-- **Миникарта в шестиугольнике** — в центре HUD или в углу: зона, часы, координаты, кольцо опыта, почта /
-  отслеживание / календарь, кнопки аддонов в лотке.
-- **Панель расходников**: по соте на каждую еду, питьё, зелье, эликсир и настой в сумках, нажимаются и в
-  бою; рядом или столбиком.
+- **Рамки персонажей**: шестиугольные портреты и оформление полос игрока, цели, фокуса, питомца и цели цели.
+  Постоянная подсказка о цели показывается в режиме геймпада. Штатные рамки и полоса каста игрока передвигаются в режиме «Редактировать».
+- **Штатные рамки группы** в том же стиле. Рейдовый вариант выбирается в игре.
+- **Штатные рамки боссов** с оформленными полосами здоровья, ресурса и каста. Их можно показать и переместить в режиме «Редактировать».
+- **Штатная миникарта в шестиугольнике**: зона, часы, почта, отслеживание и календарь от WoW,
+  координаты, кольцо опыта и лоток значков от HexHUD. Миникарта и группа перемещаются в режиме «Редактировать».
+- **Размещение расходников**: выбери штатную панель в `/hexhud bars`. Иконка обновления рядом с ней
+  добавляет еду, питьё, зелья, эликсиры и настои в свободные ячейки. Бинты и свитки включаются отдельно.
 - **Прозрачность по частям**: во вкладке «Видимость» для каждого элемента можно выбрать условия показа.
   Среди них нахождение в бою или вне боя, группа, рейд, наведение, цель, каст, удержание выбранной кнопки геймпада
   и новое сообщение для чата. Для чата и списка заданий по умолчанию назначена LB, в том числе с EllesmereUI.
-- **Шесть компоновок**: карта в центре или в углу × рамки сверху / посередине / снизу.
+- **Компоновки блоков HexHUD** сверху, посередине или снизу подстраиваются под положение штатной миникарты.
 - **Select открывает карту мира**, пока не открыто другое окно (командой самой игры).
-- **Соты на обычных панелях** при выключенном геймпадном интерфейсе.
+- **Правила смены страниц штатных панелей ПК** при выключенном геймпадном интерфейсе. `/hexhud bars`
+  задаёт переключение по цели, наведению и клавишам-модификаторам. Раскладка панелей настраивается в режиме «Редактировать».
+- **Бафы и дебафы в сотах** на штатных панелях. Их расположение настраивается в режиме «Редактировать».
+- **Оформление штатных неймплейтов** со скошенной полоской здоровья, маркером цели и значками активных заданий.
 - **Управление окном настроек с геймпада**: D-pad — перемещение, A — нажать, B — закрыть, LB / RB —
-  вкладки. У окна свой ползунок масштаба, а в меню игры (Esc) есть кнопка **HexHUD**.
-- По желанию: **движок кнопок** (бета, по умолчанию выключен). Вместо страниц игры HexHUD выбирает набор
-  панелей по цели — без цели, враг, союзник — по четыре слоя в каждом (база, LT, RT, LT+RT): 12 панелей.
-  На любую кнопку можно поставить Прыжок, Взаимодействие, Отмену или меню цели. Пустой набор показывает
-  предыдущий. Движок уступает транспорту, контролю, битвам питомцев и открытым окнам игры. Настраивается на
-  вкладке **«Бинды»**: заклинания и макросы перетаскиваются из списка (группы как в книге, ранги,
-  подсказки) на кнопки, или клик по кнопке открывает её меню.
+  вкладки. Откройте настройки кнопкой **HexHUD** в меню игры, кнопкой **H** на миникарте
+  или командой `/hexhud`.
+- По желанию можно включить **вкладки геймпада по цели**. HexHUD выбирает штатную вкладку 1 по умолчанию,
+  2 для живого врага и 3 для живого союзника. Если цель меняется в бою, вкладка переключится после боя.
+  У каждой вкладки четыре игровых слоя (база, LT, RT, LT+RT). Редактор на вкладке **«Геймпад»** позволяет
+  перетаскивать заклинания и макросы на штатные слоты. На вкладке врага или союзника кнопка **«Скопировать с»**
+  заменяет привязки всех четырёх слоёв копией другой вкладки. Эту копию можно редактировать отдельно.
 
 ## Требования
 
-- **WoW Forever** с включённым **геймпадным интерфейсом**. Без него работают только миникарта, рамки,
-  расходники и соты на обычных панелях.
+- **WoW Forever**. Режим интерфейса определяет, какие панели показывает HexHUD.
 - EllesmereUI — по желанию. Если работают его чат или трекер заданий, HexHUD их только показывает и прячет.
 
 ## Начало
@@ -152,21 +153,25 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 
 ## Бинды
 
-HexHUD назначает клавиши ровно в двух местах, оба отключаются:
+У HexHUD две отключаемые настройки биндов.
 
 - **Select → карта мира**, только пока не открыто другое окно (с открытым окном Select переключает окна,
   как в игре).
-- **Движок кнопок** (выключен по умолчанию): D-pad, X / Y / B / A и курки нажимают кнопки HexHUD текущего
-  набора и слоя. Сделано через безопасные обработчики Blizzard, работает и в бою; LB / RB и колёса
-  LB+LT / RB+RT остаются игровыми.
+- **Панели ПК** используют игровые бинды для действий на текущей странице панели.
 
 ## Состояние
 
 Сделано и опробовано на одной конфигурации: WoW Forever 1.60, клиент ruRU, геймпад Xbox, несколько
-персонажей. Рамки группы, движок кнопок и соты на обычных панелях написаны по коду игры и проверены мало. Сообщения
+персонажей. Рамки группы и соты на обычных панелях написаны по коду игры и проверены мало. Сообщения
 об ошибках с выводом `/hexhud dump` очень помогают.
 
 ## Авторы и лицензия
 
 Дизайн и текстуры: **HexPad** (проект CurseForge Jun54, автор в аддоне — Robert-Jan), лицензия MIT.
 HexHUD: SLCode, лицензия MIT — см. [LICENSE](LICENSE).
+
+## Локальные сборки
+
+`./sync.ps1` копирует HexHUD в WoW Forever. `./sync.ps1 -Retail` копирует отдельную пробную сборку
+HexHUD Retail с собственными настройками. Для проверки панелей и неймплейтов выключите соответствующие
+модули EllesmereUI. Новые файлы аддона подхватываются при следующем полном запуске клиента.

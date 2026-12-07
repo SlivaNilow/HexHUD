@@ -1,43 +1,43 @@
--- Player (left) and target (right): hexagon portrait, health bar with the power bar attached below it,
--- level badge, and small portraits for the pet and target-of-target. Same design as HexPad.
--- Clicks: secure unit buttons over them (target / the game's menu), the game's frames are made click-through
--- while transparent (Hider.lua). Health can be a secret value on
--- some clients: it is only passed to SetValue / SetText, and anything that can fail is in a pcall.
+-- Artwork for Blizzard's unit frames, using their controls and layout.
 
 local _, ns = ...
-local L, root = ns.L, ns.root
+local L = ns.L
 
 local SMOOTH = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
 local blocks = {}
+local TARGET_OF_TARGET_CVAR = "showTargetOfTarget"
 
--- Mouse click areas: left-click targets the unit, right-click opens the game's menu for it, hovering shows the
--- tooltip. Secure unit buttons anchored to the root (not to the block, which is shown and hidden in combat).
--- Units other than the player follow their unit through RegisterUnitWatch, also in combat.
-local function ClickArea(unit, w, h, level, x, y)
-  local b = CreateFrame("Button", nil, root, "SecureUnitButtonTemplate")
-  b:SetSize(w, h)
-  if x then ns.AnchorForUnitPlacement(b, x, y) end
-  b:SetFrameLevel(level)
-  b:SetAttribute("unit", unit)
-  b:SetAttribute("*type1", "target")
-  b:SetAttribute("*type2", "togglemenu")
-  b:RegisterForClicks("AnyUp")
-  b:SetScript("OnEnter", function(self)
-    if GameTooltip:IsForbidden() then return end
-    GameTooltip_SetDefaultAnchor(GameTooltip, self)
-    GameTooltip:SetUnit(unit)
-    GameTooltip:Show()
-  end)
-  b:SetScript("OnLeave", function()
-    if not GameTooltip:IsForbidden() then GameTooltip:Hide() end
-  end)
-  if unit ~= "player" then RegisterUnitWatch(b) end
-  return b
+function ns.ShowTargetOfTarget()
+  local get = C_CVar and C_CVar.GetCVarBool or GetCVarBool
+  return get and get(TARGET_OF_TARGET_CVAR) or false
+end
+
+function ns.SetShowTargetOfTarget(shown)
+  if InCombatLockdown() then return false end
+  if ns.ShowTargetOfTarget() == shown then return true end
+  local set = C_CVar and C_CVar.SetCVar or SetCVar
+  if not set then return false end
+  local ok = pcall(set, TARGET_OF_TARGET_CVAR, shown and "1" or "0")
+  return ok and ns.ShowTargetOfTarget() == shown
+end
+
+local function MigrateTargetOfTarget()
+  local previous = ns.db.targetTarget
+  if type(previous) == "boolean" and ns.SetShowTargetOfTarget(previous) then ns.db.targetTarget = nil end
 end
 
 local function SetBar(bar, cur, max)
   pcall(bar.SetMinMaxValues, bar, 0, max)
   if not (SMOOTH and pcall(bar.SetValue, bar, cur, SMOOTH)) then pcall(bar.SetValue, bar, cur) end
+end
+
+local function CopyBarValue(bar, source, cur, max)
+  if source then
+    local _, maximum = source:GetMinMaxValues()
+    SetBar(bar, source:GetValue(), maximum)
+  else
+    SetBar(bar, cur, max)
+  end
 end
 
 local function Gradient(tex, r, g, b, reverse)
@@ -78,15 +78,21 @@ local function CreateStatusBar(parent, w, h, side, shape)
   return bar
 end
 
-local function CreateBlock(unit, side)
+local function CreateBlock(unit, side, native)
+  if not native then return end
   local P, H, W = L.portrait, L.health, L.power
-  local f = CreateFrame("Frame", nil, root)
-  f:SetAllPoints()
+  local width = P.x + P.r - L.bars.inner
+  local height = P.r * 2
+  local centerX = side * ((P.x + P.r + L.bars.inner) / 2)
+  local f = CreateFrame("Frame", nil, native)
+  f:SetSize(width, height)
+  f:SetPoint("CENTER", native, "CENTER")
+  f:EnableMouse(false)
   f.unit, f.side = unit, side
 
   -- health
   local hp = CreateStatusBar(f, H.w, H.h, side, "hp")
-  ns.AnchorForUnitPlacement(hp, side * H.x, H.y)
+  hp:SetPoint("CENTER", f, "CENTER", side * H.x - centerX, H.y - P.y)
   hp.sheen = hp.over:CreateTexture(nil, "ARTWORK")
   hp.sheen:SetPoint("TOPLEFT")
   hp.sheen:SetPoint("TOPRIGHT")
@@ -100,7 +106,7 @@ local function CreateBlock(unit, side)
 
   -- power: directly below health, shares health's bottom border
   local pw = CreateStatusBar(f, W.w, W.h, side, "pw")
-  ns.AnchorForUnitPlacement(pw, side * W.x, W.y)
+  pw:SetPoint("CENTER", f, "CENTER", side * W.x - centerX, W.y - P.y)
   f.power = pw
 
   -- The name is on the portrait side and the numbers are on the opposite edge.
@@ -119,7 +125,7 @@ local function CreateBlock(unit, side)
   local pf = ns.HexFrame(f, size)
   pf:SetFrameLevel(hp:GetFrameLevel() + 4)
   pf.over:SetFrameLevel(pf:GetFrameLevel() + 3)
-  ns.AnchorForUnitPlacement(pf, side * P.x, P.y)
+  pf:SetPoint("CENTER", f, "CENTER", side * P.x - centerX, 0)
   pf.portrait = pf:CreateTexture(nil, "ARTWORK")
   pf.portrait:SetSize(size - 8, size - 8)
   pf.portrait:SetPoint("CENTER")
@@ -135,22 +141,71 @@ local function CreateBlock(unit, side)
   lb.text:SetPoint("CENTER", 0.5, 0)
   f.level = lb
 
-  -- portrait, health and power can be clicked
-  local level = pf.over:GetFrameLevel() + 5
-  ClickArea(unit, size, size, level, side * P.x, P.y)
-  ClickArea(unit, H.w, H.h, level, side * H.x, H.y)
-  ClickArea(unit, W.w, W.h, level, side * W.x, W.y)
+  local function FitArtwork()
+    if InCombatLockdown() then return end
+    local w, h = native:GetSize()
+    if w > 0 and h > 0 then f:SetScale(math.min(w / width, h / height)) end
+  end
+  native:HookScript("OnSizeChanged", FitArtwork)
+  ns.On("PLAYER_REGEN_ENABLED", FitArtwork)
+  FitArtwork()
 
   blocks[unit] = f
-  ns.FadeRegister("units", f, nil, pf)
-  ns.FadeRegister("units", hp, function() end, hp) -- hp only counts for mouse-over; f fades it
+  ns.FadeRegister("units", f, nil, native)
   return f
+end
+
+local function StockArtwork(native, unit)
+  local content, portrait, main, contextual, manaArea, power
+  if unit == "player" then
+    content, portrait = native.PlayerFrameContent, native.PlayerFrameContainer
+    main = content and content.PlayerFrameContentMain
+    contextual = content and content.PlayerFrameContentContextual
+    manaArea = main and main.ManaBarArea
+    power = manaArea and manaArea.ManaBar
+  else
+    content, portrait = native.TargetFrameContent, native.TargetFrameContainer
+    main = content and content.TargetFrameContentMain
+    contextual = content and content.TargetFrameContentContextual
+    power = main and main.ManaBar
+  end
+
+  local regions = {}
+  local function Add(region)
+    if region and region.SetAlpha then regions[region] = true end
+  end
+  local function AddArtwork(frame)
+    if not frame then return end
+    for _, region in ipairs({ frame:GetRegions() }) do
+      if region:IsObjectType("Texture") and not region:IsObjectType("MaskTexture")
+        or region:IsObjectType("FontString") then Add(region) end
+    end
+  end
+
+  AddArtwork(portrait)
+  AddArtwork(main)
+  local healthContainer = main and main.HealthBarsContainer
+  local health = healthContainer and healthContainer.HealthBar or native.healthbar
+  power = power or native.manabar
+  Add(healthContainer or health)
+  Add(manaArea or power)
+  if contextual then
+    Add(contextual.LeaderIcon)
+    Add(contextual.RaidTargetIcon)
+    Add(contextual.HighLevelTexture)
+    Add(contextual.BossIcon)
+    Add(contextual.AttackIcon)
+    Add(contextual.PlayerPortraitCornerIcon)
+    Add(contextual.PlayerRestLoop)
+    if unit == "target" and ns.db.targetAuras then Add(contextual.Auras) end
+  end
+  return regions, health, power
 end
 
 local function UpdateHealth(f)
   local unit, hp = f.unit, f.health
   local health = UnitHealth(unit)
-  SetBar(hp, health, UnitHealthMax(unit))
+  CopyBarValue(hp, f.stockHealth, health, UnitHealthMax(unit))
   if UnitIsDeadOrGhost(unit) then
     hp.text:SetText(UnitIsGhost(unit) and "Ghost" or "Dead")
     return
@@ -167,7 +222,7 @@ local function UpdatePower(f)
   local ptype, token = UnitPowerType(unit)
   local c = (token and PowerBarColor[token]) or PowerBarColor[ptype] or { r = 0.3, g = 0.5, b = 1 }
   Gradient(pw:GetStatusBarTexture(), c.r, c.g, c.b, f.side > 0)
-  SetBar(pw, UnitPower(unit, ptype), UnitPowerMax(unit, ptype))
+  CopyBarValue(pw, f.stockPower, UnitPower(unit, ptype), UnitPowerMax(unit, ptype))
 end
 
 local CLASSIFICATION = { elite = "+", rareelite = "R+", rare = "R", worldboss = "B" }
@@ -193,21 +248,13 @@ local function UpdateInfo(f)
   UpdatePower(f)
 end
 
-local function UpdateTarget()
-  local f = blocks.target
-  if UnitExists("target") then
-    f:Show()
-    UpdateInfo(f)
-  else
-    f:Hide()
-  end
+local function RefreshUnit(unit)
+  local f = blocks[unit]
+  if f and UnitExists(unit) then UpdateInfo(f) end
 end
 
 -- ---------- small units: target of target and pet ----------
--- A small hexagon portrait above the big one, with name and a thin health bar towards the middle:
--- target of target on the right, the pet on the left (Blizzard's pet frame is a child of the player frame,
--- so it went transparent with it). There are no reliable events for "the target's target changed", so both
--- are checked a few times per second.
+-- Compact artwork that follows the native pet and target-of-target frames.
 
 -- pet happiness (hunters on clients that have it): unhappy red, content yellow, happy green
 local HAPPINESS = { { 0.95, 0.30, 0.30 }, { 1.00, 0.82, 0.25 }, { 0.35, 1.00, 0.55 } }
@@ -218,126 +265,245 @@ local function PetColor()
   return UnitColor("pet")
 end
 
-local function CreateSmallUnit(unit, side, colorFn)
-  local P = L.portrait
-  local size, barW = 34, 96
-  colorFn = colorFn or function() return UnitColor(unit) end
-
-  local f = CreateFrame("Frame", nil, root)
-  f:SetAllPoints()
-  f.unit = unit
-
-  local pf = ns.HexFrame(f, size)
-  pf.over:SetFrameLevel(pf:GetFrameLevel() + 3)
-  pf.portrait = pf:CreateTexture(nil, "ARTWORK")
-  pf.portrait:SetSize(size - 6, size - 6)
-  pf.portrait:SetPoint("CENTER")
-  ns.Mask(pf, "hex", pf.portrait)
-  pf.glow:SetAlpha(0.35)
-  f.portrait = pf
-
-  local portraitEdge = side > 0 and "RIGHT" or "LEFT"
-  local barNearEdge = side > 0 and "LEFT" or "RIGHT"
-  local barGap = 4
-  local hp = CreateFrame("StatusBar", nil, f)
-  hp:SetSize(barW, 6)
-  hp:SetPoint(barNearEdge, pf, portraitEdge, side * barGap, 0)
-  hp:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-  hp:SetReverseFill(side < 0)
-  hp.bg = hp:CreateTexture(nil, "BACKGROUND")
-  hp.bg:SetAllPoints()
-  hp.bg:SetColorTexture(0.04, 0.05, 0.08, 0.9)
-  f.health = hp
-
-  f.name = f:CreateFontString(nil, "OVERLAY")
-  f.name:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-  f.name:SetPoint("BOTTOM" .. barNearEdge, hp, "TOP" .. barNearEdge, 0, 3)
-  f.name:SetWidth(barW)
-  f.name:SetJustifyH(barNearEdge)
-  f.name:SetWordWrap(false)
-
-  local level = pf.over:GetFrameLevel() + 5
-  local portraitClick = ClickArea(unit, size, size, level)
-  local barOffset = size / 2 + barGap
-  local barClick = ClickArea(unit, barW, 22, level)
-
-  local bevelNormalX = math.sqrt(3) / 2
-  local bevelClearance = (P.r + size / 2) * bevelNormalX + 3
-  local placement, parentY, mainX, fittedX, fittedWidth
-  local function FitPortrait()
-    if InCombatLockdown() then return end
-    local centerX = root:GetCenter()
-    if not centerX then return end
-    local screenWidth = UIParent:GetWidth() * UIParent:GetEffectiveScale() / root:GetEffectiveScale()
-    local space = (side < 0 and centerX or screenWidth - centerX) - 6
-    local portraitX, portraitY = mainX, parentY + 64
-    if placement ~= "bottom" then
-      -- On narrow screens, slide along the bevel before shortening the outward bar.
-      local idealX = mainX + bevelClearance * bevelNormalX
-      portraitX = math.min(idealX, math.max(mainX, space - barOffset - 20))
-      portraitY = parentY + 2 * (bevelClearance - (portraitX - mainX) * bevelNormalX)
-    end
-    local width = math.max(1, math.min(barW, space - portraitX - barOffset))
-    if portraitX == fittedX and width == fittedWidth then return end
-    fittedX, fittedWidth = portraitX, width
-
-    pf:ClearAllPoints()
-    pf:SetPoint("CENTER", root, "CENTER", side * portraitX, portraitY)
-    portraitClick:ClearAllPoints()
-    portraitClick:SetPoint("CENTER", root, "CENTER", side * portraitX, portraitY)
-    barClick:ClearAllPoints()
-    barClick:SetPoint("CENTER", root, "CENTER", side * (portraitX + barOffset + width / 2), portraitY + 4)
-    barClick:SetWidth(width)
-    hp:SetWidth(width)
-    f.name:SetWidth(width)
-  end
-
-  ns.OnUnitPlacement(function(mode, mainY)
-    placement, parentY = mode, mainY
-    mainX = ns.UnitX(P.x)
-    fittedX, fittedWidth = nil, nil
-    FitPortrait()
-  end)
-
-  local last
-  local function Update()
-    if not UnitExists(unit) then
-      f:Hide()
-      last = nil
-      return
-    end
-    f:Show()
-    FitPortrait()
-    local r, g, b = colorFn()
-    hp:SetStatusBarColor(r, g, b)
-    pf.border:SetVertexColor(r, g, b)
-    pf.glow:SetVertexColor(r, g, b)
-    SetBar(hp, UnitHealth(unit), UnitHealthMax(unit))
-    -- name and portrait only when the unit changes
-    local ok, guid = pcall(UnitGUID, unit)
-    local key = (ok and guid) or UnitName(unit)
-    if not pcall(function() return key == last end) or key ~= last then
-      last = key
-      SetPortraitTexture(pf.portrait, unit)
-      pcall(f.name.SetText, f.name, ns.FullName(unit))
-    end
-  end
-
-  local wait = 0
-  local ticker = CreateFrame("Frame", nil, root)
-  ticker:SetScript("OnUpdate", function(_, elapsed)
-    wait = wait - elapsed
-    if wait > 0 then return end
-    wait = 0.2
-    Update()
-  end)
-  local function Changed() last = nil; Update() end
-  ns.On(unit == "pet" and "UNIT_PET" or "PLAYER_TARGET_CHANGED", Changed)
-  Update()
-
-  blocks[unit] = f
-  ns.FadeRegister("units", f, nil, pf)
+function ns.StyleUnitBar(bar, stockMask, shape, side)
+  if not bar then return end
+  local fill = bar:GetStatusBarTexture()
+  if not fill then return end
+  if stockMask then pcall(fill.RemoveMaskTexture, fill, stockMask) end
+  local suffix = side == 1 and "_r" or "_l"
+  local texture = shape and shape .. suffix or "progress_shape"
+  local border = shape and shape .. "_border" .. suffix or "progress_border"
+  local mask = ns.Mask(bar, texture, fill)
+  mask:SetAllPoints(bar)
+  local bg = ns.Tex(bar, "BACKGROUND", texture, 1, 1, 0.04, 0.05, 0.08, 0.9)
+  bg:SetDrawLayer("BACKGROUND", -1)
+  bg:SetAllPoints(bar)
+  local edge = ns.Tex(bar, "OVERLAY", border, 1, 1, 0.66, 0.52, 0.34, 0.85)
+  edge:SetAllPoints(bar)
+  return edge
 end
+
+local function StyleBossFrames(artwork, bossThreat)
+  local container = BossTargetFrameContainer
+  for _, frame in ipairs(container and container.BossTargetFrames or {}) do
+    local content = frame.TargetFrameContent
+    local main = content and content.TargetFrameContentMain
+    local contextual = content and content.TargetFrameContentContextual
+    local backplate = frame.TargetFrameContainer
+    local healthContainer = main and main.HealthBarsContainer
+    local health = healthContainer and healthContainer.HealthBar
+    local power = main and main.ManaBar
+    if health then
+      ns.StyleUnitBar(health, healthContainer.HealthBarMask, "hp", 1)
+      ns.StyleUnitBar(power, power and power.ManaBarMask, "pw", 1)
+      if health.Background then artwork[health.Background] = true end
+      if power and power.Background then artwork[power.Background] = true end
+      if main.ReputationColor then artwork[main.ReputationColor] = true end
+      if backplate and backplate.FrameTexture then artwork[backplate.FrameTexture] = true end
+      if backplate and backplate.BossPortraitFrameTexture then artwork[backplate.BossPortraitFrameTexture] = true end
+      if frame.threatIndicator then
+        artwork[frame.threatIndicator] = true
+        local rim = ns.Tex(health, "OVERLAY", "hp_border_r", 1, 1)
+        rim:SetAllPoints(health)
+        bossThreat[rim] = frame.threatIndicator
+      end
+      if main.Name then
+        local name = main.Name
+        name:ClearAllPoints()
+        name:SetPoint("BOTTOMLEFT", health, "TOPLEFT", 4, 1)
+        name:SetPoint("BOTTOMRIGHT", health, "TOPRIGHT", -4, 1)
+        name:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        name:SetJustifyH("CENTER")
+        name:SetWordWrap(false)
+      end
+      -- Forever draws the skull and the normal level in the same badge.
+      local badge = main.LevelBackgroundCircle
+      local skull = contextual and contextual.HighLevelTexture
+      if badge then
+        badge:ClearAllPoints()
+        badge:SetPoint("LEFT", health, "RIGHT", 2, 0)
+        if main.LevelText then
+          main.LevelText:ClearAllPoints()
+          main.LevelText:SetPoint("CENTER", badge, "CENTER")
+        end
+      end
+      if skull then
+        skull:ClearAllPoints()
+        if badge then
+          skull:SetPoint("CENTER", badge, "CENTER")
+        else
+          skull:SetPoint("LEFT", health, "RIGHT", 2, 0)
+        end
+      end
+    end
+  end
+end
+
+local function HideNativeCompactPortrait(native, artwork)
+  local function Suppress(region)
+    if not region then return end
+    artwork[region] = true
+    if region:GetAlpha() ~= 0 then region:SetAlpha(0) end
+    if not InCombatLockdown() and region:IsShown() then region:Hide() end
+  end
+
+  Suppress(native.Portrait)
+  Suppress(native.FrameTexture)
+  for _, region in ipairs({ native:GetRegions() }) do
+    if region:IsObjectType("Texture") and not region:IsObjectType("MaskTexture")
+      and region:GetDrawLayer() == "BACKGROUND" then
+      Suppress(region)
+    end
+  end
+end
+
+local function StyleCompactUnit(native, unit, artwork)
+  if not native then return end
+  local pet = unit == "pet"
+  local health = native.HealthBar or native.healthbar or (pet and PetFrameHealthBar)
+  local mana = native.ManaBar or native.manabar or (pet and PetFrameManaBar)
+  if not (health and mana) then return end
+  local barEdge = pet and "RIGHT" or "LEFT"
+  local portraitEdge = pet and "LEFT" or "RIGHT"
+  local width, height = 120, 36
+  local selfPreview = unit == "targettarget" and TargetFrame and EventRegistry
+  local f = CreateFrame("Frame", nil, selfPreview and TargetFrame or native)
+  f:SetSize(width, height)
+  f:SetPoint("CENTER", native, "CENTER")
+  f:EnableMouse(false)
+  if selfPreview then f:SetFrameLevel(native:GetFrameLevel() + 1) end
+  f.unit, f.side = unit, pet and -1 or 1
+  f.stockHealth, f.stockPower = health, mana
+
+  local function FitArtwork()
+    if InCombatLockdown() then return end
+    local w, h = native:GetSize()
+    if w > 0 and h > 0 then
+      local relativeScale = native:GetEffectiveScale() / f:GetParent():GetEffectiveScale()
+      f:SetScale(math.min(1, w / width, h / height) * relativeScale)
+    end
+  end
+  native:HookScript("OnSizeChanged", FitArtwork)
+  ns.On("PLAYER_REGEN_ENABLED", FitArtwork)
+  FitArtwork()
+
+  local hp = CreateStatusBar(f, 92, 14, f.side, "hp")
+  hp:SetPoint(barEdge, f, barEdge, f.side, 2)
+  local power = CreateStatusBar(f, 86, 5, f.side, "pw")
+  power:SetPoint("TOP" .. barEdge, hp, "BOTTOM" .. barEdge, f.side * 3, 0)
+  f.power = power
+  local name = hp.over:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  name:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+  name:SetTextColor(1, 1, 1)
+  name:SetJustifyH("CENTER")
+  name:SetWordWrap(false)
+  name:SetPoint("LEFT", hp, "LEFT", pet and 10 or 7, 0)
+  name:SetPoint("RIGHT", hp, "RIGHT", pet and -7 or -10, 0)
+
+  local portrait = ns.HexFrame(f, 34)
+  portrait:SetPoint(portraitEdge, f, portraitEdge)
+  portrait:SetFrameLevel(hp.over:GetFrameLevel() + 1)
+  portrait.over:SetFrameLevel(portrait:GetFrameLevel() + 2)
+  portrait.glow:SetAlpha(0.32)
+  local image = portrait:CreateTexture(nil, "ARTWORK")
+  image:SetPoint("TOPLEFT", 3, -3)
+  image:SetPoint("BOTTOMRIGHT", -3, 3)
+  ns.Mask(portrait, "hex", image)
+
+  local function UpdateHealthAndName()
+    local displayUnit = f.unit
+    if not UnitExists(displayUnit) then return end
+    CopyBarValue(hp, f.stockHealth, UnitHealth(displayUnit), UnitHealthMax(displayUnit))
+    pcall(function()
+      name:SetText(UnitIsDeadOrGhost(displayUnit) and (DEAD or "Dead") or ns.FullName(displayUnit))
+    end)
+  end
+
+  local function Refresh()
+    if not pet then HideNativeCompactPortrait(native, artwork) end
+    local displayUnit = f.unit
+    if not UnitExists(displayUnit) then return end
+    local r, g, b
+    if pet then r, g, b = PetColor() else r, g, b = UnitColor(displayUnit) end
+    Gradient(hp:GetStatusBarTexture(), r, g, b, f.side > 0)
+    hp.border:SetVertexColor(r, g, b, 0.9)
+    power.border:SetVertexColor(r, g, b, 0.9)
+    portrait.border:SetVertexColor(r, g, b)
+    portrait.glow:SetVertexColor(r, g, b)
+    SetPortraitTexture(image, displayUnit)
+    UpdateHealthAndName()
+    UpdatePower(f)
+  end
+
+  f.stockHealth:HookScript("OnValueChanged", UpdateHealthAndName)
+  f.stockPower:HookScript("OnValueChanged", function() if UnitExists(f.unit) then UpdatePower(f) end end)
+  native:HookScript("OnShow", Refresh)
+  local events = CreateFrame("Frame")
+  if pet then
+    events:RegisterUnitEvent("UNIT_PET", "player")
+    pcall(events.RegisterUnitEvent, events, "UNIT_HAPPINESS", unit)
+  else
+    if unit == "focustarget" then
+      events:RegisterUnitEvent("UNIT_TARGET", "focus")
+      events:RegisterEvent("PLAYER_FOCUS_CHANGED")
+    else
+      events:RegisterUnitEvent("UNIT_TARGET", "target")
+      events:RegisterEvent("PLAYER_TARGET_CHANGED")
+    end
+    ns.On("PLAYER_REGEN_ENABLED", function() HideNativeCompactPortrait(native, artwork) end)
+  end
+  for _, event in ipairs({ "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED", "UNIT_FACTION", "UNIT_NAME_UPDATE", "UNIT_DISPLAYPOWER" }) do
+    pcall(events.RegisterUnitEvent, events, event, unit)
+  end
+  events:SetScript("OnEvent", Refresh)
+  ns.On("PLAYER_ENTERING_WORLD", Refresh)
+
+  if selfPreview then
+    local preview = false
+    local function UpdateVisibility() f:SetShown(preview or native:IsShown()) end
+    local function UpdateSelfPreview()
+      local show = false
+      if ns.IsLayoutEditing() and ns.ShowTargetOfTarget() then
+        local selfTarget = UnitIsUnit("target", "player")
+        show = (not issecretvalue or not issecretvalue(selfTarget)) and selfTarget == true
+      end
+      if show == preview then return end
+      preview = show
+      -- The secure target-of-target button stays under the game's visibility rules.
+      f.unit, f.stockHealth, f.stockPower = unit, health, mana
+      if show then f.unit, f.stockHealth, f.stockPower = "player", nil, nil end
+      UpdateVisibility()
+      Refresh()
+    end
+    native:HookScript("OnShow", UpdateVisibility)
+    native:HookScript("OnHide", UpdateVisibility)
+    EventRegistry:RegisterCallback("EditMode.Enter", UpdateSelfPreview, f)
+    EventRegistry:RegisterCallback("EditMode.Exit", UpdateSelfPreview, f)
+    ns.On("PLAYER_TARGET_CHANGED", UpdateSelfPreview)
+    ns.On("PLAYER_REGEN_DISABLED", UpdateSelfPreview)
+    ns.On("PLAYER_REGEN_ENABLED", UpdateSelfPreview)
+    ns.On("CVAR_UPDATE", function(_, name)
+      if name == TARGET_OF_TARGET_CVAR then UpdateSelfPreview() end
+    end)
+    UpdateVisibility()
+    UpdateSelfPreview()
+  end
+
+  artwork[health], artwork[mana] = true, true
+  for _, key in ipairs({ "Portrait", "FrameTexture", "Name" }) do
+    local region = native[key]
+    if region then artwork[region] = true end
+  end
+  if pet then
+    for _, key in ipairs({ "PetPortrait", "PetFrameTexture", "PetName", "PetFrameFlash", "PetAttackModeTexture" }) do
+      local region = _G[key]
+      if region then artwork[region] = true end
+    end
+  end
+  ns.FadeRegister("units", f, nil, native)
+  Refresh()
+end
+
 
 -- ---------- indicators on the big portraits ----------
 -- What Blizzard's frames showed on their portraits: resting / in combat (player), group leader, raid marker.
@@ -410,15 +576,17 @@ local function ComboPoints()
 end
 
 local function CreateComboPips()
+  local target = blocks.target
+  if not target then return end
   local MAX, size, gap = 5, 12, 2
-  local f = CreateFrame("Frame", nil, root)
-  f:SetAllPoints()
+  local f = CreateFrame("Frame", nil, target)
+  f:SetAllPoints(target)
   f:Hide()
   local pips = {}
   for i = 1, MAX do
     local p = CreateFrame("Frame", nil, f)
     p:SetSize(size, size)
-    ns.AnchorForUnitPlacement(p, 250 + (i - 1) * (size + gap) + size / 2, L.targetCast.y + 27)
+    p:SetPoint("BOTTOM", target.health, "TOP", (i - (MAX + 1) / 2) * (size + gap), 3)
     p.bg = ns.Tex(p, "BACKGROUND", "hex", size, size, 0.05, 0.06, 0.09, 0.9)
     p.fill = ns.Tex(p, "ARTWORK", "hex", size - 3, size - 3, 1, 0.82, 0.25, 1)
     p.border = ns.Tex(p, "OVERLAY", ns.HexBorder(size), size, size, 0.36, 0.39, 0.48, 1)
@@ -438,10 +606,9 @@ local function CreateComboPips()
   end
   ns.On("UNIT_POWER_FREQUENT", function(_, unit) if unit == "player" then Update() end end)
   Update()
-  ns.FadeRegister("units", f)
 end
 
--- ---------- nameplates: your pet's narrower, other players' pets hidden ----------
+-- ---------- nameplates: your pet's narrower, other players' pets and companions hidden ----------
 -- The game's nameplate draws its bars against the edges of its inner unit frame, which spans the whole
 -- plate. For your pet that inner frame is narrowed around the plate's middle (width: /hexhud petwidth), so
 -- the game's own plate, look and health bar included, just gets narrower. Other players' friendly pets
@@ -459,19 +626,19 @@ local function Is(unit, other)
   return ok and same
 end
 
-local function IsOtherPlayersPet(unit)
+local function IsOtherPlayersPetOrCompanion(unit)
   local ok, result = pcall(function()
+    if UnitIsPlayer(unit) or UnitIsUnit(unit, "pet") or not UnitIsFriend("player", unit) then return false end
+    if UnitIsOtherPlayersBattlePet and UnitIsOtherPlayersBattlePet(unit) then return true end
     if UnitIsOtherPlayersPet then return UnitIsOtherPlayersPet(unit) and true or false end
-    return UnitPlayerControlled(unit) and not UnitIsPlayer(unit) and not UnitIsUnit(unit, "pet") and true or false
+    return UnitPlayerControlled(unit) and true or false
   end)
-  if not ok or not result then return false end
-  local okFriend, friend = pcall(function() return UnitIsFriend("player", unit) and true or false end)
-  return okFriend and friend -- an enemy player's pet stays visible (PvP)
+  return ok and result
 end
 
 local function SetupNameplates()
   local narrowed = {} -- plate -> its unit frame, narrowed by HexHUD
-  local hidden = {}   -- plate -> its unit frame, made transparent by HexHUD
+  local hidden, hiddenUnits = {}, {} -- plate -> saved appearance, unit token -> plate
 
   local function Usable(uf)
     return type(uf) == "table" and uf.SetPoint and not (uf.IsForbidden and uf:IsForbidden())
@@ -487,10 +654,13 @@ local function SetupNameplates()
         uf:SetAllPoints(plate)
       end
     end
-    uf = hidden[plate]
-    if uf then
+    local saved = hidden[plate]
+    if saved then
       hidden[plate] = nil
-      uf:SetAlpha(1)
+      hiddenUnits[saved.unit] = nil
+      if not (saved.frame.IsForbidden and saved.frame:IsForbidden()) then
+        saved.frame:SetAlpha(saved.alpha)
+      end
     end
   end
 
@@ -509,9 +679,16 @@ local function SetupNameplates()
     if not plate or not plate.UnitFrame then return end -- locked (dungeon) or gone
     if ns.db.petPlate and Is(unit, "pet") then
       Narrow(plate)
-    elseif ns.db.hideOtherPets and IsOtherPlayersPet(unit) and not hidden[plate] then
-      plate.UnitFrame:SetAlpha(0)
-      hidden[plate] = plate.UnitFrame
+    elseif ns.db.hideOtherPets and IsOtherPlayersPetOrCompanion(unit) and not hidden[plate] then
+      local uf = plate.UnitFrame
+      if not (uf.IsForbidden and uf:IsForbidden()) then
+        local alpha = uf:GetAlpha()
+        if not (issecretvalue and issecretvalue(alpha)) then
+          uf:SetAlpha(0)
+          hidden[plate] = { frame = uf, alpha = alpha, unit = unit }
+          hiddenUnits[unit] = plate
+        end
+      end
     end
   end
 
@@ -522,7 +699,7 @@ local function SetupNameplates()
   end
 
   local function OnRemoved(unit)
-    local plate = PlateFor(unit)
+    local plate = hiddenUnits[unit] or PlateFor(unit)
     if plate then Restore(plate) end
   end
 
@@ -532,8 +709,8 @@ local function SetupNameplates()
     for plate in pairs(hidden) do Restore(plate) end
     local ok, plates = pcall(C_NamePlate.GetNamePlates)
     if not ok or type(plates) ~= "table" then return end
-    for _, plate in ipairs(plates) do
-      local unit = plate.GetUnit and plate:GetUnit()
+    for _, plate in pairs(plates) do
+      local unit = plate.GetUnit and plate:GetUnit() or plate.unitToken or (plate.UnitFrame and plate.UnitFrame.unit)
       if unit then Apply(unit) end
     end
   end
@@ -545,26 +722,69 @@ local function SetupNameplates()
 end
 
 function ns.InitUnits()
+  MigrateTargetOfTarget()
+  ns.On("PLAYER_REGEN_ENABLED", MigrateTargetOfTarget)
+  if C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlates then SetupNameplates() end
   if not ns.db.units then return end
-  local player = CreateBlock("player", -1)
-  local target = CreateBlock("target", 1)
-  AddIndicators(player)
-  AddIndicators(target)
+  local player = CreateBlock("player", -1, PlayerFrame)
+  local target = CreateBlock("target", 1, TargetFrame)
+  local focus = CreateBlock("focus", 1, FocusFrame)
+  local artwork, bossThreat = {}, {}
+  local function BindArtwork(block, native)
+    if not block then return end
+    AddIndicators(block)
+    local regions, health, power = StockArtwork(native, block.unit)
+    block.stockHealth, block.stockPower = health, power
+    if health then health:HookScript("OnValueChanged", function() UpdateHealth(block) end) end
+    if power then power:HookScript("OnValueChanged", function() UpdatePower(block) end) end
+    for region in pairs(regions) do artwork[region] = true end
+  end
+  BindArtwork(player, PlayerFrame)
+  if player and PlayerFrame then
+    local content = PlayerFrame.PlayerFrameContent
+    local main = content and content.PlayerFrameContentMain
+    local pulse = main and main.StatusTexture
+    if pulse and pulse:IsObjectType("Texture") then
+      local function HideStockPulse()
+        pulse:Hide()
+      end
+      -- Blizzard rewrites this texture's alpha every frame while it is shown.
+      if PlayerFrame_UpdateStatus then hooksecurefunc("PlayerFrame_UpdateStatus", HideStockPulse) end
+      HideStockPulse()
+    end
+  end
+  BindArtwork(target, TargetFrame)
+  BindArtwork(focus, FocusFrame)
+  StyleBossFrames(artwork, bossThreat)
+  local function ReplaceArtwork()
+    for region in pairs(artwork) do
+      if region:GetAlpha() ~= 0 then region:SetAlpha(0) end
+    end
+    for rim, indicator in pairs(bossThreat) do
+      rim:SetShown(indicator:IsShown())
+      if rim:IsShown() then
+        local r, g, b = indicator:GetVertexColor()
+        rim:SetVertexColor(r, g, b)
+      end
+    end
+  end
+  C_Timer.NewTicker(0.2, ReplaceArtwork)
 
   local function onUnit(handler)
     return function(unit)
       local f = blocks[unit]
-      if f and f:IsShown() then handler(f) end
+      if f and f:IsVisible() then handler(f) end
     end
   end
-  local ev = CreateFrame("Frame")
+  local ev, focusEvents = CreateFrame("Frame"), CreateFrame("Frame")
   for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER",
     "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED", "UNIT_NAME_UPDATE", "UNIT_LEVEL", "UNIT_FACTION",
     "UNIT_CLASSIFICATION_CHANGED" }) do
     pcall(ev.RegisterUnitEvent, ev, e, "player", "target")
+    if focus then pcall(focusEvents.RegisterUnitEvent, focusEvents, e, "focus") end
   end
   local health, power, info = onUnit(UpdateHealth), onUnit(UpdatePower), onUnit(UpdateInfo)
-  ev:SetScript("OnEvent", function(_, event, unit)
+  local function UnitChanged(_, event, unit)
     if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
       health(unit)
     elseif event == "UNIT_POWER_FREQUENT" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
@@ -572,32 +792,47 @@ function ns.InitUnits()
     else
       info(unit)
     end
-  end)
+  end
+  ev:SetScript("OnEvent", UnitChanged)
+  focusEvents:SetScript("OnEvent", UnitChanged)
 
   local function Indicators()
     UpdateIndicators(player)
     UpdateIndicators(target)
+    UpdateIndicators(focus)
   end
   ns.On("PLAYER_TARGET_CHANGED", function()
-    UpdateTarget()
+    RefreshUnit("target")
     UpdateIndicators(target)
+    ReplaceArtwork()
+  end)
+  ns.On("PLAYER_FOCUS_CHANGED", function()
+    RefreshUnit("focus")
+    UpdateIndicators(focus)
+    ReplaceArtwork()
   end)
   ns.On("PLAYER_ENTERING_WORLD", function()
-    UpdateInfo(player)
-    UpdateTarget()
+    RefreshUnit("player")
+    RefreshUnit("target")
+    RefreshUnit("focus")
     Indicators()
+    ReplaceArtwork()
   end)
   for _, e in ipairs({ "RAID_TARGET_UPDATE", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PLAYER_UPDATE_RESTING",
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
     ns.On(e, Indicators)
   end
   ns.On("UNIT_FLAGS", function(_, unit) if unit == "player" then UpdateIndicators(player) end end)
-  UpdateInfo(player)
-  UpdateTarget()
+  RefreshUnit("player")
+  RefreshUnit("target")
+  RefreshUnit("focus")
   Indicators()
 
-  if ns.db.targetTarget then CreateSmallUnit("targettarget", 1) end
-  if ns.db.pet then CreateSmallUnit("pet", -1, PetColor) end
+  StyleCompactUnit(TargetFrame and TargetFrame.totFrame or TargetFrameToT, "targettarget", artwork)
+  StyleCompactUnit(FocusFrame and FocusFrame.totFrame or FocusFrameToT, "focustarget", artwork)
+  if ns.db.pet then StyleCompactUnit(PetFrame, "pet", artwork) end
   if ns.db.comboPoints then CreateComboPips() end
-  if ns.db.petPlate or ns.db.hideOtherPets then SetupNameplates() end
+  ReplaceArtwork()
 end
+
+function ns.GetUnitBlock(unit) return blocks[unit] end

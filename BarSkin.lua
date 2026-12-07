@@ -1,5 +1,5 @@
 -- Hexagon look for the game's standard action bars, for when the Gamepad UI is off (keyboard and mouse).
--- Like the consumables strip: upright hexagons. Draws only: the icon gets a hexagon mask, the square art of the
+-- Upright hexagons. Draws only: the icon gets a hexagon mask, the square art of the
 -- button is made transparent and a hexagon border is laid over it. The buttons themselves (their actions,
 -- bindings, positions) are the game's and are never touched. Skipped when EllesmereUI's action bars run
 -- (they replace the game's bars). /hexhud barskin on|off, then /reload.

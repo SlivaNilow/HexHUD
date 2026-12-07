@@ -1,31 +1,27 @@
 local _, ns = ...
+local T = ns.OptionsText
 
 local modules = {
-  { "Рамки игрока и цели", "units", "units" },
-  { "Цель цели", "targetTarget", "tot" },
-  { "Портрет питомца", "pet", "pet" },
-  { "Очки серии приёмов", "comboPoints", "combo" },
-  { "Полоса каста цели", "targetCast", "tcast" },
-  { "Эффекты цели", "targetAuras", "auras" },
-  { "Информация о цели", "targetInfo", "info" },
-  { "Эффекты игрока в сотах", "skinBuffs", "buffskin" },
-  { "Опыт вокруг миникарты", "xpRing", "xp" },
-  { "Часы", "clock", "clock" },
-  { "Координаты", "coords", "coords" },
-  { "Почта, календарь и отслеживание", "mapIcons", "mapicons" },
-  { "Полоса каста игрока", "castBar", "castbar" },
-  { "Панель расходников", "consumables", "consumables" },
-  { "Панель значков аддонов", "mapButtonTray", "mapbuttontray" },
-  { "Расходники столбиком", "consumVertical", "consumvertical" },
-  { "Соты на панелях без геймпада", "skinBars", "barskin" },
-  { "Рамки группы в стиле HexHUD", "partyFrames", "party" },
-  { "Расположение миникарты", "minimapPlacement", "minimap" },
+  units = { "Оформление игрока, цели и фокуса", "units" },
+  pet = { "Оформление питомца", "pet" },
+  partyFrames = { "Рамки группы в стиле HexHUD", "party" },
+  comboPoints = { "Очки серии приёмов", "combo" },
+  castBar = { "Оформление полосы каста игрока", "castbar" },
+  targetCast = { "Оформление каста цели и фокуса", "tcast" },
+  targetAuras = { "Эффекты цели", "auras" },
+  skinBuffs = { "Эффекты игрока в сотах", "buffskin" },
+  xpRing = { "Опыт вокруг миникарты", "xp" },
+  mapButtonTray = { "Панель значков аддонов", "mapbuttontray" },
+  skinBars = { "Соты на панелях без геймпада", "barskin" },
 }
+if ns.isRetail then modules.coords = { "Координаты", "coords" } end
+
+local GAMEPAD_TAB, DESKTOP_TAB, GLOW_TAB = 3, 4, 5
 
 local fadeParts = {
-  { "Кнопки", "buttons" }, { "Портреты", "units" }, { "Миникарта", "minimap" },
-  { "Расходники", "consumables" }, { "Чат", "chat" }, { "Задания", "quests" },
-  { "Кнопки миникарты", "mapbuttons" },
+  { "Портреты", "units" }, { "Миникарта", "minimap" },
+  { "Чат", "chat" }, { "Задания", "quests" },
+  { "Панели", "actionbars" },
 }
 
 local fadeConditions = {
@@ -38,18 +34,18 @@ local panel, reload, reset, status
 local loadedModules = {}
 local refreshers = {}
 local refreshing, confirmReset
-local fadeKey = "buttons"
+local fadeKey = "units"
 
 local function Text(parent, value, style)
   local label = parent:CreateFontString(nil, "OVERLAY", style or "GameFontHighlight")
-  label:SetText(value)
+  label:SetText(T(value))
   return label
 end
 
 local function Button(parent, value, width)
   local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
   button:SetSize(width, 24)
-  button:SetText(value)
+  button:SetText(T(value))
   return button
 end
 
@@ -59,9 +55,9 @@ local function Command(command, value)
 end
 
 local function UpdateFooter()
-  local changed = false
-  for _, module in ipairs(modules) do
-    local key = module[2]
+  local languageChanged = ns.ResolveOptionsLanguage(ns.db.optionsLanguage) ~= ns.OptionsLanguage()
+  local changed = languageChanged
+  for key in pairs(modules) do
     if ns.db[key] ~= loadedModules[key] then
       changed = true
       break
@@ -70,11 +66,16 @@ local function UpdateFooter()
   local inCombat = InCombatLockdown()
   reload:SetEnabled(changed and not inCombat)
   reset:SetEnabled(not inCombat)
-  reset:SetText(confirmReset and "Подтвердить сброс" or "Сбросить настройки")
+  reset:SetText(T(confirmReset and "Подтвердить сброс" or "Сбросить настройки"))
   if confirmReset then
-    status:SetText("Повторное нажатие восстановит значения по умолчанию.")
+    status:SetText(T("Повторное нажатие восстановит значения по умолчанию."))
   elseif changed then
-    status:SetText(inCombat and "Перезагрузка доступна после боя." or "Для применения изменений нужна перезагрузка интерфейса.")
+    if inCombat then
+      status:SetText(T("Перезагрузка доступна после боя."))
+    else
+      status:SetText(T(languageChanged and "Перезагрузите интерфейс, чтобы сменить язык."
+        or "Для применения изменений нужна перезагрузка интерфейса."))
+    end
   else
     status:SetText("")
   end
@@ -151,76 +152,140 @@ local function Slider(parent, x, y, name, min, max, step, format, read, write)
   end
 end
 
-local function Cycle(parent, x, y, name, key, command, choices)
-  local label = Text(parent, name)
-  label:SetPoint("TOPLEFT", x, y)
-  local button = Button(parent, "", 220)
-  button:SetPoint("TOPLEFT", x, y - 18)
-  local function Current()
-    for i, choice in ipairs(choices) do
-      if ns.db[key] == choice[1] then return i end
+local function Dropdown(parent, x, y, label, choices, read, write)
+  Text(parent, label):SetPoint("TOPLEFT", x, y)
+  local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+  dropdown:SetPoint("TOPLEFT", x, y - 17)
+  dropdown:SetWidth(224)
+  dropdown:SetupMenu(function(_, description)
+    for _, choice in ipairs(choices) do
+      description:CreateRadio(T(choice[2]), function(value) return read() == value end, write, choice[1])
     end
-    return 1
-  end
-  button:SetScript("OnClick", function()
-    confirmReset = nil
-    Command(command, choices[Current() % #choices + 1][1])
-    ns.RefreshOptions()
   end)
   refreshers[#refreshers + 1] = function()
-    button:SetText(choices[Current()][2] .. "   ›")
+    if dropdown.GenerateMenu then dropdown:GenerateMenu() end
   end
+end
+
+local function BuildDesktop(page)
+  local index = 1
+  local _, bars, rules = ns.DesktopBarOptions(index)
+  local choices, sources = {}, { { 0, "Не переключать" } }
+  local consumableBars = { { 0, "Выключено" } }
+  for i, bar in ipairs(bars) do
+    choices[i] = { i, bar[1] }
+    sources[#sources + 1] = choices[i]
+    consumableBars[#consumableBars + 1] = choices[i]
+  end
+  local function Config() return ns.DesktopBarOptions(index) end
+  local function Apply() ns.ApplyDesktopBars(); ns.RefreshOptions() end
+  Dropdown(page, 0, -2, "Панель", choices, function() return index end, function(value) index = value; ns.RefreshOptions() end)
+  Check(page, 0, -56, "Привязка рамок к сетке", function() return ns.db.desktopBars.grid ~= false end,
+    function(value) ns.db.desktopBars.grid = value end)
+  Dropdown(page, 0, -84, "Панель для расходников", consumableBars, function() return ns.db.consumableActionBar end,
+    function(value)
+      ns.db.consumableActionBar = value
+      ns.RefreshConsumablePlacement()
+    end)
+
+  for i, rule in ipairs(rules) do
+    local key, label = rule[1], rule[2]
+    Dropdown(page, 288, -2 - (i - 1) * 51, label, sources,
+      function() return Config().rules[key] or 0 end,
+      function(value) Config().rules[key] = value ~= 0 and value or nil; Apply() end)
+  end
+
+  Check(page, 0, -137, "Оформление неймплейтов HexHUD", function() return ns.db.plateSkin end,
+    function(value) ns.db.plateSkin = value; ns.RefreshPlateSkin() end)
+  Check(page, 0, -163, "Стиль окна Esc, меню и сумок", function() return ns.db.styleDesktopChrome end,
+    function(value) ns.db.styleDesktopChrome = value; ns.RefreshDesktopChrome() end)
+  Check(page, 0, -189, "Соты в менеджере кулдаунов", function() return ns.db.skinCooldowns end,
+    function(value) ns.db.skinCooldowns = value end)
 end
 
 local function BuildGeneral(page)
   local right = 266
+  local function Section(x, y, title)
+    Text(page, title, "GameFontNormal"):SetPoint("TOPLEFT", x, y)
+  end
+  local function ModuleRows(x, y, keys)
+    for index, key in ipairs(keys) do
+      local module = modules[key]
+      Toggle(page, x, y - (index - 1) * 27, module[1], key, module[2])
+    end
+  end
   local function Number(x, y, name, key, command, min, max, step, format)
     Slider(page, x, y, name, min, max, step, format, function() return ns.db[key] end,
       function(value) Command(command, value) end)
   end
-  Number(0, -6, "Масштаб HUD", "scale", "scale", 0.5, 2, 0.05, "%.2f")
-  Number(right, -6, "Масштаб информации о цели", "targetInfoScale", "infoscale", 0.6, 2, 0.05, "%.2f")
-  Cycle(page, 0, -55, "Тип геймпада", "glyphs", "glyphs",
-    { { "auto", "Авто" }, { "xbox", "Xbox" }, { "ps", "PlayStation" } })
-  Cycle(page, right, -55, "Значки кнопок геймпада", "glyphStyle", "icons",
-    { { "color", "Цветные" }, { "mono", "Одноцветные" }, { "small", "Маленькие" }, { "off", "Выключены" } })
+  Section(0, -5, "Рамки и цель")
+  ModuleRows(0, -24, { "units", "pet", "partyFrames" })
+  Toggle(page, 0, -105, "Показывать подсказку у цели", "targetInfo", "info")
+  Number(0, -137, "Масштаб информации о цели", "targetInfoScale", "infoscale", 0.6, 2, 0.05, "%.2f")
 
-  Check(page, 0, -106, "Разблокировать HUD для перемещения", function() return not ns.db.locked end,
-    function(checked)
-      Command(checked and "unlock" or "lock")
-      if checked then panel:Hide() end
-    end)
-  Toggle(page, 0, -133, "Фон чата", "hideChatBg", "chatbg", nil, true)
-  Toggle(page, 0, -160, "Бинты на панели расходников", "consumBandages", "bandages")
-  Toggle(page, 0, -187, "Свитки на панели расходников", "consumScrolls", "scrolls")
-  Check(page, 0, -214, "Автопродажа серого хлама", function() return ns.db.autoSellJunk end,
+  Section(0, -183, "Бой")
+  ModuleRows(0, -203, { "comboPoints", "castBar", "targetCast", "targetAuras", "skinBuffs" })
+
+  Section(0, -345, "Расходники и торговля")
+  Toggle(page, 0, -363, "Бинты на панели расходников", "consumBandages", "bandages")
+  Toggle(page, 0, -390, "Свитки на панели расходников", "consumScrolls", "scrolls")
+  Check(page, 0, -417, "Автопродажа серого хлама", function() return ns.db.autoSellJunk end,
     function(checked) ns.db.autoSellJunk = checked end)
-  Cycle(page, 0, -244, "Расположение миникарты", "minimapPlacement", "minimap",
-    { { "center", "В центре HUD" }, { "corner", "HexHUD справа сверху" } })
-  Cycle(page, 0, -291, "Положение рамок игрока и цели", "unitPlacement", "unitposition",
-    { { "top", "Сверху" }, { "middle", "Посередине" }, { "bottom", "Снизу" } })
-  Toggle(page, right, -321, "Select открывает карту", "selectMap", "selectmap")
-  Check(page, right, -372, "Движок кнопок: панели по цели (бета)", function() return type(ns.db.engine) == "table" and ns.db.engine.enabled end,
-    function(checked) Command("engine", checked and "on" or "off") end)
 
-  Toggle(page, right, -106, "Скрыть штатную панель геймпада", "gamepadBar", "gamepadbar", "hide")
-  Toggle(page, right, -133, "Скрыть штатные рамки персонажей", "unitFrames", "frames", "hide")
-  Toggle(page, right, -160, "Скрыть штатную полосу каста", "castBar", "gamecast", "hide")
-  Toggle(page, right, -187, "Скрыть штатную полосу опыта", "xpBar", "xpbar", "hide")
-  Toggle(page, right, -214, "Полоски над чужими питомцами", "hideOtherPets", "otherpets", nil, true)
-  Toggle(page, right, -241, "Сузить полоску над своим питомцем", "petPlate", "petplate")
-  Number(right, -274, "Ширина полоски питомца", "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
+  Section(right, -5, "Неймплейты")
+  Check(page, right, -24, "Скрыть полоски над чужими\nпитомцами и спутниками",
+    function() return ns.db.hideOtherPets end,
+    function(checked) Command("otherpets", checked and "off" or "on") end)
+  Toggle(page, right, -51, "Сузить полоску над своим питомцем", "petPlate", "petplate")
+  Number(right, -85, "Ширина полоски питомца", "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
+
+  Section(right, -130, "Миникарта")
+  ModuleRows(right, -150, { "xpRing", "mapButtonTray" })
+  if ns.isRetail then
+    ModuleRows(right, -204, { "coords" })
+  else
+    Toggle(page, right, -204, "Select открывает карту", "selectMap", "selectmap")
+  end
+
+  Section(right, -247, "Интерфейс")
+  ModuleRows(right, -267, { "skinBars" })
+  Toggle(page, right, -294, "Фон чата", "hideChatBg", "chatbg", nil, true)
+  Toggle(page, right, -321, "Скрыть полосы опыта и репутации", "xpBar", "xpbar", "hide")
 end
 
-local function BuildModules(page)
-  local info = Text(page, "Изменения на этой вкладке вступят в силу после перезагрузки интерфейса.")
-  info:SetPoint("TOPLEFT", 0, -6)
-  for i, module in ipairs(modules) do
-    local x = i <= 9 and 0 or 266
-    local y = -35 - ((i - 1) % 9) * 30
-    if module[2] ~= "minimapPlacement" then
-      Toggle(page, x, y, module[1], module[2], module[3])
-    end
+local function AutomaticGamepadPagesEnabled()
+  return type(ns.db.engine) == "table" and ns.db.engine.enabled == true
+end
+
+local function BuildGamepad(page)
+  if ns.isRetail then return end
+  Check(page, 0, 0, "Вкладки геймпада по цели", AutomaticGamepadPagesEnabled,
+    function(checked) Command("engine", checked and "on" or "off") end)
+  Check(page, 0, -27, "Скрыть верхние значки LB и RB",
+    function() return ns.db.hideGamepadShoulders end,
+    function(checked)
+      ns.db.hideGamepadShoulders = checked
+      ns.ApplyGamepadShoulderArt()
+    end)
+  Slider(page, 266, 0, "Масштаб панели геймпада", 75, 175, 5, "%.0f%%",
+    function() return ns.GetGamepadScale() * 100 end,
+    function(percent)
+      ns.db.gamepadScale = percent / 100
+      ns.ApplyGamepadScale()
+    end)
+  local binds = CreateFrame("Frame", nil, page)
+  binds:SetPoint("TOPLEFT", 0, -58)
+  binds:SetPoint("BOTTOMRIGHT")
+  binds:SetShown(AutomaticGamepadPagesEnabled())
+  if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
+  refreshers[#refreshers + 1] = function() binds:SetShown(AutomaticGamepadPagesEnabled()) end
+end
+
+local function ClientGamepadMode()
+  if ns.isRetail then return false end
+  if InputUtil and InputUtil.IsGamepadUIEnabled then
+    local ok, enabled = pcall(InputUtil.IsGamepadUIEnabled)
+    if ok and type(enabled) == "boolean" then return enabled end
   end
 end
 
@@ -261,11 +326,11 @@ local function BuildHoldButton(parent, partNames)
     menu:Hide()
     local cfg = ns.db.fadeCfg[fadeKey]
     local buttons = {}
-    if ns.FADE_BUTTON_NAMES[cfg.holdButton] then buttons[#buttons + 1] = ns.FADE_BUTTON_NAMES[cfg.holdButton] end
+    if ns.FADE_BUTTON_NAMES[cfg.holdButton] then buttons[#buttons + 1] = T(ns.FADE_BUTTON_NAMES[cfg.holdButton]) end
     if cfg.lb and cfg.holdButton ~= "PADLSHOULDER" then buttons[#buttons + 1] = "LB / L1" end
     if cfg.select and cfg.holdButton ~= "PADBACK" then buttons[#buttons + 1] = "Select" end
-    label:SetText("Кнопка показа · " .. partNames[fadeKey])
-    picker:SetText(#buttons > 0 and table.concat(buttons, " или ") or "Не назначена")
+    label:SetText(T("Кнопка показа (%s)"):format(partNames[fadeKey]))
+    picker:SetText(#buttons > 0 and table.concat(buttons, T(" или ")) or T("Не назначена"))
   end
 end
 
@@ -277,14 +342,9 @@ local function BuildVisibility(page)
   end
   for i, part in ipairs(fadeParts) do
     local key = part[2]
-    partNames[key] = part[1]
-    local mapButtons = key == "mapbuttons"
-    local button = Button(page, part[1], mapButtons and 145 or 82)
-    if mapButtons then
-      button:SetPoint("TOPLEFT", 0, -36)
-    else
-      button:SetPoint("TOPLEFT", (i - 1) * 86, -6)
-    end
+    partNames[key] = T(part[1])
+    local button = Button(page, part[1], 82)
+    button:SetPoint("TOPLEFT", (i - 1) * 86, -6)
     button:SetScript("OnClick", function()
       confirmReset = nil
       ns.db.visibilityPart = key
@@ -292,39 +352,28 @@ local function BuildVisibility(page)
     end)
     refreshers[#refreshers + 1] = function() button:SetEnabled(key ~= fadeKey) end
   end
-  Check(page, 160, -35, "Прозрачность как у миникарты", function() return ns.db.fadeCfg.mapbuttons.followMinimap end,
-    function(checked)
-      ns.db.fadeCfg.mapbuttons.followMinimap = checked
-      ns.UpdateFade()
-    end, function() return fadeKey == "mapbuttons" end)
-
-  local controls = CreateFrame("Frame", nil, page)
-  controls:SetAllPoints()
-  refreshers[#refreshers + 1] = function()
-    controls:SetShown(fadeKey ~= "mapbuttons" or not ns.db.fadeCfg.mapbuttons.followMinimap)
-  end
-  local title = Text(controls, "Показывать при любом из выбранных условий", "GameFontNormal")
+  local title = Text(page, "Показывать при любом из выбранных условий", "GameFontNormal")
   title:SetPoint("TOPLEFT", 0, -76)
   for i, condition in ipairs(fadeConditions) do
     local key = condition[2]
     local x = i <= 5 and 0 or 266
     local y = -94 - ((i - 1) % 5) * 27
-    Check(controls, x, y, condition[1], function() return ns.db.fadeCfg[fadeKey][key] end, function(checked)
+    Check(page, x, y, condition[1], function() return ns.db.fadeCfg[fadeKey][key] end, function(checked)
       ns.db.fadeCfg[fadeKey][key] = checked
       ns.UpdateFade()
     end, function() return key ~= "messages" or fadeKey == "chat" end)
   end
-  Slider(controls, 0, -235, "Непрозрачность при скрытии", 0, 1, 0.05, "%.2f",
+  Slider(page, 0, -235, "Непрозрачность при скрытии", 0, 1, 0.05, "%.2f",
     function() return ns.db.fadeCfg[fadeKey].faded end, function(value)
       ns.db.fadeCfg[fadeKey].faded = value
       ns.UpdateFade()
     end)
-  Slider(controls, 266, -235, "Задержка скрытия (сек.)", 0, 60, 1, "%.0f",
+  Slider(page, 266, -235, "Задержка скрытия (сек.)", 0, 60, 1, "%.0f",
     function() return ns.db.fadeCfg[fadeKey].delay end, function(value)
       ns.db.fadeCfg[fadeKey].delay = value
       ns.UpdateFade()
     end)
-  BuildHoldButton(controls, partNames)
+  BuildHoldButton(page, partNames)
 end
 
 local function CreateOptions()
@@ -355,6 +404,25 @@ local function CreateOptions()
   close:SetPoint("TOPRIGHT", -3, -3)
   close:SetScript("OnClick", function() panel:Hide() end)
 
+  Text(header, "Язык"):SetPoint("TOPLEFT", 99, -16)
+  local languages = { { "auto", "Как в игре" }, { "ruRU", "Русский" }, { "enUS", "English" } }
+  local languageButton = Button(header, "", 130)
+  languageButton:SetPoint("TOPLEFT", 158, -8)
+  local function LanguageIndex()
+    for i, choice in ipairs(languages) do
+      if ns.db.optionsLanguage == choice[1] then return i end
+    end
+    return 1
+  end
+  languageButton:SetScript("OnClick", function()
+    ns.db.optionsLanguage = languages[LanguageIndex() % #languages + 1][1]
+    confirmReset = nil
+    ns.RefreshOptions()
+  end)
+  refreshers[#refreshers + 1] = function()
+    languageButton:SetText(T(languages[LanguageIndex()][2]))
+  end
+
   -- window size (db.optionsScale), applied when the slider is let go (the window would slide away under the
   -- mouse while dragging); above the header strip like the binds button
   local function Scale() return math.min(2, math.max(0.8, tonumber(ns.db.optionsScale) or 1)) end
@@ -376,7 +444,7 @@ local function CreateOptions()
   slider:SetObeyStepOnDrag(true)
   local scaleLabel = Text(panel, "")
   scaleLabel:SetPoint("RIGHT", slider, "LEFT", -8, 0)
-  local function ShowScale(v) scaleLabel:SetText(("Масштаб %d%%"):format(math.floor(v * 100 + 0.5))) end
+  local function ShowScale(v) scaleLabel:SetText(T("Масштаб %d%%"):format(math.floor(v * 100 + 0.5))) end
   slider:SetValue(Scale())
   ShowScale(Scale())
   slider:SetScript("OnValueChanged", function(_, v) ShowScale(v) end)
@@ -388,56 +456,70 @@ local function CreateOptions()
 
   local tabs, pages = {}, {}
   local selected = 1
+  local mode
+  local function TabVisible(index)
+    if index == GAMEPAD_TAB then return mode ~= false end
+    if index == DESKTOP_TAB then return mode ~= true end
+    return true
+  end
+  local function RefreshTabs()
+    mode = ClientGamepadMode()
+    if not TabVisible(selected) then selected = selected == GAMEPAD_TAB and DESKTOP_TAB or GAMEPAD_TAB end
+    -- The spell list and eight buttons per row need extra space.
+    if selected == GAMEPAD_TAB and AutomaticGamepadPagesEnabled() then panel:SetSize(740, 732)
+    elseif selected == DESKTOP_TAB then panel:SetSize(570, 675)
+    elseif selected == 1 then panel:SetSize(556, 580)
+    else panel:SetSize(556, 540) end
+    local shown = 0
+    for i, page in ipairs(pages) do
+      local tab = tabs[i]
+      local visible = TabVisible(i)
+      tab:SetShown(visible)
+      if visible then
+        tab:SetPoint("TOPLEFT", 18 + shown * 104, -44)
+        shown = shown + 1
+      end
+      page:SetShown(i == selected)
+      tab:SetEnabled(i ~= selected)
+    end
+  end
   local function Select(index)
     selected = index
     confirmReset = nil
-    -- the binds tab needs room for the spell list and eight buttons a row
-    if index == 4 then panel:SetSize(740, 660) else panel:SetSize(556, 540) end
-    for i, page in ipairs(pages) do
-      page:SetShown(i == index)
-      tabs[i]:SetEnabled(i ~= index)
-    end
+    RefreshTabs()
     ns.RefreshOptions()
   end
-  for i, entry in ipairs({
-    { "Оформление", BuildGeneral }, { "Модули", BuildModules }, { "Видимость", BuildVisibility },
-    { "Бинды", function(page) if ns.BuildBindsPage then ns.BuildBindsPage(page) end end },
-  }) do
+  local entries = {
+    { "Оформление", BuildGeneral }, { "Видимость", BuildVisibility },
+    { "Геймпад", BuildGamepad },
+    { "Панели ПК", BuildDesktop },
+  }
+  if ns.BuildGlowOptions then
+    entries[#entries + 1] = { "Подсветка", function(page) ns.BuildGlowOptions(page, Text, Button) end }
+  end
+  for i, entry in ipairs(entries) do
     local index = i
     local page = CreateFrame("Frame", nil, panel)
     page:SetPoint("TOPLEFT", 20, -78)
     page:SetPoint("BOTTOMRIGHT", -20, 50)
     entry[2](page)
     pages[i] = page
-    local tab = Button(panel, entry[1], 125)
-    tab:SetPoint("TOPLEFT", 18 + (i - 1) * 130, -44)
-    tab:SetScript("OnClick", function(self)
-      if self.locked then
-        if status then status:SetText("Вкладка «Бинды» работает с движком кнопок: включите его на вкладке «Оформление».") end
-        return
-      end
-      Select(index)
-    end)
+    local tab = Button(panel, entry[1], 100)
+    tab:SetScript("OnClick", function() Select(index) end)
     tabs[i] = tab
   end
 
   -- gamepad: D-pad / A / B, LB / RB for the tabs (Nav.lua)
-  -- LB / RB: the next shown tab (the binds tab is there only with the button engine on)
+  -- LB / RB: the next visible tab.
   panel.navTab = function(delta)
     local index = selected
     for _ = 1, #pages do
       index = (index - 1 + delta) % #pages + 1
-      if not tabs[index].locked then break end
+      if TabVisible(index) then break end
     end
     Select(index)
   end
-  -- the binds tab is active only while the button engine is on (the general tab's checkbox); greyed otherwise
-  refreshers[#refreshers + 1] = function()
-    local on = type(ns.db.engine) == "table" and ns.db.engine.enabled and true or false
-    tabs[4].locked = not on
-    tabs[4]:SetAlpha(on and 1 or 0.4)
-    if not on and selected == 4 then Select(1) end
-  end
+  refreshers[#refreshers + 1] = RefreshTabs
   panel.navMenu = function() return ns.BindsMenu and ns.BindsMenu() end
   ns.ShowOptionsTab = function(index)
     if not panel:IsShown() then panel:Show() end
@@ -465,6 +547,13 @@ local function CreateOptions()
     if not InCombatLockdown() then ReloadUI() end
   end)
   panel:SetScript("OnShow", ns.RefreshOptions)
+  local modeElapsed = 0
+  panel:HookScript("OnUpdate", function(_, elapsed)
+    modeElapsed = modeElapsed + elapsed
+    if modeElapsed < 0.2 then return end
+    modeElapsed = 0
+    if ClientGamepadMode() ~= mode then ns.RefreshOptions() end
+  end)
   panel:SetScript("OnHide", function()
     panel:StopMovingOrSizing()
     confirmReset = nil
@@ -479,10 +568,21 @@ function ns.ToggleOptions()
   panel:SetShown(not panel:IsShown())
 end
 
--- /hexhud binds: the settings window on its "Бинды" tab
+-- /hexhud binds: the settings window on its "Геймпад" tab
 function ns.ToggleBinds()
   if not panel then CreateOptions() end
-  ns.ShowOptionsTab(4)
+  ns.ShowOptionsTab(GAMEPAD_TAB)
+end
+
+function ns.ToggleDesktopOptions()
+  if not panel then CreateOptions() end
+  ns.ShowOptionsTab(DESKTOP_TAB)
+end
+
+function ns.ShowGlowOptions()
+  if not ns.BuildGlowOptions then return end
+  if not panel then CreateOptions() end
+  ns.ShowOptionsTab(GLOW_TAB)
 end
 
 -- A HexHUD button in the game menu (Esc / Start), under EllesmereUI's buttons when they are there, the way
@@ -543,8 +643,8 @@ local function AddGameMenuButton()
 end
 
 function ns.InitOptions()
-  for _, module in ipairs(modules) do
-    local key = module[2]
+  ns.OptionsLanguage()
+  for key in pairs(modules) do
     loadedModules[key] = ns.db[key]
   end
   for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
@@ -554,30 +654,23 @@ function ns.InitOptions()
   end
   pcall(AddGameMenuButton)
 
-  local map = _G.HexHUDMap
-  if not (map or Minimap) then return end
-  local button = CreateFrame("Button", "HexHUDMinimapButton", map and ns.root or UIParent)
-  local controls = ns.L.mapControls
-  local size = controls.size
+  if not Minimap then return end
+  local button = CreateFrame("Button", "HexHUDMinimapButton", Minimap)
+  local size = ns.L.mapControls.size
   button:SetSize(size, size)
   button:EnableMouse(true)
-  button:SetFrameStrata("HIGH")
-  if map then
-    button:SetPoint("CENTER", map, "CENTER", ns.L.mapR * controls.x, ns.L.mapR * controls.y)
-  else
-    button:SetPoint("CENTER", Minimap, "TOPLEFT", 12, -12)
-  end
+  ns.RegisterMinimapButtonDrag(button, "options", -60)
   ns.Tex(button, "BACKGROUND", "hex", size, size, 0.06, 0.07, 0.10, 1)
   ns.Tex(button, "OVERLAY", ns.HexBorder(size), size, size, 1, 0.77, 0.3)
   ns.Tex(button, "HIGHLIGHT", "hex", size, size, 1, 0.77, 0.3, 0.18, "ADD")
-  ns.FadeRegister("mapbuttons", button)
   local letter = Text(button, "H", "GameFontNormal")
   letter:SetPoint("CENTER")
   button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   button:SetScript("OnClick", function(_, mouseButton)
+    if ns.IsLayoutEditing() then return end
     if mouseButton == "RightButton" then
       if InCombatLockdown() then
-        ns.Print("Перезагрузка интерфейса доступна после боя.")
+        ns.Print(T("Перезагрузка доступна после боя."))
       else
         ReloadUI()
       end
@@ -588,9 +681,12 @@ function ns.InitOptions()
   button:SetScript("OnEnter", function(self)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Настройки HexHUD")
-    GameTooltip:AddLine("ЛКМ — открыть настройки", 0.85, 0.88, 0.95)
-    GameTooltip:AddLine("ПКМ — перезагрузить интерфейс", 0.85, 0.88, 0.95)
+    GameTooltip:SetText(T("Настройки HexHUD"))
+    GameTooltip:AddLine(T("Перетащи ЛКМ, чтобы переместить кнопку"), 0.85, 0.88, 0.95)
+    if not ns.IsLayoutEditing() then
+      GameTooltip:AddLine(T("ЛКМ — открыть настройки"), 0.85, 0.88, 0.95)
+      GameTooltip:AddLine(T("ПКМ — перезагрузить интерфейс"), 0.85, 0.88, 0.95)
+    end
     GameTooltip:Show()
   end)
   button:SetScript("OnLeave", function()
