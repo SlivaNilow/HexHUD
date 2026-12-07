@@ -943,9 +943,16 @@ local function ElementPos(e)
   local p = Spots()[e.id]
   if type(p) == "table" and p.x and p.y then return p.x, p.y end
   if panelLayout == "cross" or panelLayout == "raised" then
-    local baseHalfWidth = (CROSS_PAIR_X + DIAMOND_X[3] + 0.5) * FULL_SIZE
-    local x = baseHalfWidth + e.frame.size / 2 + 6
-    local y = BASE_ROW_OFFSET * CROSS_PAIR_DISTANCE + DIAMOND_Y[2] * FULL_SIZE
+    local lowerRowY = -BASE_ROW_OFFSET * CROSS_PAIR_DISTANCE
+    local x, y
+    if panelLayout == "cross" then
+      x = 0.95 * CROSS_PAIR_DISTANCE
+      y = lowerRowY - 0.30 * CROSS_PAIR_DISTANCE
+    else
+      x = LOWER_PANEL_STEP / 2
+      -- Clear the facing corners of the two adjacent action groups.
+      y = lowerRowY + 0.75 * FULL_SIZE
+    end
     return e.x < 0 and -x or x, y - CLASS_OFFSET_Y
   end
   local matrix = MATRIX_LAYOUTS[panelLayout]
@@ -967,8 +974,16 @@ end
 
 local function PlaceElement(e)
   local x, y = ElementPos(e)
-  e.frame:ClearAllPoints()
-  e.frame:SetPoint("CENTER", layersFrame, "CENTER", x, y)
+  local frame = e.frame
+  frame:ClearAllPoints()
+  frame:SetPoint("CENTER", layersFrame, "CENTER", x, y)
+  frame.label:ClearAllPoints()
+  if panelLayout == "raised" then
+    -- The gap below this shortcut is too narrow for the caption.
+    frame.label:SetPoint("BOTTOM", frame, "TOP", 0, -2)
+  else
+    frame.label:SetPoint("TOP", frame, "BOTTOM", 0, 3)
+  end
 end
 
 PlaceElements = function()
@@ -1037,10 +1052,8 @@ local function CreateLayers()
   for i, def in ipairs(CLASS_DEFS) do
     local h = CreateHex("HexHUDClassButton" .. i, { noBadge = true }, 30, layersFrame)
     h.classKey = def.key
-    -- its name under it, small and close (as the game's button prompts): it needs no room of its own
     h.label = Label(h, def.label)
     h.label:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-    h.label:SetPoint("TOP", h, "BOTTOM", 0, 3)
     h:SetAlpha(0)
     AddElement(def.id, def.label, h, def.x, -6)
     classHexes[i] = h
