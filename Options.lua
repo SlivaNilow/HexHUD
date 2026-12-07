@@ -282,27 +282,28 @@ local function BuildGamepad(page)
       ns.db.gamepadScale = percent / 100
       ns.ApplyGamepadScale()
     end)
-  Text(page, "Раскладка панели"):SetPoint("TOPLEFT", 0, -54)
-  for _, choice in ipairs({
-    { "single", "Одна панель", 118, 89 },
-    { "matrix", "Матрица 4×8", 212, 87 },
-    { "cross", "Панели крестом", 304, 109 },
-    { "raised", "База сверху", 418, 96 },
+  for row, group in ipairs({
+    { "Сетка", { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
+    { "Матрица", { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" } },
   }) do
-    local layout = choice[1]
-    local button = Button(page, choice[2], choice[4])
-    button:SetPoint("TOPLEFT", choice[3], -50)
-    button:SetScript("OnClick", function()
-      ns.db.gamepadPanelLayout = layout
-      ns.ApplyGamepadPanelLayout()
-      ns.RefreshOptions()
-    end)
-    refreshers[#refreshers + 1] = function()
-      if ns.db.gamepadPanelLayout == layout then button:LockHighlight() else button:UnlockHighlight() end
+    local y = -50 - (row - 1) * 26
+    Text(page, group[1]):SetPoint("TOPLEFT", 0, y - 4)
+    for i = 2, #group do
+      local layout, caption = unpack(group[i])
+      local button = Button(page, caption, 110)
+      button:SetPoint("TOPLEFT", 105 + (i - 2) * 116, y)
+      button:SetScript("OnClick", function()
+        ns.db.gamepadPanelLayout = layout
+        ns.ApplyGamepadPanelLayout()
+        ns.RefreshOptions()
+      end)
+      refreshers[#refreshers + 1] = function()
+        if ns.db.gamepadPanelLayout == layout then button:LockHighlight() else button:UnlockHighlight() end
+      end
     end
   end
   local binds = CreateFrame("Frame", nil, page)
-  binds:SetPoint("TOPLEFT", 0, -99)
+  binds:SetPoint("TOPLEFT", 0, -125)
   binds:SetPoint("BOTTOMRIGHT")
   binds:SetShown(CustomGamepadPanelsEnabled())
   if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
@@ -494,7 +495,7 @@ local function CreateOptions()
     mode = ClientGamepadMode()
     if not TabVisible(selected) then selected = selected == GAMEPAD_TAB and DESKTOP_TAB or GAMEPAD_TAB end
     -- The spell list and eight buttons per row need extra space.
-    if selected == GAMEPAD_TAB and CustomGamepadPanelsEnabled() then panel:SetSize(740, 773)
+    if selected == GAMEPAD_TAB and CustomGamepadPanelsEnabled() then panel:SetSize(740, 799)
     elseif selected == DESKTOP_TAB then panel:SetSize(570, 675)
     elseif selected == 1 then panel:SetSize(556, 580)
     else panel:SetSize(556, 540) end

@@ -112,6 +112,12 @@ local DIAMOND_X, DIAMOND_Y = { -0.83, 0, 0.83, 0 }, { 0, 0.48, 0, -0.48 }
 local CROSS_PAIR_X = 1.39
 local CROSS_PAIR_DISTANCE = 2 * CROSS_PAIR_X * FULL_SIZE
 local LOWER_PANEL_STEP = (2 * (CROSS_PAIR_X + DIAMOND_X[3]) + 1) * FULL_SIZE + 4
+local MATRIX_LAYOUTS = { matrix = "column", matrixCross = "cross", matrixRaised = "raised" }
+local MATRIX_CELL_STEP = FULL_SIZE + 3
+local MATRIX_CENTER_GAP = 24
+local MATRIX_ROW_WIDTH = 2 * (MATRIX_CENTER_GAP + 3 * MATRIX_CELL_STEP + FULL_SIZE)
+local MATRIX_PANEL_STEP = MATRIX_ROW_WIDTH + 10
+local MATRIX_LAYER_STEP = FULL_SIZE + 8
 local panelAnchor
 local pageLabel
 
@@ -156,10 +162,28 @@ local function CustomPanelsEnabled()
 end
 
 local scaleFrame, nativeScale, appliedScale
+
+local function ApplyFullRowsScale()
+  if not fullFrame then return end
+  local matrix = MATRIX_LAYOUTS[panelLayout]
+  local scale = 1
+  if matrix == "cross" or matrix == "raised" then
+    local panelsAcross = matrix == "cross" and 2 or 3
+    local fullWidth = MATRIX_ROW_WIDTH + (panelsAcross - 1) * MATRIX_PANEL_STEP
+    local available = (UIParent:GetWidth() - 24) * UIParent:GetEffectiveScale() / cluster:GetEffectiveScale()
+    scale = math.min(0.85, available / fullWidth)
+  end
+  if scale > 0 and fullFrame:GetScale() ~= scale then
+    fullFrame:SetScale(scale)
+    return true
+  end
+end
+
 function ns.ApplyGamepadScale()
   if InCombatLockdown() then return end
   local desired = ns.GetGamepadScale()
   if cluster and cluster:GetScale() ~= desired then cluster:SetScale(desired) end
+  if ApplyFullRowsScale() and PlaceLayers then PlaceLayers() end
   local _, main = PageUnit()
   if not main then return end
   if cluster and main ~= panelAnchor then
@@ -737,15 +761,23 @@ local function SetFullCellShape(h, octagonal)
 end
 
 local function PlaceFullRows()
-  local matrix = panelLayout == "matrix"
+  local matrix = MATRIX_LAYOUTS[panelLayout]
   local raised = panelLayout == "raised"
-  local step = FULL_SIZE + 3
   for i, definition in ipairs(FULL_LAYERS) do
     local layer, _, crossX, crossY = unpack(definition)
     local row = fullRows[layer]
     local x, y = 0, 0
-    if matrix then
-      y = (2.5 - i) * step
+    if matrix == "column" then
+      y = (2.5 - i) * MATRIX_CELL_STEP
+    elseif matrix == "cross" then
+      if layer == "L" or layer == "R" then
+        x = (layer == "L" and -0.5 or 0.5) * MATRIX_PANEL_STEP
+      else
+        y = (layer == "base" and 1 or -1) * MATRIX_LAYER_STEP
+      end
+    elseif matrix == "raised" then
+      if layer == "L" then x = -MATRIX_PANEL_STEP elseif layer == "R" then x = MATRIX_PANEL_STEP end
+      y = (layer == "base" and 0.5 or -0.5) * MATRIX_LAYER_STEP
     elseif raised then
       if layer == "L" then x = -LOWER_PANEL_STEP elseif layer == "R" then x = LOWER_PANEL_STEP end
       y = (layer == "base" and BASE_ROW_OFFSET or -BASE_ROW_OFFSET) * CROSS_PAIR_DISTANCE
@@ -767,7 +799,8 @@ local function PlaceFullRows()
     for index, h in ipairs(row) do
       local column = (index - 1) % 4
       if matrix then
-        x, y = h.info.side * (24 + (h.info.side == -1 and 3 - column or column) * step + FULL_SIZE / 2), 0
+        local fromCenter = h.info.side < 0 and 3 - column or column
+        x, y = h.info.side * (MATRIX_CENTER_GAP + fromCenter * MATRIX_CELL_STEP + FULL_SIZE / 2), 0
       else
         local dx, dy = DIAMOND_X[column + 1], DIAMOND_Y[column + 1]
         x = (dx + h.info.side * CROSS_PAIR_X) * FULL_SIZE
@@ -783,9 +816,10 @@ end
 function ns.ApplyGamepadPanelLayout()
   if not fullFrame or InCombatLockdown() then return end
   local desired = ns.db.gamepadPanelLayout
-  if desired ~= "matrix" and desired ~= "cross" and desired ~= "raised" then desired = "single" end
+  if not MATRIX_LAYOUTS[desired] and desired ~= "cross" and desired ~= "raised" then desired = "single" end
   if desired ~= panelLayout then
     panelLayout = desired
+    ApplyFullRowsScale()
     if desired ~= "single" then PlaceFullRows() end
     if PlaceLayers then PlaceLayers() end
   end
@@ -913,6 +947,13 @@ local function ElementPos(e)
     local x = baseHalfWidth + e.frame.size / 2 + 6
     local y = BASE_ROW_OFFSET * CROSS_PAIR_DISTANCE + DIAMOND_Y[2] * FULL_SIZE
     return e.x < 0 and -x or x, y - CLASS_OFFSET_Y
+  end
+  local matrix = MATRIX_LAYOUTS[panelLayout]
+  if matrix == "cross" or matrix == "raised" then
+    local scale = fullFrame:GetScale()
+    local x = MATRIX_ROW_WIDTH / 2 * scale + e.frame.size / 2 + 6
+    local baseY = MATRIX_LAYER_STEP * (matrix == "cross" and 1 or 0.5) * scale
+    return e.x < 0 and -x or x, baseY - CLASS_OFFSET_Y
   end
   if panelLayout ~= "single" then
     return e.x < 0 and -193 or 193, -56 - CLASS_OFFSET_Y
