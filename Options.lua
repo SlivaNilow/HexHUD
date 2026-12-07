@@ -35,6 +35,7 @@ local loadedModules = {}
 local refreshers = {}
 local refreshing, confirmReset
 local fadeKey = "units"
+local gamepadSection = "settings"
 
 local function Text(parent, value, style)
   local label = parent:CreateFontString(nil, "OVERLAY", style or "GameFontHighlight")
@@ -265,12 +266,8 @@ local function CustomGamepadPanelsEnabled()
   return type(ns.db.engine) == "table" and ns.db.engine.enabled == true
 end
 
-local function BuildGamepad(page)
-  if ns.isRetail then return end
-  function ns.IsGamepadLayoutPreviewShown() return page:IsVisible() end
-  Check(page, 0, 0, "Панели HexHUD по цели", CustomGamepadPanelsEnabled,
-    function(checked) Command("engine", checked and "on" or "off") end)
-  Check(page, 0, -27, "Скрыть метки панелей",
+local function BuildGamepadSettings(page)
+  Check(page, 0, 0, "Скрыть метки панелей",
     function() return ns.db.hideGamepadPanelLabels end,
     function(checked)
       ns.db.hideGamepadPanelLabels = checked
@@ -326,17 +323,52 @@ local function BuildGamepad(page)
   positionPanels:SetScript("OnClick", function()
     if ns.BeginPanelPlacement() then panel:Hide() end
   end)
-  local binds = CreateFrame("Frame", nil, page)
-  binds:SetPoint("TOPLEFT", 0, -132)
-  binds:SetPoint("BOTTOMRIGHT")
-  binds:SetShown(CustomGamepadPanelsEnabled())
-  if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
   refreshers[#refreshers + 1] = function()
     local enabled = CustomGamepadPanelsEnabled()
-    binds:SetShown(enabled)
     positionPanels:SetShown(enabled)
     customLayout:SetShown(enabled and ns.HasCustomGamepadLayout())
     if ns.db.gamepadPanelLayout == "custom" then customLayout:LockHighlight() else customLayout:UnlockHighlight() end
+  end
+end
+
+local function BuildGamepad(page)
+  if ns.isRetail then return end
+  function ns.IsGamepadLayoutPreviewShown() return page:IsVisible() end
+
+  local function SelectSection(section)
+    gamepadSection = section
+    confirmReset = nil
+    ns.RefreshOptions()
+  end
+  local settingsTab = Button(page, "Настройки", 116)
+  settingsTab:SetPoint("TOPLEFT")
+  settingsTab:SetScript("OnClick", function() SelectSection("settings") end)
+  local bindsTab = Button(page, "Бинды", 116)
+  bindsTab:SetPoint("LEFT", settingsTab, "RIGHT", 6, 0)
+  bindsTab:SetScript("OnClick", function() SelectSection("binds") end)
+  Check(page, 262, 0, "Панели HexHUD по цели", CustomGamepadPanelsEnabled,
+    function(checked) Command("engine", checked and "on" or "off") end)
+
+  local settings = CreateFrame("Frame", nil, page)
+  settings:SetPoint("TOPLEFT", 0, -38)
+  settings:SetPoint("BOTTOMRIGHT")
+  BuildGamepadSettings(settings)
+
+  local binds = CreateFrame("Frame", nil, page)
+  binds:SetPoint("TOPLEFT", 0, -38)
+  binds:SetPoint("BOTTOMRIGHT")
+  if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
+  local hint = Text(page, "Включите «Панели HexHUD по цели», чтобы менять бинды.")
+  hint:SetPoint("TOPLEFT", 0, -43)
+
+  refreshers[#refreshers + 1] = function()
+    local showBinds = gamepadSection == "binds"
+    local enabled = CustomGamepadPanelsEnabled()
+    settingsTab:SetEnabled(showBinds)
+    bindsTab:SetEnabled(not showBinds)
+    settings:SetShown(not showBinds)
+    binds:SetShown(showBinds and enabled)
+    hint:SetShown(showBinds and not enabled)
   end
 end
 
@@ -524,8 +556,9 @@ local function CreateOptions()
   local function RefreshTabs()
     mode = ClientGamepadMode()
     if not TabVisible(selected) then selected = selected == GAMEPAD_TAB and DESKTOP_TAB or GAMEPAD_TAB end
-    -- The spell list and eight buttons per row need extra space.
-    if selected == GAMEPAD_TAB and CustomGamepadPanelsEnabled() then panel:SetSize(740, 799)
+    if selected == GAMEPAD_TAB then
+      local enabled = CustomGamepadPanelsEnabled()
+      panel:SetSize(enabled and 740 or 556, enabled and gamepadSection == "binds" and 705 or 330)
     elseif selected == DESKTOP_TAB then panel:SetSize(570, 675)
     elseif selected == 1 then panel:SetSize(556, 580)
     else panel:SetSize(556, 540) end
@@ -631,10 +664,18 @@ function ns.ToggleOptions()
   panel:SetShown(not panel:IsShown())
 end
 
--- /hexhud binds: the settings window on its "Геймпад" tab
-function ns.ToggleBinds()
+local function ShowGamepadSection(section)
   if not panel then CreateOptions() end
+  gamepadSection = section
   ns.ShowOptionsTab(GAMEPAD_TAB)
+end
+
+function ns.ShowGamepadSettings()
+  ShowGamepadSection("settings")
+end
+
+function ns.ToggleBinds()
+  ShowGamepadSection("binds")
 end
 
 function ns.ToggleDesktopOptions()

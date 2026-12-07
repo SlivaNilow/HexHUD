@@ -803,7 +803,7 @@ local function Create(parent)
     if actionMenu then actionMenu:Hide() end
   end)
   window:SetScript("OnEvent", function(_, event)
-    if not window:IsShown() or copying then return end
+    if not window:IsVisible() or copying then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then RefreshTab() else RefreshList() end
   end)
   window:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
@@ -818,6 +818,7 @@ function ns.BuildBindsPage(page)
 end
 
 function ns.BindsMenu()
+  if not window or not window:IsVisible() then return end
   if actionMenu and actionMenu:IsShown() then return actionMenu end
   return copyMenu
 end
