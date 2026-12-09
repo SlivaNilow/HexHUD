@@ -31,6 +31,7 @@
 --   Config.lua   /hexhud commands and the diagnostic dump; Options.lua the settings window
 
 local ADDON, ns = ...
+local T = ns.Translate
 _G.HexHUD = ns
 
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
@@ -39,6 +40,7 @@ ns.defaults = {
   pos = { "CENTER", "BOTTOM", 0, 130 },
   scale = 1.3,
   locked = true,
+  language = "auto",    -- "auto" (game locale) | "en" | "ru"
   glyphs = "auto",      -- "auto" (from the connected controller) | "xbox" | "ps"
   glyphStyle = "color", -- controller icons on the hexes: "color" | "mono" | "small" | "off"
   units = true,         -- player and target frames
@@ -273,7 +275,6 @@ mover:EnableMouse(true)
 mover:Hide()
 local moverText = mover:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 moverText:SetPoint("TOP", 0, -6)
-moverText:SetText("HexHUD: drag me (snaps to the center), or nudge with the D-pad. A / B or /hexhud lock when done")
 
 -- controller while unlocked: D-pad nudges the HUD, A or B locks it again
 local NUDGE = { PADDUP = { 0, 1 }, PADDDOWN = { 0, -1 }, PADDLEFT = { -1, 0 }, PADDRIGHT = { 1, 0 } }
@@ -375,10 +376,10 @@ ns.FADE_BUTTONS = {
   { "PADLTRIGGER", "LT / L2" }, { "PADRTRIGGER", "RT / R2" },
   { "PADBACK", "Select / View" }, { "PADFORWARD", "Start / Menu" },
   { "PADLSTICK", "LS / L3" }, { "PADRSTICK", "RS / R3" },
-  { "PAD1", "A / Крест" }, { "PAD2", "B / Круг" },
-  { "PAD3", "X / Квадрат" }, { "PAD4", "Y / Треугольник" },
-  { "PADDUP", "Стрелка вверх" }, { "PADDDOWN", "Стрелка вниз" },
-  { "PADDLEFT", "Стрелка влево" }, { "PADDRIGHT", "Стрелка вправо" },
+  { "PAD1", "A / Cross" }, { "PAD2", "B / Circle" },
+  { "PAD3", "X / Square" }, { "PAD4", "Y / Triangle" },
+  { "PADDUP", "D-pad Up" }, { "PADDDOWN", "D-pad Down" },
+  { "PADDLEFT", "D-pad Left" }, { "PADDRIGHT", "D-pad Right" },
 }
 ns.FADE_BUTTON_NAMES = {}
 for _, choice in ipairs(ns.FADE_BUTTONS) do ns.FADE_BUTTON_NAMES[choice[1]] = choice[2] end
@@ -513,6 +514,8 @@ ns.On("ADDON_LOADED", function(_, name)
   HexHUDDB.petPanel, HexHUDDB.petSlot = nil, nil
   merge(HexHUDDB, ns.defaults)
   ns.db = HexHUDDB
+  ns.InitLocale()
+  moverText:SetText(T("HexHUD: drag me (snaps to the center), or nudge with the D-pad. A / B or /hexhud lock when done"))
 end)
 
 ns.On("PLAYER_REGEN_ENABLED", function()
@@ -529,13 +532,13 @@ ns.On("PLAYER_LOGIN", function()
     if ns[init] then
       local ok, err = pcall(ns[init])
       if not ok then
-        ns.Print("|cffff5555" .. init .. " failed:|r " .. tostring(err))
+        ns.Print(T("|cffff5555%s failed:|r %s"):format(init, tostring(err)))
         if init == "InitButtons" then ns.mirrorFailed = true end -- keep the game's own bar visible then
       end
     end
   end
   ns.UpdateFade()
   if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("HexPad") then
-    ns.Print("HexPad is enabled too: disable it, both draw the same HUD and HexPad takes over the gamepad buttons.")
+    ns.Print(T("HexPad is enabled too: disable it, both draw the same HUD and HexPad takes over the gamepad buttons."))
   end
 end)

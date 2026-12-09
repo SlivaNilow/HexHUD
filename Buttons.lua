@@ -18,6 +18,7 @@
 -- that change state.
 
 local _, ns = ...
+local T = ns.Translate
 local L, root = ns.L, ns.root
 
 local CAB = C_ActionBar or {}
@@ -815,7 +816,7 @@ local function Follow(elapsed)
   if view then
     pageLabel:SetText("") -- the engine picks the page itself; the border colour shows the panel
   elseif page and (page ~= 1 or tracker:IsShown()) then
-    pageLabel:SetText("PAGE " .. page)
+    pageLabel:SetText(T("PAGE %s"):format(page))
   else
     pageLabel:SetText("")
   end
@@ -860,8 +861,8 @@ function ns.InitButtons()
       layersShown = false
       SetLayersVisible(false)
       ns.ApplyHider()
-      ns.Print("|cffff5555could not follow the game's gamepad bar|r, showing the game's own bar again. "
-        .. "Error: " .. tostring(err) .. "  (/hexhud dump for a report)")
+      local message = T("|cffff5555Could not follow the game's gamepad bar.|r Showing the game's bar again. Error: %s (/hexhud dump for a report)")
+      ns.Print(message:format(tostring(err)))
     end
   end)
 

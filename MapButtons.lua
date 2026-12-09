@@ -1,4 +1,5 @@
 local _, ns = ...
+local T = ns.Translate
 
 local launcher, panel, empty
 local buttons, records = {}, {}
@@ -300,7 +301,7 @@ local function CreateTray()
   backdrop:Hide()
   empty = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   empty:SetPoint("CENTER")
-  empty:SetText("Нет значков аддонов")
+  empty:SetText(T("No addon icons"))
   ns.FadeRegister("mapbuttons", launcher)
   ns.FadeRegister("mapbuttons", panel, function(alpha)
     panel:SetAlpha(alpha)
@@ -323,8 +324,8 @@ local function CreateTray()
   launcher:SetScript("OnEnter", function(self)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Значки аддонов")
-    GameTooltip:AddLine("Прозрачность — H → Видимость → Кнопки миникарты", 0.85, 0.88, 0.95)
+    GameTooltip:SetText(T("Addon icons"))
+    GameTooltip:AddLine(T("Opacity: H → Visibility → Minimap buttons"), 0.85, 0.88, 0.95)
     GameTooltip:Show()
   end)
   launcher:SetScript("OnLeave", function()

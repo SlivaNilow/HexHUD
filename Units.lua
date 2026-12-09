@@ -5,6 +5,7 @@
 -- some clients: it is only passed to SetValue / SetText, and anything that can fail is in a pcall.
 
 local _, ns = ...
+local T = ns.Translate
 local L, root = ns.L, ns.root
 
 local SMOOTH = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
@@ -152,7 +153,7 @@ local function UpdateHealth(f)
   local health = UnitHealth(unit)
   SetBar(hp, health, UnitHealthMax(unit))
   if UnitIsDeadOrGhost(unit) then
-    hp.text:SetText(UnitIsGhost(unit) and "Ghost" or "Dead")
+    hp.text:SetText(UnitIsGhost(unit) and T("Ghost") or T("Dead"))
     return
   end
   local ok = pcall(function()

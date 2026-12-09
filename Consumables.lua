@@ -9,6 +9,7 @@
 -- cooldowns and usability keep updating, and items that are new or gone are sorted in when combat ends.
 
 local _, ns = ...
+local T = ns.Translate
 local root = ns.root
 
 local S3 = math.sqrt(3)
@@ -365,7 +366,7 @@ local function CreateHandle()
   local text = handle:CreateFontString(nil, "OVERLAY")
   text:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
   text:SetPoint("TOP", handle, "BOTTOM", 0, -2)
-  text:SetText("Consumables")
+  text:SetText(T("Consumables"))
   local drag
   handle:SetScript("OnMouseDown", function()
     if InCombatLockdown() then return end
@@ -410,7 +411,7 @@ function ns.DumpConsumables()
   end
   for _, line in ipairs(lines) do print("  " .. line) end
   ns.db.consumDump = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
-  ns.Print(#lines .. " bag items listed; saved as HexHUDDB.consumDump after you log out.")
+  ns.Print(T("Bag items listed: %d. The report is saved as HexHUDDB.consumDump after you log out."):format(#lines))
 end
 
 function ns.InitConsumables()

@@ -12,6 +12,7 @@
 ## OptionalDeps: EllesmereUI, EllesmereUIChat, EllesmereUIQuestTracker, EllesmereUIActionBars
 ## SavedVariables: HexHUDDB
 
+Locale.lua
 Core.lua
 Layout.lua
 Hider.lua

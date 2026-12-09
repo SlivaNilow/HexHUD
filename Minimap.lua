@@ -8,6 +8,7 @@
 -- cluster (zone text, tracking button, clock) stays where it was and is only made transparent (Hider.lua).
 
 local _, ns = ...
+local T = ns.Translate
 local L, root = ns.L, ns.root
 
 local holder
@@ -155,7 +156,7 @@ end
 
 -- Right-click: the game's tracking menu (herbs, ore, ...), normally behind the cluster's tracking button.
 local function SimpleTracking(_, menu)
-  menu:CreateTitle(TRACKING or "Tracking")
+  menu:CreateTitle(T("Tracking"))
   for i = 1, C_Minimap.GetNumTrackingTypes() do
     local info = C_Minimap.GetTrackingInfo(i)
     if info and info.name then
@@ -277,9 +278,9 @@ local function CreateTracking()
   b:SetScript("OnEnter", function(self)
     local tip = TooltipAt(self)
     if not tip then return end
-    tip:AddLine(TRACKING or "Tracking")
+    tip:AddLine(T("Tracking"))
     for _, info in ipairs(Active()) do tip:AddLine(info.name, 1, 1, 1) end
-    tip:AddLine("Click: choose what to track", 0.6, 0.6, 0.65)
+    tip:AddLine(T("Click: choose what to track"), 0.6, 0.6, 0.65)
     tip:Show()
   end)
   ns.On("MINIMAP_UPDATE_TRACKING", Update)
@@ -325,8 +326,8 @@ local function CreateCalendar()
     if not tip then return end
     tip:AddLine(date("%d.%m.%Y"))
     local n = Pending()
-    if n > 0 then tip:AddLine(("Pending invites: %d"):format(n), 1, 0.82, 0.25) end
-    if clickable then tip:AddLine("Click: calendar", 0.6, 0.6, 0.65) end
+    if n > 0 then tip:AddLine(T("Pending invites: %d"):format(n), 1, 0.82, 0.25) end
+    if clickable then tip:AddLine(T("Click: calendar"), 0.6, 0.6, 0.65) end
     tip:Show()
   end)
   ns.On("CALENDAR_UPDATE_PENDING_INVITES", Update)
@@ -347,10 +348,10 @@ local function CreateMail()
     if not tip then return end
     local senders = { GetLatestThreeSenders and GetLatestThreeSenders() }
     if #senders > 0 then
-      tip:AddLine(HAVE_MAIL_FROM or "New mail from:")
+      tip:AddLine(T("New mail from:"))
       for _, s in ipairs(senders) do tip:AddLine(s, 1, 1, 1) end
     else
-      tip:AddLine(HAVE_MAIL or "You have unread mail")
+      tip:AddLine(T("You have unread mail"))
     end
     tip:Show()
   end)
@@ -379,7 +380,7 @@ function ns.InitMinimap()
   if ns.db.mapIcons then
     for _, create in ipairs({ CreateTracking, CreateCalendar, CreateMail }) do
       local ok, err = pcall(create)
-      if not ok then ns.Print("|cffff5555minimap icon failed:|r " .. tostring(err)) end
+      if not ok then ns.Print(T("|cffff5555Minimap icon failed:|r %s"):format(tostring(err))) end
     end
   end
 

@@ -1,37 +1,38 @@
 local _, ns = ...
+local T = ns.Translate
 
 local modules = {
-  { "Рамки игрока и цели", "units", "units" },
-  { "Цель цели", "targetTarget", "tot" },
-  { "Портрет питомца", "pet", "pet" },
-  { "Очки серии приёмов", "comboPoints", "combo" },
-  { "Полоса каста цели", "targetCast", "tcast" },
-  { "Эффекты цели", "targetAuras", "auras" },
-  { "Информация о цели", "targetInfo", "info" },
-  { "Эффекты игрока в сотах", "skinBuffs", "buffskin" },
-  { "Опыт вокруг миникарты", "xpRing", "xp" },
-  { "Часы", "clock", "clock" },
-  { "Координаты", "coords", "coords" },
-  { "Почта, календарь и отслеживание", "mapIcons", "mapicons" },
-  { "Полоса каста игрока", "castBar", "castbar" },
-  { "Панель расходников", "consumables", "consumables" },
-  { "Панель значков аддонов", "mapButtonTray", "mapbuttontray" },
-  { "Расходники столбиком", "consumVertical", "consumvertical" },
-  { "Соты на панелях без геймпада", "skinBars", "barskin" },
-  { "Рамки группы в стиле HexHUD", "partyFrames", "party" },
-  { "Расположение миникарты", "minimapPlacement", "minimap" },
+  { "Player and target frames", "units", "units" },
+  { "Target of target", "targetTarget", "tot" },
+  { "Pet portrait", "pet", "pet" },
+  { "Combo points", "comboPoints", "combo" },
+  { "Target cast bar", "targetCast", "tcast" },
+  { "Target auras", "targetAuras", "auras" },
+  { "Target info", "targetInfo", "info" },
+  { "Hexagonal player auras", "skinBuffs", "buffskin" },
+  { "Minimap XP ring", "xpRing", "xp" },
+  { "Clock", "clock", "clock" },
+  { "Coordinates", "coords", "coords" },
+  { "Mail, calendar and tracking", "mapIcons", "mapicons" },
+  { "Player cast bar", "castBar", "castbar" },
+  { "Consumables strip", "consumables", "consumables" },
+  { "Addon icon tray", "mapButtonTray", "mapbuttontray" },
+  { "Vertical consumables strip", "consumVertical", "consumvertical" },
+  { "Hexagonal standard action bars", "skinBars", "barskin" },
+  { "HexHUD party frames", "partyFrames", "party" },
+  { "Minimap position", "minimapPlacement", "minimap" },
 }
 
 local fadeParts = {
-  { "Кнопки", "buttons" }, { "Портреты", "units" }, { "Миникарта", "minimap" },
-  { "Расходники", "consumables" }, { "Чат", "chat" }, { "Задания", "quests" },
-  { "Кнопки миникарты", "mapbuttons" },
+  { "Buttons", "buttons" }, { "Portraits", "units" }, { "Minimap", "minimap" },
+  { "Consumables", "consumables" }, { "Chat", "chat" }, { "Quests", "quests" },
+  { "Minimap buttons", "mapbuttons" },
 }
 
 local fadeConditions = {
-  { "Всегда", "always" }, { "При наведении", "hover" }, { "Когда есть цель", "target" },
-  { "Во время каста", "casting" }, { "При новом сообщении", "messages" },
-  { "В бою", "combat" }, { "Вне боя", "outofcombat" }, { "В группе", "party" }, { "В рейде", "raid" },
+  { "Always", "always" }, { "On mouseover", "hover" }, { "When targeting", "target" },
+  { "While casting", "casting" }, { "On new chat messages", "messages" },
+  { "In combat", "combat" }, { "Out of combat", "outofcombat" }, { "In a party", "party" }, { "In a raid", "raid" },
 }
 
 local panel, reload, reset, status
@@ -59,7 +60,7 @@ local function Command(command, value)
 end
 
 local function UpdateFooter()
-  local changed = false
+  local changed = ns.IsLanguageChangePending()
   for _, module in ipairs(modules) do
     local key = module[2]
     if ns.db[key] ~= loadedModules[key] then
@@ -70,11 +71,11 @@ local function UpdateFooter()
   local inCombat = InCombatLockdown()
   reload:SetEnabled(changed and not inCombat)
   reset:SetEnabled(not inCombat)
-  reset:SetText(confirmReset and "Подтвердить сброс" or "Сбросить настройки")
+  reset:SetText(confirmReset and T("Confirm reset") or T("Reset settings"))
   if confirmReset then
-    status:SetText("Повторное нажатие восстановит значения по умолчанию.")
+    status:SetText(T("Click again to restore the default settings."))
   elseif changed then
-    status:SetText(inCombat and "Перезагрузка доступна после боя." or "Для применения изменений нужна перезагрузка интерфейса.")
+    status:SetText(inCombat and T("You can reload the UI after combat.") or T("Reload the UI to apply your changes."))
   else
     status:SetText("")
   end
@@ -178,48 +179,50 @@ local function BuildGeneral(page)
     Slider(page, x, y, name, min, max, step, format, function() return ns.db[key] end,
       function(value) Command(command, value) end)
   end
-  Number(0, -6, "Масштаб HUD", "scale", "scale", 0.5, 2, 0.05, "%.2f")
-  Number(right, -6, "Масштаб информации о цели", "targetInfoScale", "infoscale", 0.6, 2, 0.05, "%.2f")
-  Cycle(page, 0, -55, "Тип геймпада", "glyphs", "glyphs",
-    { { "auto", "Авто" }, { "xbox", "Xbox" }, { "ps", "PlayStation" } })
-  Cycle(page, right, -55, "Значки кнопок геймпада", "glyphStyle", "icons",
-    { { "color", "Цветные" }, { "mono", "Одноцветные" }, { "small", "Маленькие" }, { "off", "Выключены" } })
+  Number(0, -6, T("HUD scale"), "scale", "scale", 0.5, 2, 0.05, "%.2f")
+  Number(right, -6, T("Target info scale"), "targetInfoScale", "infoscale", 0.6, 2, 0.05, "%.2f")
+  Cycle(page, 0, -55, T("Controller type"), "glyphs", "glyphs",
+    { { "auto", T("Auto") }, { "xbox", "Xbox" }, { "ps", "PlayStation" } })
+  Cycle(page, right, -55, T("Controller button icons"), "glyphStyle", "icons",
+    { { "color", T("Color") }, { "mono", T("Monochrome") }, { "small", T("Small") }, { "off", T("Off") } })
 
-  Check(page, 0, -106, "Разблокировать HUD для перемещения", function() return not ns.db.locked end,
+  Check(page, 0, -106, T("Unlock HUD to move it"), function() return not ns.db.locked end,
     function(checked)
       Command(checked and "unlock" or "lock")
       if checked then panel:Hide() end
     end)
-  Toggle(page, 0, -133, "Фон чата", "hideChatBg", "chatbg", nil, true)
-  Toggle(page, 0, -160, "Бинты на панели расходников", "consumBandages", "bandages")
-  Toggle(page, 0, -187, "Свитки на панели расходников", "consumScrolls", "scrolls")
-  Check(page, 0, -214, "Автопродажа серого хлама", function() return ns.db.autoSellJunk end,
+  Toggle(page, 0, -133, T("Chat background"), "hideChatBg", "chatbg", nil, true)
+  Toggle(page, 0, -160, T("Bandages in consumables strip"), "consumBandages", "bandages")
+  Toggle(page, 0, -187, T("Scrolls in consumables strip"), "consumScrolls", "scrolls")
+  Check(page, 0, -214, T("Auto-sell junk"), function() return ns.db.autoSellJunk end,
     function(checked) ns.db.autoSellJunk = checked end)
-  Cycle(page, 0, -244, "Расположение миникарты", "minimapPlacement", "minimap",
-    { { "center", "В центре HUD" }, { "corner", "HexHUD справа сверху" } })
-  Cycle(page, 0, -291, "Положение рамок игрока и цели", "unitPlacement", "unitposition",
-    { { "top", "Сверху" }, { "middle", "Посередине" }, { "bottom", "Снизу" } })
-  Toggle(page, right, -321, "Select открывает карту", "selectMap", "selectmap")
-  Check(page, right, -372, "Движок кнопок: панели по цели (бета)", function() return type(ns.db.engine) == "table" and ns.db.engine.enabled end,
+  Cycle(page, 0, -244, T("Minimap position"), "minimapPlacement", "minimap",
+    { { "center", T("HUD center") }, { "corner", T("Top-right corner") } })
+  Cycle(page, 0, -291, T("Player and target frame position"), "unitPlacement", "unitposition",
+    { { "top", T("Top") }, { "middle", T("Middle") }, { "bottom", T("Bottom") } })
+  Cycle(page, 0, -348, T("HexHUD language"), "language", "language",
+    { { "auto", T("Auto (game language)") }, { "en", "English" }, { "ru", "Русский" } })
+  Toggle(page, right, -321, T("Select opens the world map"), "selectMap", "selectmap")
+  Check(page, right, -372, T("Target-based button engine (beta)"), function() return type(ns.db.engine) == "table" and ns.db.engine.enabled end,
     function(checked) Command("engine", checked and "on" or "off") end)
 
-  Toggle(page, right, -106, "Скрыть штатную панель геймпада", "gamepadBar", "gamepadbar", "hide")
-  Toggle(page, right, -133, "Скрыть штатные рамки персонажей", "unitFrames", "frames", "hide")
-  Toggle(page, right, -160, "Скрыть штатную полосу каста", "castBar", "gamecast", "hide")
-  Toggle(page, right, -187, "Скрыть штатную полосу опыта", "xpBar", "xpbar", "hide")
-  Toggle(page, right, -214, "Полоски над чужими питомцами", "hideOtherPets", "otherpets", nil, true)
-  Toggle(page, right, -241, "Сузить полоску над своим питомцем", "petPlate", "petplate")
-  Number(right, -274, "Ширина полоски питомца", "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
+  Toggle(page, right, -106, T("Hide default gamepad bar"), "gamepadBar", "gamepadbar", "hide")
+  Toggle(page, right, -133, T("Hide default unit frames"), "unitFrames", "frames", "hide")
+  Toggle(page, right, -160, T("Hide default cast bar"), "castBar", "gamecast", "hide")
+  Toggle(page, right, -187, T("Hide default XP bar"), "xpBar", "xpbar", "hide")
+  Toggle(page, right, -214, T("Nameplates for other pets"), "hideOtherPets", "otherpets", nil, true)
+  Toggle(page, right, -241, T("Narrow your pet's nameplate"), "petPlate", "petplate")
+  Number(right, -274, T("Pet nameplate width"), "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
 end
 
 local function BuildModules(page)
-  local info = Text(page, "Изменения на этой вкладке вступят в силу после перезагрузки интерфейса.")
+  local info = Text(page, T("Reload the UI to apply changes on this tab."))
   info:SetPoint("TOPLEFT", 0, -6)
   for i, module in ipairs(modules) do
     local x = i <= 9 and 0 or 266
     local y = -35 - ((i - 1) % 9) * 30
     if module[2] ~= "minimapPlacement" then
-      Toggle(page, x, y, module[1], module[2], module[3])
+      Toggle(page, x, y, T(module[1]), module[2], module[3])
     end
   end
 end
@@ -255,17 +258,17 @@ local function BuildHoldButton(parent, partNames)
       ns.UpdateFade()
     end)
   end
-  AddChoice(1, nil, "Не назначена")
-  for i, choice in ipairs(ns.FADE_BUTTONS) do AddChoice(i + 1, choice[1], choice[2]) end
+  AddChoice(1, nil, T("Unassigned"))
+  for i, choice in ipairs(ns.FADE_BUTTONS) do AddChoice(i + 1, choice[1], T(choice[2])) end
   refreshers[#refreshers + 1] = function()
     menu:Hide()
     local cfg = ns.db.fadeCfg[fadeKey]
     local buttons = {}
-    if ns.FADE_BUTTON_NAMES[cfg.holdButton] then buttons[#buttons + 1] = ns.FADE_BUTTON_NAMES[cfg.holdButton] end
+    if ns.FADE_BUTTON_NAMES[cfg.holdButton] then buttons[#buttons + 1] = T(ns.FADE_BUTTON_NAMES[cfg.holdButton]) end
     if cfg.lb and cfg.holdButton ~= "PADLSHOULDER" then buttons[#buttons + 1] = "LB / L1" end
     if cfg.select and cfg.holdButton ~= "PADBACK" then buttons[#buttons + 1] = "Select" end
-    label:SetText("Кнопка показа · " .. partNames[fadeKey])
-    picker:SetText(#buttons > 0 and table.concat(buttons, " или ") or "Не назначена")
+    label:SetText(T("Show button · %s"):format(partNames[fadeKey]))
+    picker:SetText(#buttons > 0 and table.concat(buttons, T(" or ")) or T("Unassigned"))
   end
 end
 
@@ -277,9 +280,9 @@ local function BuildVisibility(page)
   end
   for i, part in ipairs(fadeParts) do
     local key = part[2]
-    partNames[key] = part[1]
+    partNames[key] = T(part[1])
     local mapButtons = key == "mapbuttons"
-    local button = Button(page, part[1], mapButtons and 145 or 82)
+    local button = Button(page, partNames[key], mapButtons and 145 or 82)
     if mapButtons then
       button:SetPoint("TOPLEFT", 0, -36)
     else
@@ -292,7 +295,7 @@ local function BuildVisibility(page)
     end)
     refreshers[#refreshers + 1] = function() button:SetEnabled(key ~= fadeKey) end
   end
-  Check(page, 160, -35, "Прозрачность как у миникарты", function() return ns.db.fadeCfg.mapbuttons.followMinimap end,
+  Check(page, 160, -35, T("Match minimap opacity"), function() return ns.db.fadeCfg.mapbuttons.followMinimap end,
     function(checked)
       ns.db.fadeCfg.mapbuttons.followMinimap = checked
       ns.UpdateFade()
@@ -303,23 +306,23 @@ local function BuildVisibility(page)
   refreshers[#refreshers + 1] = function()
     controls:SetShown(fadeKey ~= "mapbuttons" or not ns.db.fadeCfg.mapbuttons.followMinimap)
   end
-  local title = Text(controls, "Показывать при любом из выбранных условий", "GameFontNormal")
+  local title = Text(controls, T("Show when any selected condition is met"), "GameFontNormal")
   title:SetPoint("TOPLEFT", 0, -76)
   for i, condition in ipairs(fadeConditions) do
     local key = condition[2]
     local x = i <= 5 and 0 or 266
     local y = -94 - ((i - 1) % 5) * 27
-    Check(controls, x, y, condition[1], function() return ns.db.fadeCfg[fadeKey][key] end, function(checked)
+    Check(controls, x, y, T(condition[1]), function() return ns.db.fadeCfg[fadeKey][key] end, function(checked)
       ns.db.fadeCfg[fadeKey][key] = checked
       ns.UpdateFade()
     end, function() return key ~= "messages" or fadeKey == "chat" end)
   end
-  Slider(controls, 0, -235, "Непрозрачность при скрытии", 0, 1, 0.05, "%.2f",
+  Slider(controls, 0, -235, T("Opacity while hidden"), 0, 1, 0.05, "%.2f",
     function() return ns.db.fadeCfg[fadeKey].faded end, function(value)
       ns.db.fadeCfg[fadeKey].faded = value
       ns.UpdateFade()
     end)
-  Slider(controls, 266, -235, "Задержка скрытия (сек.)", 0, 60, 1, "%.0f",
+  Slider(controls, 266, -235, T("Hide delay (sec.)"), 0, 60, 1, "%.0f",
     function() return ns.db.fadeCfg[fadeKey].delay end, function(value)
       ns.db.fadeCfg[fadeKey].delay = value
       ns.UpdateFade()
@@ -376,7 +379,7 @@ local function CreateOptions()
   slider:SetObeyStepOnDrag(true)
   local scaleLabel = Text(panel, "")
   scaleLabel:SetPoint("RIGHT", slider, "LEFT", -8, 0)
-  local function ShowScale(v) scaleLabel:SetText(("Масштаб %d%%"):format(math.floor(v * 100 + 0.5))) end
+  local function ShowScale(v) scaleLabel:SetText(T("Scale %d%%"):format(math.floor(v * 100 + 0.5))) end
   slider:SetValue(Scale())
   ShowScale(Scale())
   slider:SetScript("OnValueChanged", function(_, v) ShowScale(v) end)
@@ -400,8 +403,8 @@ local function CreateOptions()
     ns.RefreshOptions()
   end
   for i, entry in ipairs({
-    { "Оформление", BuildGeneral }, { "Модули", BuildModules }, { "Видимость", BuildVisibility },
-    { "Бинды", function(page) if ns.BuildBindsPage then ns.BuildBindsPage(page) end end },
+    { T("General"), BuildGeneral }, { T("Modules"), BuildModules }, { T("Visibility"), BuildVisibility },
+    { T("Binds"), function(page) if ns.BuildBindsPage then ns.BuildBindsPage(page) end end },
   }) do
     local index = i
     local page = CreateFrame("Frame", nil, panel)
@@ -413,7 +416,7 @@ local function CreateOptions()
     tab:SetPoint("TOPLEFT", 18 + (i - 1) * 130, -44)
     tab:SetScript("OnClick", function(self)
       if self.locked then
-        if status then status:SetText("Вкладка «Бинды» работает с движком кнопок: включите его на вкладке «Оформление».") end
+        if status then status:SetText(T("Enable the button engine on the General tab to use Binds.")) end
         return
       end
       Select(index)
@@ -446,7 +449,7 @@ local function CreateOptions()
 
   status = Text(panel, "", "GameFontNormalSmall")
   status:SetPoint("BOTTOMLEFT", 20, 43)
-  reset = Button(panel, "Сбросить настройки", 180)
+  reset = Button(panel, T("Reset settings"), 180)
   reset:SetPoint("BOTTOMLEFT", 18, 12)
   reset:SetScript("OnClick", function()
     if InCombatLockdown() then return end
@@ -459,7 +462,7 @@ local function CreateOptions()
       UpdateFooter()
     end
   end)
-  reload = Button(panel, "Перезагрузить интерфейс", 192)
+  reload = Button(panel, T("Reload UI"), 192)
   reload:SetPoint("BOTTOMRIGHT", -18, 12)
   reload:SetScript("OnClick", function()
     if not InCombatLockdown() then ReloadUI() end
@@ -479,7 +482,7 @@ function ns.ToggleOptions()
   panel:SetShown(not panel:IsShown())
 end
 
--- /hexhud binds: the settings window on its "Бинды" tab
+-- /hexhud binds: the settings window on its Binds tab
 function ns.ToggleBinds()
   if not panel then CreateOptions() end
   ns.ShowOptionsTab(4)
@@ -577,7 +580,7 @@ function ns.InitOptions()
   button:SetScript("OnClick", function(_, mouseButton)
     if mouseButton == "RightButton" then
       if InCombatLockdown() then
-        ns.Print("Перезагрузка интерфейса доступна после боя.")
+        ns.Print(T("You can reload the UI after combat."))
       else
         ReloadUI()
       end
@@ -588,9 +591,9 @@ function ns.InitOptions()
   button:SetScript("OnEnter", function(self)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Настройки HexHUD")
-    GameTooltip:AddLine("ЛКМ — открыть настройки", 0.85, 0.88, 0.95)
-    GameTooltip:AddLine("ПКМ — перезагрузить интерфейс", 0.85, 0.88, 0.95)
+    GameTooltip:SetText(T("HexHUD settings"))
+    GameTooltip:AddLine(T("Left-click to open settings"), 0.85, 0.88, 0.95)
+    GameTooltip:AddLine(T("Right-click to reload the UI"), 0.85, 0.88, 0.95)
     GameTooltip:Show()
   end)
   button:SetScript("OnLeave", function()

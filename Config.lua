@@ -2,6 +2,7 @@
 -- in the SavedVariables file as HexHUDDB.dump, so it can be read after logging out).
 
 local ADDON, ns = ...
+local T = ns.Translate
 
 -- settings that only take effect after a /reload
 local RELOAD_TOGGLES = {
@@ -15,59 +16,62 @@ local CONSUM_TOGGLES = { bandages = "consumBandages", scrolls = "consumScrolls" 
 -- game frames that are made transparent (Hider.lua): immediate
 local HIDE_TOGGLES = { gamepadbar = "gamepadBar", frames = "unitFrames", gamecast = "castBar", xpbar = "xpBar" }
 
-local function onoff(v) return v and "|cff40ff40on|r" or "|cffff5050off|r" end
+local function onoff(v)
+  return v and "|cff40ff40" .. T("on") .. "|r" or "|cffff5050" .. T("off") .. "|r"
+end
 
 local function Help()
   local db = ns.db
-  ns.Print("commands:")
-  print("  /hexhud  - open the settings window")
-  print("  /hexhud unlock | lock  - move the HUD (now " .. (db.locked and "locked" or "unlocked") .. ")")
-  print("  /hexhud scale 0.5-2  - size (now " .. db.scale .. ")")
-  print("  /hexhud unitposition top | middle | bottom  - player and target frame placement")
-  print("  /hexhud glyphs auto | xbox | ps  - controller icons (now " .. db.glyphs .. ", detected " .. ns.GlyphSet() .. ")")
-  print("  /hexhud icons color | mono | small | off  - style of the controller icons (now " .. db.glyphStyle .. ")")
-  print("  /hexhud fade on|off | <0-1>  - fade out of combat, or the faded opacity")
-  print("  when each part shows (/hexhud show lists them):")
-  print("    /hexhud show <part> <conditions>  - e.g. /hexhud show chat lb hover messages, /hexhud show minimap always")
-  print("      parts: buttons units minimap mapbuttons consumables chat quests")
-  print("      conditions: always hover combat outofcombat party raid target casting lb select messages (or none)")
-  print("      controller: add one key such as PADRSHOULDER or PADLTRIGGER")
-  print("    /hexhud faded <part> 0-1  - opacity while hidden;  /hexhud delay <part> <seconds>  - stays up this long")
-  print("  /hexhud chatbg on|off  - background behind the chat windows (" .. onoff(not db.hideChatBg) .. ")")
-  print("  nameplates (outside dungeons; the game locks them inside):")
-  print("    /hexhud petplate on|off  - your pet's nameplate made narrower (" .. onoff(db.petPlate) .. ")")
-  print("    /hexhud petwidth 20-200  - its width (now " .. db.petPlateWidth .. ")")
-  print("    /hexhud otherpets on|off  - other players' pets' nameplates (" .. onoff(not db.hideOtherPets) .. ")")
-  print("  game frames made transparent (they keep working):")
-  print("    /hexhud gamepadbar on|off  - the game's gamepad bar (" .. onoff(db.hide.gamepadBar) .. ")")
-  print("    /hexhud frames on|off  - the game's player, target and pet frames (" .. onoff(db.hide.unitFrames) .. ")")
-  print("    /hexhud gamecast on|off  - the game's cast bar (" .. onoff(db.hide.castBar) .. ")")
-  print("    /hexhud xpbar on|off  - the XP bars at the bottom (" .. onoff(db.hide.xpBar) .. ")")
-  print("  parts of the HUD (/reload after changing):")
+  ns.Print(T("commands:"))
+  print(T("  /hexhud  - open the settings window"))
+  print(T("  /hexhud language auto | en | ru  - HexHUD language (/reload after changing)"))
+  print(T("  /hexhud unlock | lock  - move the HUD (now %s)"):format(db.locked and T("locked") or T("unlocked")))
+  print(T("  /hexhud scale 0.5-2  - size (now %s)"):format(db.scale))
+  print(T("  /hexhud unitposition top | middle | bottom  - player and target frame placement"))
+  print(T("  /hexhud glyphs auto | xbox | ps  - controller icons (now %s, detected %s)"):format(db.glyphs, ns.GlyphSet()))
+  print(T("  /hexhud icons color | mono | small | off  - style of the controller icons (now %s)"):format(db.glyphStyle))
+  print(T("  /hexhud fade on|off | <0-1>  - fade out of combat, or the faded opacity"))
+  print(T("  when each part shows (/hexhud show lists them):"))
+  print(T("    /hexhud show <part> <conditions>  - e.g. /hexhud show chat lb hover messages, /hexhud show minimap always"))
+  print(T("      parts: buttons units minimap mapbuttons consumables chat quests"))
+  print(T("      conditions: always hover combat outofcombat party raid target casting lb select messages (or none)"))
+  print(T("      controller: add one key such as PADRSHOULDER or PADLTRIGGER"))
+  print(T("    /hexhud faded <part> 0-1  - opacity while hidden;  /hexhud delay <part> <seconds>  - stays up this long"))
+  print(T("  /hexhud chatbg on|off  - background behind the chat windows (%s)"):format(onoff(not db.hideChatBg)))
+  print(T("  nameplates (outside dungeons; the game locks them inside):"))
+  print(T("    /hexhud petplate on|off  - your pet's nameplate made narrower (%s)"):format(onoff(db.petPlate)))
+  print(T("    /hexhud petwidth 20-200  - its width (now %s)"):format(db.petPlateWidth))
+  print(T("    /hexhud otherpets on|off  - other players' pets' nameplates (%s)"):format(onoff(not db.hideOtherPets)))
+  print(T("  game frames made transparent (they keep working):"))
+  print(T("    /hexhud gamepadbar on|off  - the game's gamepad bar (%s)"):format(onoff(db.hide.gamepadBar)))
+  print(T("    /hexhud frames on|off  - the game's player, target and pet frames (%s)"):format(onoff(db.hide.unitFrames)))
+  print(T("    /hexhud gamecast on|off  - the game's cast bar (%s)"):format(onoff(db.hide.castBar)))
+  print(T("    /hexhud xpbar on|off  - the XP bars at the bottom (%s)"):format(onoff(db.hide.xpBar)))
+  print(T("  parts of the HUD (/reload after changing):"))
   print("    units " .. onoff(db.units) .. ", tot " .. onoff(db.targetTarget)
     .. ", xp " .. onoff(db.xpRing) .. ", clock " .. onoff(db.clock) .. ", coords " .. onoff(db.coords)
     .. ", castbar " .. onoff(db.castBar) .. ", pet " .. onoff(db.pet) .. ", combo " .. onoff(db.comboPoints)
     .. ", tcast " .. onoff(db.targetCast) .. ", auras " .. onoff(db.targetAuras) .. ", mapicons " .. onoff(db.mapIcons)
     .. ", info " .. onoff(db.targetInfo) .. ", buffskin " .. onoff(db.skinBuffs) .. ", mapbuttontray " .. onoff(db.mapButtonTray)
     .. ", consumvertical " .. onoff(db.consumVertical) .. ", barskin " .. onoff(db.skinBars) .. ", party " .. onoff(db.partyFrames))
-  print("  /hexhud minimap center | corner  - position of the HexHUD minimap")
-  print("  /hexhud binds  - the binds window: every panel with its buttons, spells and macros to drag on")
-  print("  /hexhud engine on|off  - button engine: pages by target (1 none, 2 enemy, 3 friend), L2 / R2 layers (beta)")
-  print("  /hexhud selectmap on|off  - Select opens the world map (" .. onoff(db.selectMap) .. ")")
-  print("  /hexhud layersreset  - LB+LT / RB+RT buttons and consumables back to their default spots (for this layout)")
-  print("  /hexhud infoscale 0.6-2  - text size of the target info under the target portrait (now " .. db.targetInfoScale .. ")")
-  print("  consumables strip (" .. onoff(db.consumables) .. ", /hexhud consumables on|off and /reload):")
-  print("    /hexhud bandages on|off  - include bandages (" .. onoff(db.consumBandages) .. ")")
-  print("    /hexhud scrolls on|off  - include scrolls (" .. onoff(db.consumScrolls) .. ")")
-  print("    /hexhud consum  - list the bag items and which ones the strip shows")
-  print("  /hexhud dump  - report what HexHUD sees of the game's gamepad bar")
-  print("  /hexhud reset  - restore all defaults")
+  print(T("  /hexhud minimap center | corner  - position of the HexHUD minimap"))
+  print(T("  /hexhud binds  - open the Binds tab for assigning spells and macros to buttons"))
+  print(T("  /hexhud engine on|off  - button engine: pages by target (1 none, 2 enemy, 3 friend), L2 / R2 layers (beta)"))
+  print(T("  /hexhud selectmap on|off  - Select opens the world map (%s)"):format(onoff(db.selectMap)))
+  print(T("  /hexhud layersreset  - LB+LT / RB+RT buttons and consumables back to their default spots (for this layout)"))
+  print(T("  /hexhud infoscale 0.6-2  - text size of the target info under the target portrait (now %s)"):format(db.targetInfoScale))
+  print(T("  consumables strip (%s, /hexhud consumables on|off and /reload):"):format(onoff(db.consumables)))
+  print(T("    /hexhud bandages on|off  - include bandages (%s)"):format(onoff(db.consumBandages)))
+  print(T("    /hexhud scrolls on|off  - include scrolls (%s)"):format(onoff(db.consumScrolls)))
+  print(T("    /hexhud consum  - list the bag items and which ones the strip shows"))
+  print(T("  /hexhud dump  - report what HexHUD sees of the game's gamepad bar"))
+  print(T("  /hexhud reset  - restore all defaults"))
 end
 
 -- ---------- when each part shows ----------
 
 local function ShowConditions()
-  ns.Print("when each part shows (conditions; opacity while hidden; seconds it stays up):")
+  ns.Print(T("when each part shows (conditions; opacity while hidden; seconds it stays up):"))
   for _, el in ipairs(ns.FADE_ELEMENTS) do
     local cfg = ns.db.fadeCfg[el.key]
     if cfg then
@@ -83,15 +87,15 @@ end
 -- /hexhud show <part> <conditions...>: exactly the listed conditions are switched on
 local function SetConditions(part, words)
   local cfg = ns.db.fadeCfg[part]
-  if not cfg then return ns.Print("unknown part: " .. tostring(part)) end
+  if not cfg then return ns.Print(T("Unknown part: %s"):format(tostring(part))) end
   local valid = {}
   for _, c in ipairs(ns.FADE_CONDITIONS) do valid[c] = true end
   local holdButton
   for _, w in ipairs(words) do
     if w ~= "none" and not valid[w] then
       local button = w:upper()
-      if not ns.FADE_BUTTON_NAMES[button] then return ns.Print("unknown condition: " .. w) end
-      if holdButton and holdButton ~= button then return ns.Print("choose one controller button") end
+      if not ns.FADE_BUTTON_NAMES[button] then return ns.Print(T("Unknown condition: %s"):format(w)) end
+      if holdButton and holdButton ~= button then return ns.Print(T("Choose one controller button.")) end
       holdButton = button
     end
   end
@@ -164,7 +168,7 @@ local function Dump()
   add("Minimap parent: " .. Name(Minimap and Minimap:GetParent()))
   for _, line in ipairs(lines) do print("  " .. line) end
   ns.db.dump = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
-  ns.Print("saved in the SavedVariables file too (HexHUDDB.dump) after you log out.")
+  ns.Print(T("The report is also saved as HexHUDDB.dump in SavedVariables after you log out."))
 end
 
 -- When the game blocks HexHUD, its popup does not say what was blocked: print the function and the HexHUD line
@@ -172,7 +176,7 @@ end
 for _, e in ipairs({ "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED" }) do
   ns.On(e, function(event, addon, func)
     if addon ~= ADDON then return end
-    ns.Print(("|cffff5555%s|r: %s%s"):format(event, tostring(func), InCombatLockdown() and " (in combat)" or ""))
+    ns.Print(("|cffff5555%s|r: %s%s"):format(event, tostring(func), InCombatLockdown() and T(" (in combat)") or ""))
     for line in (debugstack(2, 30, 0) or ""):gmatch("[^\n]+") do
       if line:find("AddOns/HexHUD/") and not line:find("Config.lua") and not line:find("Core.lua") then
         print("    " .. line:gsub("^.-AddOns/HexHUD/", ""))
@@ -190,6 +194,9 @@ function ns.RunConfigCommand(msg, quiet)
 
   if cmd == "" and ns.ToggleOptions then
     ns.ToggleOptions()
+  elseif cmd == "language" and (a == "auto" or a == "en" or a == "ru") then
+    db.language = a
+    if not quiet and ns.IsLanguageChangePending() then ns.Print(T("Enter /reload to apply this.")) end
   elseif cmd == "unlock" or cmd == "lock" then
     ns.SetLocked(cmd == "lock")
   elseif cmd == "scale" and tonumber(a) then
@@ -217,7 +224,7 @@ function ns.RunConfigCommand(msg, quiet)
     ShowConditions()
   elseif (cmd == "petplate" or cmd == "otherpets") and (a == "on" or a == "off") then
     if cmd == "petplate" then db.petPlate = (a == "on") else db.hideOtherPets = (a == "off") end
-    if ns.RefreshNameplates then ns.RefreshNameplates() elseif not quiet then ns.Print("/reload to apply this.") end
+    if ns.RefreshNameplates then ns.RefreshNameplates() elseif not quiet then ns.Print(T("Enter /reload to apply this.")) end
   elseif cmd == "petwidth" and tonumber(a) then
     db.petPlateWidth = math.max(20, math.min(200, math.floor(tonumber(a) + 0.5)))
     if ns.RefreshNameplates then ns.RefreshNameplates() end
@@ -227,7 +234,7 @@ function ns.RunConfigCommand(msg, quiet)
   elseif CONSUM_TOGGLES[cmd] and (a == "on" or a == "off") then
     db[CONSUM_TOGGLES[cmd]] = (a == "on")
     if not quiet and InCombatLockdown() then
-      ns.Print("applied when combat ends.")
+      ns.Print(T("This change will apply after combat."))
     end
     if ns.RefreshConsumables then ns.RefreshConsumables() end
   elseif cmd == "consum" then
@@ -259,12 +266,12 @@ function ns.RunConfigCommand(msg, quiet)
     if ns.ToggleBinds then ns.ToggleBinds() end
   elseif cmd == "engine" then
     if a == "on" or a == "off" then
-      if InCombatLockdown() then return ns.Print("not in combat.") end
+      if InCombatLockdown() then return ns.Print(T("Unavailable in combat.")) end
       if type(db.engine) ~= "table" then db.engine = {} end
       db.engine.enabled = (a == "on")
       if ns.ApplyEngine then ns.ApplyEngine() end
       if ns.UpdateAllButtons then ns.UpdateAllButtons() end
-      if not quiet then ns.Print("button engine " .. a .. ".") end
+      if not quiet then ns.Print(T("Button engine: %s"):format(T(a))) end
     else
       ns.Print("/hexhud engine on|off")
     end
@@ -272,15 +279,15 @@ function ns.RunConfigCommand(msg, quiet)
     db.selectMap = (a == "on")
     if ns.ApplySelectMap then ns.ApplySelectMap() end
   elseif cmd == "layersreset" then
-    if InCombatLockdown() then return ns.Print("not in combat.") end
+    if InCombatLockdown() then return ns.Print(T("Unavailable in combat.")) end
     if ns.ResetLayersPos then ns.ResetLayersPos() end
     if ns.ResetConsumablesPos then ns.ResetConsumablesPos() end
   elseif cmd == "minimap" and (a == "center" or a == "corner" or a == "on" or a == "off") then
     db.minimapPlacement = (a == "corner" or a == "off") and "corner" or "center"
-    if not quiet then ns.Print("/reload to apply this.") end
+    if not quiet then ns.Print(T("Enter /reload to apply this.")) end
   elseif RELOAD_TOGGLES[cmd] and (a == "on" or a == "off") then
     db[RELOAD_TOGGLES[cmd]] = (a == "on")
-    if not quiet then ns.Print("/reload to apply this.") end
+    if not quiet then ns.Print(T("Enter /reload to apply this.")) end
   elseif cmd == "dump" then
     Dump()
   elseif cmd == "reset" then
@@ -294,7 +301,7 @@ function ns.RunConfigCommand(msg, quiet)
     if ns.RefreshNameplates then ns.RefreshNameplates() end
     if ns.RefreshConsumables then ns.RefreshConsumables() end
     if _G.HexHUDTargetInfo then _G.HexHUDTargetInfo:SetScale(db.targetInfoScale) end
-    if not quiet then ns.Print("defaults restored; /reload for the parts of the HUD.") end
+    if not quiet then ns.Print(T("Defaults restored. Enter /reload to refresh the HUD modules.")) end
   else
     Help()
   end

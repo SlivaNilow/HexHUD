@@ -8,6 +8,7 @@
 -- Out of combat only (action slots cannot change in combat).
 
 local _, ns = ...
+local T = ns.Translate
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local GOLD = { 1, 0.77, 0.3 }
@@ -19,17 +20,17 @@ local PickupAction = _G.PickupAction or CAB.PickupAction
 local PlaceAction = _G.PlaceAction or CAB.PutActionInSlot
 
 local TABS = {
-  { set = "none", title = "Без цели", color = 1 },
-  { set = "enemy", title = "Враг", color = "hostile" },
-  { set = "friend", title = "Союзник", color = "friendly" },
+  { set = "none", title = "No target", color = 1 },
+  { set = "enemy", title = "Enemy", color = "hostile" },
+  { set = "friend", title = "Friendly", color = "friendly" },
 }
 local ROWS = {
-  { layer = "base", title = "База", desc = "без триггеров", color = 1 },
-  { layer = "L", title = "L2", desc = "зажат левый триггер", color = 2 },
-  { layer = "R", title = "R2", desc = "зажат правый триггер", color = 3 },
-  { layer = "LR", title = "L2+R2", desc = "зажаты оба триггера", color = 4 },
+  { layer = "base", title = "Base", desc = "no triggers held", color = 1 },
+  { layer = "L", title = "L2", desc = "left trigger held", color = 2 },
+  { layer = "R", title = "R2", desc = "right trigger held", color = 3 },
+  { layer = "LR", title = "L2+R2", desc = "both triggers held", color = 4 },
 }
-local KEY_NAMES = { "влево", "вверх", "вправо", "вниз", "X", "Y", "B", "A" }
+local KEY_NAMES = { "Left", "Up", "Right", "Down", "X", "Y", "B", "A" }
 
 local window, status, listChild, tabNote
 local slotButtons, tabButtons, listRows = {}, {}, {}
@@ -52,7 +53,7 @@ end
 
 local function CanEdit()
   if InCombatLockdown() then
-    Say("В бою бинды менять нельзя.", 1, 0.4, 0.3)
+    Say(T("You can't change binds in combat."), 1, 0.4, 0.3)
     return false
   end
   return true
@@ -88,6 +89,10 @@ end
 
 -- ---------- the buttons of a panel ----------
 
+local function SlotName(b)
+  return T(b.row.title) .. " · " .. b.key
+end
+
 local function Where(b)
   return TABS[currentTab].set, b.row.layer, b.index
 end
@@ -97,7 +102,7 @@ local function UpdateSlot(b)
   local special = ns.EngineSpecialOf and ns.EngineSpecialOf(set, layer, i)
   local slot = ns.EngineSlotOf and ns.EngineSlotOf(set, layer, i) or 0
   b.special, b.slot = special, slot
-  b.label:SetText(special and ns.ENGINE_SPECIAL_NAMES[special] or "")
+  b.label:SetText(special and T(ns.ENGINE_SPECIAL_NAMES[special]) or "")
   b.icon:Hide()
   if special then
     if SetIconFrom(b.icon, SpecialIcon(special)) then b.icon:Show() end
@@ -121,7 +126,7 @@ local function RefreshTab()
   local inUse = ns.EngineSetInUse and ns.EngineSetInUse(set) or set
   if inUse ~= set then
     for _, t in ipairs(TABS) do
-      if t.set == inUse then tabNote:SetText("Здесь пусто: пока работает вкладка «" .. t.title .. "».") end
+      if t.set == inUse then tabNote:SetText(T("This panel is empty. Using \"%s\" for now."):format(T(t.title))) end
     end
   else
     tabNote:SetText("")
@@ -133,10 +138,10 @@ local function PlaceOn(b)
   local set, layer, i = Where(b)
   if not GetCursorInfo() then return end
   local slot = ns.EngineSlotForSpell(set, layer, i)
-  if not slot or slot == 0 then ClearCursor() Say("Эта кнопка недоступна.", 1, 0.4, 0.3) return end
+  if not slot or slot == 0 then ClearCursor() Say(T("This button is unavailable."), 1, 0.4, 0.3) return end
   PlaceAction(slot)
   ClearCursor()
-  Say(b.row.title .. " · " .. b.key .. " назначена.")
+  Say(T("%s assigned."):format(SlotName(b)))
   Changed()
   RefreshTab()
 end
@@ -150,7 +155,7 @@ local function Clear(b)
     PickupAction(b.slot)
     ClearCursor()
   end
-  Say(b.row.title .. " · " .. b.key .. " очищена.")
+  Say(T("%s cleared."):format(SlotName(b)))
   Changed()
   RefreshTab()
 end
@@ -166,9 +171,9 @@ local function ShowMenu(b)
     menu:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
     local entries = {}
     for _, special in ipairs(ns.ENGINE_SPECIALS) do
-      entries[#entries + 1] = { text = ns.ENGINE_SPECIAL_NAMES[special], special = special }
+      entries[#entries + 1] = { text = T(ns.ENGINE_SPECIAL_NAMES[special]), special = special }
     end
-    entries[#entries + 1] = { text = "Очистить", clear = true }
+    entries[#entries + 1] = { text = T("Clear"), clear = true }
     for n, e in ipairs(entries) do
       local item = CreateFrame("Button", nil, menu)
       item:SetSize(130, 22)
@@ -187,7 +192,7 @@ local function ShowMenu(b)
         if e.clear then return Clear(target) end
         local set, layer, index = Where(target)
         ns.EngineSetSpecial(set, layer, index, e.special)
-        Say(target.row.title .. " · " .. target.key .. ": " .. e.text .. ".")
+        Say(("%s: %s."):format(SlotName(target), e.text))
         Changed()
         RefreshTab()
       end)
@@ -229,7 +234,7 @@ local function CreateSlot(parent, row, i)
   b:SetBackdropColor(0.05, 0.06, 0.09, 0.95)
   local c = ns.LAYER_COLORS[row.color] or GOLD
   b:SetBackdropBorderColor(c[1], c[2], c[3], 0.8)
-  b.row, b.index, b.key = row, i, KEY_NAMES[i]
+  b.row, b.index, b.key = row, i, T(KEY_NAMES[i])
   b.navRightClick = true -- gamepad X clears it (Nav.lua)
   b.icon = b:CreateTexture(nil, "ARTWORK")
   b.icon:SetPoint("TOPLEFT", 2, -2)
@@ -260,13 +265,13 @@ local function CreateSlot(parent, row, i)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     if self.special then
-      GameTooltip:SetText(self.row.title .. " · " .. self.key)
-      GameTooltip:AddLine("Действие игры: " .. ns.ENGINE_SPECIAL_NAMES[self.special], 1, 1, 1)
+      GameTooltip:SetText(SlotName(self))
+      GameTooltip:AddLine(T("Game action: %s"):format(T(ns.ENGINE_SPECIAL_NAMES[self.special])), 1, 1, 1)
     elseif self.slot and self.slot > 0 and HasAction(self.slot) then
       GameTooltip:SetAction(self.slot)
     else
-      GameTooltip:SetText(self.row.title .. " · " .. self.key)
-      GameTooltip:AddLine("Пусто: перетащите сюда заклинание или выберите действие слева.", 1, 1, 1, true)
+      GameTooltip:SetText(SlotName(self))
+      GameTooltip:AddLine(T("Empty. Drag a spell here or pick an action on the left."), 1, 1, 1, true)
     end
     GameTooltip:Show()
   end)
@@ -366,7 +371,7 @@ local function RefreshList()
         if self.entry.header or not CanEdit() then return end
         ClearCursor()
         self.entry.pickup()
-        Say("«" .. self.entry.name .. "» на курсоре: щёлкните по кнопке справа.")
+        Say(T("\"%s\" is on the cursor. Click a button on the right."):format(self.entry.name))
       end
       r:SetScript("OnClick", Take)
       r:SetScript("OnDragStart", Take)
@@ -420,7 +425,7 @@ local function Button(parent, label, width)
   return b
 end
 
--- The binds content lives on the settings window's "Бинды" tab (Options.lua): one window, one gamepad
+-- The binds content lives on the settings window's Binds tab (Options.lua): one window, one gamepad
 -- navigation. Its coordinates are those of the former 700 x 560 window, placed so its rows sit under the tabs.
 local function Create(parent)
   window = CreateFrame("Frame", "HexHUDBinds", parent)
@@ -428,9 +433,9 @@ local function Create(parent)
   window:SetPoint("TOPLEFT", parent, "TOPLEFT", -6, 36)
 
   -- left: spells / macros
-  local spellsTab = Button(window, "Заклинания", 98)
+  local spellsTab = Button(window, T("Spells"), 98)
   spellsTab:SetPoint("TOPLEFT", 14, -42)
-  local macrosTab = Button(window, "Макросы", 98)
+  local macrosTab = Button(window, T("Macros"), 98)
   macrosTab:SetPoint("LEFT", spellsTab, "RIGHT", 4, 0)
   spellsTab:SetScript("OnClick", function() listMode = "spells"; RefreshList() end)
   macrosTab:SetScript("OnClick", function() listMode = "macros"; RefreshList() end)
@@ -439,7 +444,7 @@ local function Create(parent)
   top:SetPoint("TOPLEFT", 12, -70)
   local topLabel = Text(top, 11)
   topLabel:SetPoint("LEFT", top, "RIGHT", 2, 0)
-  topLabel:SetText("Только высший ранг")
+  topLabel:SetText(T("Highest rank only"))
   top:SetChecked(TopRankOnly())
   top:SetScript("OnClick", function(self)
     ns.db.bindsTopRank = self:GetChecked() and true or false
@@ -461,14 +466,14 @@ local function Create(parent)
   help:SetJustifyH("LEFT")
   help:SetSpacing(2)
   help:SetTextColor(0.75, 0.77, 0.82)
-  help:SetText("Перетащите заклинание или макрос (из списка или из книги заклинаний игры) на кнопку.\n"
-    .. "Клик по кнопке — меню: прыжок, взаимодействие, отмена, меню цели или очистить.\n"
-    .. "Правый клик — очистить. Перетащите заклинание с кнопки, чтобы снять его.")
+  help:SetText(T("Drag a spell or macro from the list or spellbook onto a button.") .. "\n"
+    .. T("Click a button for Jump, Interact, Cancel, Target Menu or Clear.") .. "\n"
+    .. T("Right-click to clear a button. Drag a spell off a button to remove it."))
 
   -- right: tabs and the four panels
   local x0 = 250
   for i, tab in ipairs(TABS) do
-    local t = Button(window, tab.title, 130)
+    local t = Button(window, T(tab.title), 130)
     t:SetPoint("TOPLEFT", x0 + (i - 1) * 136, -42)
     t:SetScript("OnClick", function() currentTab = i; RefreshTab() end)
     tabButtons[i] = t
@@ -482,11 +487,11 @@ local function Create(parent)
     local c = ns.LAYER_COLORS[row.color] or GOLD
     local t = Text(window, 13)
     t:SetPoint("TOPLEFT", x0, y)
-    t:SetText(row.title)
+    t:SetText(T(row.title))
     t:SetTextColor(c[1], c[2], c[3])
     local d = Text(window, 10)
     d:SetPoint("LEFT", t, "RIGHT", 8, 0)
-    d:SetText(row.desc)
+    d:SetText(T(row.desc))
     d:SetTextColor(0.6, 0.62, 0.68)
     for i = 1, 8 do
       local b = CreateSlot(window, row, i)
@@ -514,7 +519,7 @@ local function Create(parent)
   window:RegisterEvent("SPELLS_CHANGED")
 end
 
--- built into the settings window's "Бинды" tab
+-- built into the settings window's Binds tab
 function ns.BuildBindsPage(page)
   if not window then Create(page) end
 end

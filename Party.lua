@@ -6,6 +6,7 @@
 -- Drag the column while the HUD is unlocked. /hexhud party on|off, then /reload.
 
 local _, ns = ...
+local T = ns.Translate
 local root = ns.root
 
 local N = 4
@@ -151,9 +152,9 @@ local function UpdateMember(m)
   local connected = UnitIsConnected(unit)
   local dead = UnitIsDeadOrGhost(unit)
   if not connected then
-    m.hpText:SetText(PLAYER_OFFLINE or "Offline")
+    m.hpText:SetText(T("Offline"))
   elseif dead then
-    m.hpText:SetText(DEAD or "Dead")
+    m.hpText:SetText(T("Dead"))
   else
     pcall(function()
       local max = UnitHealthMax(unit)
@@ -221,7 +222,7 @@ local function CreateHandle()
   local text = handle:CreateFontString(nil, "OVERLAY")
   text:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
   text:SetPoint("TOP", handle, "BOTTOM", 0, -2)
-  text:SetText("Party")
+  text:SetText(T("Party"))
   local drag
   handle:SetScript("OnMouseDown", function()
     if InCombatLockdown() then return end

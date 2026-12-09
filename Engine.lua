@@ -19,6 +19,7 @@
 -- binding screen is open. LB / RB, and the pet and stance wheels on LB+LT / RB+RT, stay the game's.
 
 local _, ns = ...
+local T = ns.Translate
 
 local KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" } -- ns.SLOTS order
 local SETS = { none = 1, enemy = 2, friend = 3 }      -- set -> page of the game's gamepad bar
@@ -30,7 +31,7 @@ local CONDITION = "[vehicleui][overridebar][possessbar][petbattle] game; [@targe
 -- the game's standard actions; the top bar's face buttons do them (X interact, Y menu, B back, A jump)
 local SPECIALS = { "jump", "interact", "cancel", "menu" }
 local SPECIAL_FACE = { interact = 5, menu = 6, cancel = 7, jump = 8 }  -- ns.SLOTS index of that game button
-local SPECIAL_NAMES = { jump = "Прыжок", interact = "Взаимод.", cancel = "Отмена", menu = "Меню цели" }
+local SPECIAL_NAMES = { jump = "Jump", interact = "Interact", cancel = "Cancel", menu = "Target menu" }
 local BASE_DEFAULT = { [5] = "interact", [6] = "menu", [7] = "cancel", [8] = "jump" }
 -- HexHUD's own slots for the base layer's X / Y / B / A (action bars 6 and 7)
 local POOL_FIRST, POOL_LAST = 145, 168
@@ -148,7 +149,7 @@ function ns.EngineSlotForSpell(set, layer, i)
   local slot = SlotOf(set, layer, i)
   if (not slot or slot == 0) and layer == "base" and i > 4 then
     slot = FreeSlot()
-    if not slot then ns.Print("no free action slot left (" .. POOL_FIRST .. "-" .. POOL_LAST .. ").") return end
+    if not slot then ns.Print(T("No free action slot left (%d–%d)."):format(POOL_FIRST, POOL_LAST)) return end
     e.own[key] = e.own[key] or {}
     e.own[key][i] = slot
   end
@@ -282,7 +283,7 @@ function ns.ApplyEngine()
   local on = type(ns.db.engine) == "table" and ns.db.engine.enabled
   if not on and not header then return end
   if on and not Create() then
-    ns.Print("the button engine could not start (the game's gamepad bar is missing).")
+    ns.Print(T("The button engine could not start because the game's gamepad bar is missing."))
     return
   end
   Read()
