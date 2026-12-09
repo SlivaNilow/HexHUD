@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3
+
+- Moved the language selector next to the HexHUD title, above the tabs. It is available on every settings tab.
+
 ## 1.1.2
 
 - Added English and Russian localization for HexHUD settings, tooltips and command help.

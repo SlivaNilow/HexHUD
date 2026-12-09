@@ -152,11 +152,8 @@ local function Slider(parent, x, y, name, min, max, step, format, read, write)
   end
 end
 
-local function Cycle(parent, x, y, name, key, command, choices)
-  local label = Text(parent, name)
-  label:SetPoint("TOPLEFT", x, y)
-  local button = Button(parent, "", 220)
-  button:SetPoint("TOPLEFT", x, y - 18)
+local function CycleButton(parent, width, key, command, choices)
+  local button = Button(parent, "", width)
   local function Current()
     for i, choice in ipairs(choices) do
       if ns.db[key] == choice[1] then return i end
@@ -171,6 +168,14 @@ local function Cycle(parent, x, y, name, key, command, choices)
   refreshers[#refreshers + 1] = function()
     button:SetText(choices[Current()][2] .. "   ›")
   end
+  return button
+end
+
+local function Cycle(parent, x, y, name, key, command, choices)
+  local label = Text(parent, name)
+  label:SetPoint("TOPLEFT", x, y)
+  local button = CycleButton(parent, 220, key, command, choices)
+  button:SetPoint("TOPLEFT", x, y - 18)
 end
 
 local function BuildGeneral(page)
@@ -200,8 +205,6 @@ local function BuildGeneral(page)
     { { "center", T("HUD center") }, { "corner", T("Top-right corner") } })
   Cycle(page, 0, -291, T("Player and target frame position"), "unitPlacement", "unitposition",
     { { "top", T("Top") }, { "middle", T("Middle") }, { "bottom", T("Bottom") } })
-  Cycle(page, 0, -348, T("HexHUD language"), "language", "language",
-    { { "auto", T("Auto (game language)") }, { "en", "English" }, { "ru", "Русский" } })
   Toggle(page, right, -321, T("Select opens the world map"), "selectMap", "selectmap")
   Check(page, right, -372, T("Target-based button engine (beta)"), function() return type(ns.db.engine) == "table" and ns.db.engine.enabled end,
     function(checked) Command("engine", checked and "on" or "off") end)
@@ -354,6 +357,12 @@ local function CreateOptions()
   header:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
   local title = Text(header, "HexHUD", "GameFontNormalLarge")
   title:SetPoint("TOPLEFT", 18, -16)
+  local languageLabel = Text(header, T("Language"))
+  languageLabel:SetPoint("LEFT", title, "RIGHT", 16, 0)
+  local languageButton = CycleButton(header, 152, "language", "language",
+    { { "auto", T("Auto (game language)") }, { "en", "English" }, { "ru", "Русский" } })
+  languageButton:SetPoint("LEFT", languageLabel, "RIGHT", 6, 0)
+
   local close = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -3, -3)
   close:SetScript("OnClick", function() panel:Hide() end)
