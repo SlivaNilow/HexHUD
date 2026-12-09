@@ -1,2 +1,3 @@
-- Fixed "ADDON_ACTION_BLOCKED: Frame:Show()" errors from the party frames when someone joined, left or
-  went offline during combat.
+- Added English and Russian localization for HexHUD settings, tooltips and command help.
+- Choose your language under General → HexHUD language. Auto uses Russian on Russian clients and English
+  on other clients. Reload the UI to apply the change.

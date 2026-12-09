@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+- Added English and Russian localization for HexHUD settings, tooltips and command help.
+- Choose your language under General → HexHUD language. Auto uses Russian on Russian clients and English
+  on other clients. Reload the UI to apply the change.
+
 ## 1.1.1
 
 - Fixed "ADDON_ACTION_BLOCKED: Frame:Show()" errors from the party frames when someone joined, left or
