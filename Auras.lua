@@ -208,6 +208,14 @@ local function InitTargetInfo()
     bar:Hide()
   end
 
+  -- fades with the player and target frames (it sits on UIParent, not in them); its hover area is the target
+  -- frame's, which the block already has, so the mouse over the panel itself does not show the block
+  local fadeAlpha = 1
+  ns.FadeRegister("units", tip, function(alpha)
+    fadeAlpha = alpha
+    tip:SetAlpha(alpha)
+  end, target:GetParent())
+
   local function GamepadUI()
     local ok, active = pcall(function() return InputUtil.IsGamepadUIEnabled() end)
     return ok and active and true or false
@@ -224,6 +232,8 @@ local function InitTargetInfo()
     tip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", gap, 0)
     tip:SetUnit(UNIT)
     tip:Show()
+    -- the fade only sets alpha when it changes; the tooltip widget may reset it when it is filled and shown
+    tip:SetAlpha(fadeAlpha)
     local right, width, screenRight = anchor:GetRight(), tip:GetWidth(), UIParent:GetRight()
     if not (issecretvalue and (issecretvalue(right) or issecretvalue(width) or issecretvalue(screenRight)))
       and right and width and screenRight

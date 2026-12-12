@@ -639,6 +639,7 @@ end
 local function SetupNameplates()
   local narrowed = {} -- plate -> its unit frame, narrowed by HexHUD
   local hidden, hiddenUnits = {}, {} -- plate -> saved appearance, unit token -> plate
+  local retry -- a plate could not be changed in combat: all plates are redone when it ends
 
   local function Usable(uf)
     return type(uf) == "table" and uf.SetPoint and not (uf.IsForbidden and uf:IsForbidden())
@@ -648,10 +649,18 @@ local function SetupNameplates()
   local function Restore(plate)
     local uf = narrowed[plate]
     if uf then
-      narrowed[plate] = nil
-      if Usable(uf) then
+      if plate.UnitFrame ~= uf then
+        -- the game took the unit frame back into its pool (that clears its anchors) or gave the plate
+        -- another one, which it lays out itself: anchoring the old frame to this plate would misplace it
+        narrowed[plate] = nil
+      elseif Usable(uf) then
         uf:ClearAllPoints()
         uf:SetAllPoints(plate)
+        narrowed[plate] = nil
+      elseif InCombatLockdown() then
+        retry = true -- the record stays until the width can be put back
+      else
+        narrowed[plate] = nil
       end
     end
     local saved = hidden[plate]
@@ -666,7 +675,10 @@ local function SetupNameplates()
 
   local function Narrow(plate)
     local uf = plate.UnitFrame
-    if not Usable(uf) then return end
+    if not Usable(uf) then
+      if InCombatLockdown() then retry = true end
+      return
+    end
     uf:ClearAllPoints()
     uf:SetPoint("TOP", plate, "TOP")
     uf:SetPoint("BOTTOM", plate, "BOTTOM")
@@ -718,6 +730,11 @@ local function SetupNameplates()
   ns.On("NAME_PLATE_UNIT_ADDED", function(_, unit) OnAdded(unit) end)
   ns.On("NAME_PLATE_UNIT_REMOVED", function(_, unit) OnRemoved(unit) end)
   ns.On("UNIT_PET", function(_, owner) if owner == "player" then ns.RefreshNameplates() end end)
+  ns.On("PLAYER_REGEN_ENABLED", function()
+    if not retry then return end
+    retry = nil
+    ns.RefreshNameplates()
+  end)
   ns.RefreshNameplates()
 end
 

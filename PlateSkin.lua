@@ -114,6 +114,11 @@ local function QuestMob(unit)
   return UnitIsQuestBoss and UnitIsQuestBoss(unit) and true or false
 end
 
+local function RefreshQuest(unit, overlay)
+  local ok, quest = pcall(QuestMob, unit)
+  overlay.quest:SetShown(ok and quest and true or false)
+end
+
 local function RefreshTarget(unit, overlay)
   local ok, selected, focused = pcall(function()
     return UnitIsUnit(unit, "target") and true or false, UnitIsUnit(unit, "focus") and true or false
@@ -149,8 +154,7 @@ local function Add(unit)
   overlay.unit = unit
   StyleHealth(overlay.bar, true)
   RefreshTarget(unit, overlay)
-  local ok, quest = pcall(QuestMob, unit)
-  overlay.quest:SetShown(ok and quest and true or false)
+  RefreshQuest(unit, overlay)
   overlay:Show()
   return true
 end
@@ -199,7 +203,18 @@ function ns.InitPlateSkin()
   end
   ns.On("PLAYER_TARGET_CHANGED", RefreshSelection)
   ns.On("PLAYER_FOCUS_CHANGED", RefreshSelection)
-  ns.On("QUEST_LOG_UPDATE", ns.RefreshPlateSkin)
+  -- the quest log updates in bursts, and each quest mark reads the unit's tooltip: one pass after the burst,
+  -- quest marks only
+  local questsQueued
+  local function RefreshQuests()
+    questsQueued = nil
+    for unit, overlay in pairs(visible) do RefreshQuest(unit, overlay) end
+  end
+  ns.On("QUEST_LOG_UPDATE", function()
+    if questsQueued then return end
+    questsQueued = true
+    C_Timer.After(0.2, RefreshQuests)
+  end)
   ns.On("PLAYER_ENTERING_WORLD", ns.RefreshPlateSkin)
   ns.On("ADDON_LOADED", function(_, name)
     if name == "EllesmereUINameplates" then ns.RefreshPlateSkin() end

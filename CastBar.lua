@@ -73,41 +73,6 @@ local function StyleCastBar(bar, target, boss)
   ApplyArtwork()
 end
 
-local function AlignBossCastBar(frame, bar)
-  local content = frame.TargetFrameContent
-  local main = content and content.TargetFrameContentMain
-  local healthContainer = main and main.HealthBarsContainer
-  local health = healthContainer and healthContainer.HealthBar
-  if not health then return end
-  local power = main.ManaBar
-
-  local function Align()
-    if InCombatLockdown() and bar:IsProtected() then return end
-    local width = health:GetWidth() * health:GetEffectiveScale() / bar:GetEffectiveScale()
-    if width > 0 and math.abs(bar:GetWidth() - width) > 0.01 then bar:SetWidth(width) end
-    local point, relative, relativePoint, x, y = "RIGHT", health, "LEFT", -6, 0
-    if not bar.castBarOnSide then
-      local bottom = power and power:IsShown() and power or health
-      point, relative, relativePoint, x, y = "TOPRIGHT", bottom, "BOTTOMRIGHT", 0, -3
-    end
-    local oldPoint, oldRelative, oldRelativePoint, oldX, oldY = bar:GetPoint(1)
-    if oldPoint == point and oldRelative == relative and oldRelativePoint == relativePoint
-      and oldX == x and oldY == y and bar:GetNumPoints() == 1 then return end
-    bar:ClearAllPoints()
-    bar:SetPoint(point, relative, relativePoint, x, y)
-  end
-
-  if bar.AdjustPosition then hooksecurefunc(bar, "AdjustPosition", Align) end
-  bar:HookScript("OnShow", Align)
-  health:HookScript("OnSizeChanged", Align)
-  if power then
-    power:HookScript("OnShow", Align)
-    power:HookScript("OnHide", Align)
-  end
-  ns.On("PLAYER_REGEN_ENABLED", Align)
-  Align()
-end
-
 function ns.InitCastBar()
   if ns.db.castBar then
     StyleCastBar(PlayerCastingBarFrame)
@@ -116,13 +81,10 @@ function ns.InitCastBar()
   if ns.db.units and ns.db.targetCast then
     StyleCastBar(TargetFrame and TargetFrame.spellbar or TargetFrameSpellBar, true)
     StyleCastBar(FocusFrame and FocusFrame.spellbar or FocusFrameSpellBar, true)
+    -- boss cast bars stay where the game puts them (owner's decision): only HexHUD's look
     local container = BossTargetFrameContainer
     for _, frame in ipairs(container and container.BossTargetFrames or {}) do
-      local bar = frame.spellbar
-      if bar then
-        StyleCastBar(bar, true, true)
-        AlignBossCastBar(frame, bar)
-      end
+      StyleCastBar(frame.spellbar, true, true)
     end
   end
 end
