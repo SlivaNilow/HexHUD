@@ -63,9 +63,8 @@ ns.defaults = {
   consumBandages = false, -- ... with bandages
   consumScrolls = false,  -- ... with scrolls
   autoSellJunk = false,  -- sell poor-quality vendor trash when opening a merchant
-  bindsScale = 1.15,
   optionsScale = 1,     -- size of the settings window (/hexhud)
-  bindsTopRank = true,  -- the binds window lists only the highest rank of each spell    -- size of the binds window (/hexhud binds)
+  bindsTopRank = true,  -- the binds window lists only the highest rank of each spell
   selectMap = true,     -- Select opens / closes the world map while no other window is open
   partyFrames = true,   -- party frames in HexHUD's look (when the game's party frames are not raid-style)
   skinBars = true,      -- hexagon look for the standard action bars when the Gamepad UI is off
@@ -152,11 +151,6 @@ local function merge(dst, src)
     end
   end
   return dst
-end
-
-function ns.ResetDB()
-  wipe(ns.db)
-  merge(ns.db, ns.defaults)
 end
 
 function ns.IsGamepadUIMode()
@@ -533,6 +527,7 @@ ns.On("ADDON_LOADED", function(_, name)
   db.minimapShape = nil
   db.hideGamepadShoulders = nil
   db.skinCooldowns = nil
+  db.bindsScale = nil
   if type(db.fadeCfg) == "table" then db.fadeCfg.mapbuttons = nil end
   if db.visibilityPart == "mapbuttons" then db.visibilityPart = "minimap" end
   merge(db, ns.defaults)

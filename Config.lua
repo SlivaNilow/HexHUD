@@ -210,8 +210,9 @@ local function Help()
   if ns.BuildGlowOptions then print("  /hexhud glow  - open the resource glow editor") end
   print("  /hexhud glow <spellID> <count|off> [combo|mana|rage|focus|energy|shards|holy]")
   print("  /hexhud targetauras all|debuffs|mine")
-  print("  /hexhud auradebug  - подсветка заклинаний в последнем бою")
-  print("  /hexhud unlock | lock  - move the HUD (now " .. (db.locked and "locked" or "unlocked") .. ")")
+  if ns.PrintAuraCombat then print("  /hexhud auradebug  - подсветка заклинаний в последнем бою") end
+  print("  /hexhud unlock | lock  - move the HUD while HexHUD gamepad panels are on (now "
+    .. (db.locked and "locked" or "unlocked") .. ")")
   print("  /hexhud scale 0.5-2  - size (now " .. db.scale .. ")")
   print("  /hexhud unitposition top | middle | bottom  - HexHUD layout")
   print("  /hexhud fade on|off | <0-1>  - fade out of combat, or the faded opacity")
@@ -246,7 +247,6 @@ local function Help()
   print("    /hexhud scrolls on|off  - include scrolls (" .. onoff(db.consumScrolls) .. ")")
   print("    /hexhud consum  - list the bag items and which ones the strip shows")
   print("  /hexhud dump  - report what HexHUD sees of the game's gamepad bar")
-  print("  /hexhud reset  - restore all defaults")
 end
 
 -- ---------- when each part shows ----------
@@ -387,6 +387,10 @@ function ns.RunConfigCommand(msg, quiet)
   if cmd == "" and ns.ToggleOptions then
     ns.ToggleOptions()
   elseif cmd == "unlock" or cmd == "lock" then
+    -- owner's decision: the HUD moves only with HexHUD's gamepad panels on (ns.SetLocked keeps it locked)
+    if cmd == "unlock" and not (type(db.engine) == "table" and db.engine.enabled) then
+      return ns.Print(ns.OptionsText("Включите «Панели HexHUD по цели» во вкладке «Бинды», чтобы перемещать HUD."))
+    end
     ns.SetLocked(cmd == "lock")
   elseif cmd == "scale" and tonumber(a) then
     db.scale = math.max(0.5, math.min(2, tonumber(a)))
@@ -402,7 +406,7 @@ function ns.RunConfigCommand(msg, quiet)
     for i = 3, #words do if words[i] ~= "" then conds[#conds + 1] = words[i] end end
     SetConditions(part, conds)
   elseif (cmd == "faded" or cmd == "delay") and a and db.fadeCfg[a] then
-    local value = tonumber(select(3, strsplit(" ", strtrim(msg or ""):lower())))
+    local value = tonumber((select(3, strsplit(" ", strtrim(msg or ""):lower()))))
     if not value then return Help() end
     if cmd == "faded" then
       db.fadeCfg[a].faded = math.max(0, math.min(1, value))
@@ -486,28 +490,10 @@ function ns.RunConfigCommand(msg, quiet)
   elseif RELOAD_TOGGLES[cmd] and (a == "on" or a == "off") then
     db[RELOAD_TOGGLES[cmd]] = (a == "on")
     if not quiet then ns.Print("/reload to apply this.") end
-  elseif cmd == "auradebug" then
+  elseif cmd == "auradebug" and ns.PrintAuraCombat then
     ns.PrintAuraCombat()
   elseif cmd == "dump" then
     Dump()
-  elseif cmd == "reset" then
-    ns.ResetDB()
-    if ns.ApplyGamepadPanelLayout then ns.ApplyGamepadPanelLayout() end
-    ns.RefreshMinimapButtonPositions()
-    ns.ApplyPosition()
-    ns.ApplyUnitPlacement(true)
-    ns.SetLocked(true)
-    if ns.ApplyDesktopBars then ns.ApplyDesktopBars() end
-    if ns.RefreshConsumablePlacement then ns.RefreshConsumablePlacement() end
-    if ns.ApplyGamepadScale then ns.ApplyGamepadScale() end
-    if ns.ApplyGamepadBorderColor then ns.ApplyGamepadBorderColor() end
-    ns.ApplyHider()
-    ns.ApplyChatBg()
-    if ns.RefreshPlateSkin then ns.RefreshPlateSkin() end
-    if ns.RefreshNameplates then ns.RefreshNameplates() end
-    if _G.HexHUDTargetInfo then _G.HexHUDTargetInfo:SetScale(db.targetInfoScale) end
-    if not quiet then ns.Print("defaults restored; /reload for the parts of the HUD.") end
-    if ns.RefreshTargetInfo then ns.RefreshTargetInfo() end
   else
     Help()
   end

@@ -31,10 +31,10 @@ local fadeConditions = {
   { "В бою", "combat" }, { "Вне боя", "outofcombat" }, { "В группе", "party" }, { "В рейде", "raid" },
 }
 
-local panel, reload, reset, status, profileDeletePrompt
+local panel, reload, status, profileDeletePrompt, holdButtonMenu
 local loadedModules = {}
 local refreshers = {}
-local refreshing, confirmReset
+local refreshing
 local fadeKey = "units"
 
 local function Text(parent, value, style)
@@ -66,11 +66,7 @@ local function UpdateFooter()
   end
   local inCombat = InCombatLockdown()
   reload:SetEnabled(changed and not inCombat)
-  reset:SetEnabled(not inCombat)
-  reset:SetText(T(confirmReset and "Подтвердить сброс" or "Сбросить настройки"))
-  if confirmReset then
-    status:SetText(T("Повторное нажатие восстановит значения по умолчанию."))
-  elseif changed then
+  if changed then
     if inCombat then
       status:SetText(T("Перезагрузка доступна после боя."))
     else
@@ -98,7 +94,6 @@ local function Check(parent, x, y, name, read, write, available)
   local label = Text(check, name)
   label:SetPoint("LEFT", check, "RIGHT", 4, 0)
   check:SetScript("OnClick", function(self)
-    confirmReset = nil
     write(self:GetChecked() and true or false)
     ns.RefreshOptions()
   end)
@@ -141,7 +136,6 @@ local function Slider(parent, x, y, name, min, max, step, format, read, write)
   slider:SetScript("OnValueChanged", function(_, amount)
     value:SetFormattedText(format, amount)
     if not refreshing then
-      confirmReset = nil
       write(amount)
       UpdateFooter()
     end
@@ -195,11 +189,6 @@ local function BuildDesktop(page)
       function() return Config().rules[key] or 0 end,
       function(value) Config().rules[key] = value ~= 0 and value or nil; Apply() end)
   end
-
-  Check(page, 0, -137, "Оформление неймплейтов HexHUD", function() return ns.db.plateSkin end,
-    function(value) ns.db.plateSkin = value; ns.RefreshPlateSkin() end)
-  Check(page, 0, -163, "Стиль окна Esc, меню и сумок", function() return ns.db.styleDesktopChrome end,
-    function(value) ns.db.styleDesktopChrome = value; ns.RefreshDesktopChrome() end)
 end
 
 local function BuildGeneral(page)
@@ -232,35 +221,39 @@ local function BuildGeneral(page)
     function(checked) ns.db.autoSellJunk = checked end)
 
   Section(right, -5, "Неймплейты")
-  Check(page, right, -24, "Скрыть полоски над чужими\nпитомцами и спутниками",
+  Check(page, right, -24, "Оформление неймплейтов HexHUD", function() return ns.db.plateSkin end,
+    function(value) ns.db.plateSkin = value; ns.RefreshPlateSkin() end)
+  Check(page, right, -51, "Скрыть полоски над чужими\nпитомцами и спутниками",
     function() return ns.db.hideOtherPets end,
     function(checked) Command("otherpets", checked and "off" or "on") end)
-  Toggle(page, right, -51, "Сузить полоску над своим питомцем", "petPlate", "petplate")
-  Number(right, -85, "Ширина полоски питомца", "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
+  Toggle(page, right, -78, "Сузить полоску над своим питомцем", "petPlate", "petplate")
+  Number(right, -112, "Ширина полоски питомца", "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
 
-  Section(right, -130, "Миникарта")
-  ModuleRows(right, -150, { "xpRing", "mapButtonTray" })
+  Section(right, -157, "Миникарта")
+  ModuleRows(right, -177, { "xpRing", "mapButtonTray" })
   if ns.isRetail then
-    ModuleRows(right, -204, { "coords" })
+    ModuleRows(right, -231, { "coords" })
   else
-    Toggle(page, right, -204, "Select открывает карту", "selectMap", "selectmap")
+    Toggle(page, right, -231, "Select открывает карту", "selectMap", "selectmap")
   end
 
-  Section(right, -247, "Интерфейс")
-  ModuleRows(right, -267, { "skinBars" })
-  Toggle(page, right, -294, "Фон чата", "hideChatBg", "chatbg", nil, true)
-  Toggle(page, right, -321, "Скрыть полосы опыта и репутации", "xpBar", "xpbar", "hide")
-  Check(page, right, -347, "Иконки трекера в сотах", function() return ns.db.skinCooldownIcons end,
+  Section(right, -274, "Интерфейс")
+  ModuleRows(right, -294, { "skinBars" })
+  Toggle(page, right, -321, "Фон чата", "hideChatBg", "chatbg", nil, true)
+  Toggle(page, right, -348, "Скрыть полосы опыта и репутации", "xpBar", "xpbar", "hide")
+  Check(page, right, -374, "Иконки трекера в сотах", function() return ns.db.skinCooldownIcons end,
     function(value)
       ns.db.skinCooldownIcons = value
       ns.RefreshCooldownSkin()
     end)
+  Check(page, right, -401, "Стиль окна Esc, меню и сумок", function() return ns.db.styleDesktopChrome end,
+    function(value) ns.db.styleDesktopChrome = value; ns.RefreshDesktopChrome() end)
   if ns.PrintAuraCombat then
-    Section(right, -378, "Диагностика эффектов")
-    Check(page, right, -396, "Отчёт после боя", function() return ns.db.auraAutoReport end,
+    Section(right, -432, "Диагностика эффектов")
+    Check(page, right, -450, "Отчёт после боя", function() return ns.db.auraAutoReport end,
       function(checked) ns.db.auraAutoReport = checked end)
     local report = Button(page, "Отчёт за последний бой", 205)
-    report:SetPoint("TOPLEFT", right, -426)
+    report:SetPoint("TOPLEFT", right, -480)
     report:SetScript("OnClick", function() ns.PrintAuraCombat() end)
   end
 end
@@ -552,6 +545,7 @@ local function BuildHoldButton(parent, partNames)
   menu:SetBackdropColor(0.06, 0.07, 0.10, 1)
   menu:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
   menu:Hide()
+  holdButtonMenu = menu
   picker:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
   parent:HookScript("OnHide", function() menu:Hide() end)
 
@@ -563,7 +557,6 @@ local function BuildHoldButton(parent, partNames)
       local cfg = ns.db.fadeCfg[fadeKey]
       cfg.holdButton = key
       cfg.lb, cfg.select = false, false
-      confirmReset = nil
       ns.RefreshOptions()
       ns.UpdateFade()
     end)
@@ -595,7 +588,6 @@ local function BuildVisibility(page)
     local button = Button(page, part[1], 99)
     button:SetPoint("TOPLEFT", (offset % 4) * 105, -6 - math.floor(offset / 4) * 30)
     button:SetScript("OnClick", function()
-      confirmReset = nil
       ns.db.visibilityPart = key
       ns.RefreshOptions()
     end)
@@ -665,7 +657,6 @@ local function CreateOptions()
   end
   languageButton:SetScript("OnClick", function()
     ns.db.optionsLanguage = languages[LanguageIndex() % #languages + 1][1]
-    confirmReset = nil
     ns.RefreshOptions()
   end)
   refreshers[#refreshers + 1] = function()
@@ -675,7 +666,17 @@ local function CreateOptions()
   -- window size (db.optionsScale), applied when the slider is let go (the window would slide away under the
   -- mouse while dragging); above the header strip like the binds button
   local function Scale() return math.min(2, math.max(0.8, tonumber(ns.db.optionsScale) or 1)) end
-  panel:SetScale(Scale())
+  -- the scale on screen is kept down so the current tab fits the screen's height with a small margin; the saved
+  -- size stays as the player chose it
+  local function ApplyScale()
+    local height = panel:GetHeight()
+    local fit = height > 0 and UIParent:GetHeight() * 0.95 / height or Scale()
+    panel:SetScale(math.min(Scale(), fit))
+  end
+  ApplyScale()
+  for _, event in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
+    ns.On(event, function() C_Timer.After(0, ApplyScale) end)
+  end
   local slider = CreateFrame("Slider", nil, panel, "BackdropTemplate")
   slider:SetOrientation("HORIZONTAL")
   slider:SetSize(90, 10)
@@ -700,7 +701,7 @@ local function CreateOptions()
   slider:SetScript("OnMouseUp", function(self)
     local v = math.floor(self:GetValue() * 20 + 0.5) / 20
     ns.db.optionsScale = v
-    panel:SetScale(v)
+    ApplyScale()
   end)
 
   local tabs, pages = {}, {}
@@ -720,8 +721,9 @@ local function CreateOptions()
       local enabled = CustomGamepadPanelsEnabled()
       panel:SetSize(enabled and 740 or 556, enabled and 705 or 240)
     elseif selected == DESKTOP_TAB then panel:SetSize(570, 675)
-    elseif selected == 1 then panel:SetSize(556, 580)
+    elseif selected == 1 then panel:SetSize(556, 634)
     else panel:SetSize(556, 540) end
+    ApplyScale()
     local visibleCount = 0
     for i = 1, #tabs do
       if TabVisible(i) then visibleCount = visibleCount + 1 end
@@ -743,7 +745,6 @@ local function CreateOptions()
   end
   local function Select(index)
     selected = index
-    confirmReset = nil
     RefreshTabs()
     ns.RefreshOptions()
   end
@@ -760,7 +761,8 @@ local function CreateOptions()
     local page = CreateFrame("Frame", nil, panel)
     page:SetPoint("TOPLEFT", 20, -78)
     page:SetPoint("BOTTOMRIGHT", -20, 50)
-    entry[2](page)
+    -- a tab that fails to build reports its error; the other tabs, the footer and the gamepad keys still work
+    xpcall(entry[2], geterrorhandler(), page)
     pages[i] = page
     local tab = Button(panel, entry[1], 100)
     tab:SetScript("OnClick", function() Select(index) end)
@@ -785,6 +787,7 @@ local function CreateOptions()
   refreshers[#refreshers + 1] = RefreshTabs
   panel.navMenu = function()
     if profileDeletePrompt and profileDeletePrompt:IsVisible() then return profileDeletePrompt end
+    if holdButtonMenu and holdButtonMenu:IsVisible() then return holdButtonMenu end
     return ns.BindsMenu and ns.BindsMenu()
   end
   ns.ShowOptionsTab = function(index)
@@ -794,19 +797,6 @@ local function CreateOptions()
 
   status = Text(panel, "", "GameFontNormalSmall")
   status:SetPoint("BOTTOMLEFT", 20, 43)
-  reset = Button(panel, "Сбросить настройки", 180)
-  reset:SetPoint("BOTTOMLEFT", 18, 12)
-  reset:SetScript("OnClick", function()
-    if InCombatLockdown() then return end
-    if confirmReset then
-      confirmReset = nil
-      Command("reset")
-      ns.RefreshOptions()
-    else
-      confirmReset = true
-      UpdateFooter()
-    end
-  end)
   reload = Button(panel, "Перезагрузить интерфейс", 192)
   reload:SetPoint("BOTTOMRIGHT", -18, 12)
   reload:SetScript("OnClick", function()
@@ -825,7 +815,6 @@ local function CreateOptions()
   end)
   panel:SetScript("OnHide", function()
     panel:StopMovingOrSizing()
-    confirmReset = nil
     if not ns.isRetail and ns.ApplyGamepadPanelLayout then C_Timer.After(0, ns.ApplyGamepadPanelLayout) end
   end)
   -- after the window's own show / hide scripts, which would replace its hooks (Nav.lua)
