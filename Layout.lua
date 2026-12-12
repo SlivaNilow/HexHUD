@@ -115,8 +115,13 @@ function ns.OnUnitPlacement(handler)
   handler(placement, layout.mainY)
 end
 
+local refreshPending
 function ns.ApplyUnitPlacement(refresh)
-  if InCombatLockdown() then return end
+  if InCombatLockdown() then
+    if refresh == true then refreshPending = true end
+    return
+  end
+  if refreshPending then refresh, refreshPending = true, nil end
   local mode = nativePlacement or ns.db.unitPlacement
   if not layouts[mode] then mode = "top" end
   if mode == placement and refresh ~= true then return end

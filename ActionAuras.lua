@@ -179,24 +179,6 @@ local function ReadCatalog()
   end
 end
 
--- ComboGlow mirrors the running duration object handed to a native Cooldown. The
--- numeric getters on that same widget need not expose its remaining time to Lua.
-local observedClocks = setmetatable({}, { __mode = "k" })
-local function ObserveClock(frame)
-  local cd = frame.Cooldown
-  if not cd or observedClocks[cd] or not cd.SetCooldownFromDurationObject then return end
-  local clock = {}
-  observedClocks[cd] = clock
-  local function Clear() clock.duration = nil end
-  for _, method in ipairs({ "Clear", "SetCooldown", "SetCooldownDuration", "SetCooldownFromExpirationTime", "SetCooldownUNIX" }) do
-    if cd[method] and not pcall(hooksecurefunc, cd, method, Clear) then return end
-  end
-  pcall(hooksecurefunc, cd, "SetCooldownFromDurationObject", function(_, duration)
-    clock.duration = Plain(duration) and duration or nil
-    clock.cooldownID = frame:GetCooldownID()
-  end)
-end
-
 local function ReadNativeItems()
   wipe(nativeItems)
   for i, name in ipairs(ns.COOLDOWN_VIEWERS) do
@@ -205,7 +187,6 @@ local function ReadNativeItems()
       for frame in viewer.itemFramePool:EnumerateActive() do
         local info = frame.GetCooldownInfo and frame:GetCooldownInfo()
         if info and info.spellID then
-          ObserveClock(frame)
           local item = { frame = frame, auraOnly = i <= 2, cooldownID = info.cooldownID }
           local function Index(key)
             local items = nativeItems[key] or {}
@@ -488,12 +469,6 @@ local function ReadAuraClock(match)
   -- Cooldown widgets in the spell viewers can also show the spell's cooldown.
   local frame = AuraClockFrame(match)
   local cd = frame and frame.Cooldown
-  local observed = cd and observedClocks[cd]
-  if observed and observed.cooldownID == frame:GetCooldownID() then
-    clock, source = ClockFromDuration(observed.duration, "trackerDuration")
-    if clock then return clock, source end
-  end
-
   local restricted = false
   if frame and frame.GetCooldownValues then
     local ok, expires, duration = pcall(frame.GetCooldownValues, frame)
@@ -627,7 +602,6 @@ local stateLabels = { aura = "эффект прочитан", viewerAura = "эф
   noTarget = "нет подходящей цели" }
 local timeLabels = { duration = "таймер ауры", auraTime = "время ауры", viewerTime = "время эффекта из трекера",
   trackerRadial = "рамка по кругу от полосы Blizzard", trackerMasked = "рамка по заполнению полосы Blizzard",
-  trackerDuration = "рамка по объекту таймера Blizzard",
   trackerText = "отсчёт с виджета Blizzard",
   iconTime = "таймер иконки", barTime = "таймер полосы", permanent = "без срока",
   noInstance = "нет доступного ID экземпляра", noDuration = "клиент не дал таймер экземпляра",

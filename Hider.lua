@@ -8,37 +8,98 @@
 
 local _, ns = ...
 
-local entries = {}   -- { name = global frame name, enabled = function() -> bool }
+local entries = {}   -- { name = global frame name, enabled = function() -> bool, mouse = function(frame) -> frames }
 local active = {}    -- frames transparent right now
 local touched = {}   -- frames HexHUD ever made transparent (to restore)
+local mouseOff = {}  -- frame -> its mouse state before HexHUD turned it off (to restore)
+local mousePending   -- a mouse change asked for in combat, made when it ends
 
--- name: global name of a game frame; enabled: function telling whether it should be transparent now.
-function ns.HideRegister(name, enabled)
-  entries[#entries + 1] = { name = name, enabled = enabled }
+-- name: global name of a game frame; enabled: function telling whether it should be transparent now;
+-- mouse: optional function returning the frames that actually take the mouse (default: the frame itself).
+function ns.HideRegister(name, enabled, mouse)
+  entries[#entries + 1] = { name = name, enabled = enabled, mouse = mouse }
 end
 
 local function DB() return ns.db and ns.db.hide or {} end
 
--- XP bars: the modern manager, and the older names in case this client still uses them (missing ones are skipped)
-for _, name in ipairs({ "StatusTrackingBarManager", "MainMenuExpBar", "MainMenuBarMaxLevelBar", "ReputationWatchBar" }) do
-  ns.HideRegister(name, function() return DB().xpBar end)
+-- The manager and its containers take no mouse: the bars inside do (each shows its tooltip), and so do the
+-- tick buttons on some of them (XP: rested tick, artifact). The containers' Edit Mode selection is left alone.
+local function StatusBarMouseFrames(manager)
+  local frames = {}
+  for _, container in ipairs(manager.barContainers or {}) do
+    for _, bar in pairs(container.bars or {}) do
+      frames[#frames + 1] = bar
+      if bar.ExhaustionTick then frames[#frames + 1] = bar.ExhaustionTick end
+      if bar.Tick then frames[#frames + 1] = bar.Tick end
+    end
+  end
+  return frames
 end
 
--- Recomputes which frames are transparent; frames that no longer should be get their alpha back.
+-- XP bars: the modern manager, and the older names in case this client still uses them (missing ones are skipped)
+for _, name in ipairs({ "StatusTrackingBarManager", "MainMenuExpBar", "MainMenuBarMaxLevelBar", "ReputationWatchBar" }) do
+  ns.HideRegister(name, function() return DB().xpBar end, name == "StatusTrackingBarManager" and StatusBarMouseFrames or nil)
+end
+
+local function Forbidden(f) return f.IsForbidden and f:IsForbidden() end
+
+local function ReadMouse(f)
+  return { enabled = f:IsMouseEnabled(), click = f.IsMouseClickEnabled and f:IsMouseClickEnabled(),
+    motion = f.IsMouseMotionEnabled and f:IsMouseMotionEnabled() }
+end
+
+local function WriteMouse(f, state)
+  if state.click ~= nil and state.motion ~= nil and f.SetMouseClickEnabled and f.SetMouseMotionEnabled then
+    f:SetMouseClickEnabled(state.click)
+    f:SetMouseMotionEnabled(state.motion)
+  else
+    f:EnableMouse(state.enabled)
+  end
+end
+
+-- A transparent frame must not take the mouse (the invisible XP bar showed its tooltip over an empty place).
+-- Only out of combat: a change asked for in combat waits for its end and then follows the settings of that moment.
+local function ApplyMouse(want)
+  if InCombatLockdown() then
+    mousePending = true
+    return
+  end
+  mousePending = nil
+  for f, state in pairs(mouseOff) do
+    if not want[f] then
+      mouseOff[f] = nil
+      if not Forbidden(f) then WriteMouse(f, state) end
+    end
+  end
+  for f in pairs(want) do
+    if not mouseOff[f] and f.EnableMouse and f.IsMouseEnabled and not Forbidden(f) then
+      local state = ReadMouse(f)
+      if state.enabled or state.click or state.motion then
+        mouseOff[f] = state
+        f:EnableMouse(false)
+      end
+    end
+  end
+end
+
+-- Recomputes which frames are transparent; frames that no longer should be get their alpha and mouse back.
 function ns.ApplyHider()
   wipe(active)
+  local mouse = {}
   for _, e in ipairs(entries) do
     local f = _G[e.name]
     if type(f) == "table" and f.SetAlpha and not (f.IsForbidden and f:IsForbidden()) then
       if e.enabled() then
         active[#active + 1] = f
         touched[f] = true
+        for _, m in ipairs(e.mouse and e.mouse(f) or { f }) do mouse[m] = true end
       elseif touched[f] then
         touched[f] = nil
         f:SetAlpha(1)
       end
     end
   end
+  ApplyMouse(mouse)
 end
 
 local enforcer = CreateFrame("Frame")
@@ -247,6 +308,9 @@ function ns.InitHider()
   -- some of these frames are created later (load-on-demand UI, connecting a controller)
   ns.On("PLAYER_ENTERING_WORLD", ns.ApplyHider)
   C_Timer.After(3, ns.ApplyHider)
+  ns.On("PLAYER_REGEN_ENABLED", function()
+    if mousePending then ns.ApplyHider() end
+  end)
   InitChatAndQuests()
   ns.FadeForce("actionbars", ns.IsLayoutEditing)
   ns.FadeForce("buffs", ns.IsLayoutEditing)

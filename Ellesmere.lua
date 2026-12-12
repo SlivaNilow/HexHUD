@@ -36,8 +36,10 @@ function ns.AttachEllesmereChat()
       local cf = _G["ChatFrame" .. i]
       if cf then
         local data = internals.CFD(cf)
-        Add(data.bg)
-        if i == 1 then Add(data.sidebar) end
+        if type(data) == "table" then
+          Add(data.bg)
+          if i == 1 then Add(data.sidebar) end
+        end
       end
     end
     Add(module._chatTabStrip)

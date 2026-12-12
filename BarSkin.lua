@@ -69,11 +69,21 @@ local function SkinButton(b)
   over:SetFrameLevel(b:GetFrameLevel() + 3)
   over:EnableMouse(false)
   ns.Tex(over, "ARTWORK", "hex_sheenv", size, size, 1, 1, 1, 0.14)
-  ns.Tex(over, "OVERLAY", size < 34 and "hex_border_sv" or "hex_borderv", size, size, GOLD[1], GOLD[2], GOLD[3], 0.9)
+  local border = ns.Tex(over, "OVERLAY", size < 34 and "hex_border_sv" or "hex_borderv", size, size, GOLD[1], GOLD[2], GOLD[3], 0.9)
   -- keybinding and count text stay readable above our border
   for _, key in ipairs({ "HotKey", "Count", "Name" }) do
     local fs = b[key]
     if fs and fs.SetDrawLayer then fs:SetParent(over) end
+  end
+  -- The game's square Border marks an equipped item: it stays transparent, and our border takes the colour
+  -- the game gives it while it is shown (post-hooks only, the button's own update path is left alone).
+  local equipped = b.Border
+  if equipped and equipped.Show and equipped.Hide and equipped.GetVertexColor then
+    local function Equipped() border:SetVertexColor(equipped:GetVertexColor()) end
+    local function Normal() border:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.9) end
+    hooksecurefunc(equipped, "Show", Equipped)
+    hooksecurefunc(equipped, "Hide", Normal)
+    if equipped:IsShown() then Equipped() end
   end
   skinned[b] = true
 end
