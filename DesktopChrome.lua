@@ -1,6 +1,7 @@
--- Styling for native menu buttons, bag controls and status displays.
+-- Styling for micro menu and bag controls and status displays. The game menu (Esc / Start) is left alone
+-- (owner's decision): code in it ran inside a window the Gamepad UI drives.
 local _, ns = ...
-local menuSkin, controlSkin, stripSkin, cooldownSkin = {}, {}, {}, {}
+local controlSkin, stripSkin, cooldownSkin = {}, {}, {}
 local progressSkin, progressFrames = {}, {}
 local swingFrames = {}
 local personalResourceArt = {}
@@ -148,35 +149,6 @@ local function UpdateProgressSkin()
   end
 end
 
-local function MenuButton(button, on)
-  local style = menuSkin[button]
-  if not style then
-    if not on then return end
-    local bg = button:CreateTexture(nil, "BACKGROUND")
-    bg:SetPoint("TOPLEFT", button, "TOPLEFT", 2, -2)
-    bg:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
-    bg:SetColorTexture(0.055, 0.066, 0.09, 0.96)
-    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetAllPoints(bg)
-    highlight:SetColorTexture(1, 0.78, 0.36, 0.22)
-    style = { bg = bg, highlight = highlight, hidden = {} }
-    menuSkin[button] = style
-  end
-  style.bg:SetShown(on)
-  style.highlight:SetShown(on)
-  if not on then RestoreArt(style.hidden); return end
-  SuppressArt(style.hidden, button:GetNormalTexture())
-  SuppressArt(style.hidden, button:GetPushedTexture())
-  SuppressArt(style.hidden, button:GetDisabledTexture())
-  SuppressArt(style.hidden, button:GetHighlightTexture())
-  -- Some menu templates split button art into regions without a parent key.
-  for _, region in ipairs({ button:GetRegions() }) do
-    if region ~= style.bg and region ~= style.highlight and region:IsObjectType("Texture") then
-      SuppressArt(style.hidden, region)
-    end
-  end
-end
-
 local MICRO_BUTTONS = { "CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "QuestLogMicroButton",
   "SocialsMicroButton", "GuildMicroButton", "MainMenuMicroButton", "HelpMicroButton", "LFDMicroButton",
   "CollectionsMicroButton", "AchievementMicroButton", "WorldMapMicroButton", "ProfessionMicroButton",
@@ -272,19 +244,6 @@ local function UpdateControls()
   end
 end
 
-local function UpdateMenu(frame)
-  local skin = _G.EllesmereUI
-  local ellesmereOwnsMenu = skin and skin.GameMenuWindowStyle and skin.GameMenuWindowStyle() == "eui"
-  if not ns.db.styleDesktopChrome or ellesmereOwnsMenu then
-    for button in pairs(menuSkin) do MenuButton(button, false) end
-    return
-  end
-  if frame.buttonPool then
-    for button in frame.buttonPool:EnumerateActive() do MenuButton(button, true) end
-  end
-  if _G.HexHUD_GameMenuButton then MenuButton(_G.HexHUD_GameMenuButton, true) end
-end
-
 local function StyleDamageMeterHeader(original)
   if not (original and original.GetTexture) then return end
   local parts = damageMeterSkin[original]
@@ -345,9 +304,6 @@ function ns.RefreshDesktopChrome()
   if InCombatLockdown() then return end
   UpdateControls()
   UpdateDamageMeterSkin()
-  if GameMenuFrame and (GameMenuFrame:IsShown() or not ns.db.styleDesktopChrome) then
-    UpdateMenu(GameMenuFrame)
-  end
 end
 
 local COOLDOWN_OVERLAY = "UI-HUD-CoolDownManager-IconOverlay"
@@ -434,13 +390,6 @@ end
 function ns.InitDesktopChrome()
   if BagsBar and BagsBar.UpdateDividers then
     hooksecurefunc(BagsBar, "UpdateDividers", SuppressBagDividers)
-  end
-  if GameMenuFrame and GameMenuFrame.buttonPool and GameMenuFrame.Layout then
-    local function RefreshMenu(frame)
-      if not InCombatLockdown() then UpdateMenu(frame) end
-    end
-    hooksecurefunc(GameMenuFrame, "Layout", RefreshMenu)
-    if GameMenuFrame.InitButtons then hooksecurefunc(GameMenuFrame, "InitButtons", RefreshMenu) end
   end
   local function Apply()
     if InCombatLockdown() then return end
