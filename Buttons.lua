@@ -485,8 +485,8 @@ end
 -- ---------- glow styles ----------
 -- Both glows of a cell, the game's proc and the settings' resource rule, take the look chosen in the settings
 -- (db.glowStyle), the same look for both; so does the rule glow on the game's gamepad bar (owner's decision):
---   retail  Blizzard's proc animation (Blizzard_ActionBar ActionButtonSpellAlerts): a burst once, then a loop,
---           cut to the cell's shape by a mask the size of the animation (owner's decision)
+--   retail  HexHUD's own glow in the manner of the retail proc alert, drawn to the cell's shape: a burst, a glow
+--           on the rim, two comets running round it (owner's decision: Blizzard's flipbooks are square)
 --   sparks  sparks running along the cell's rim around a soft pulsing light inside
 --   simple  the earlier look: the proc halo around the cell, the rule fill inside it
 -- Only plain textures and animations, made on first use: they may be made and shown in combat too.
@@ -501,21 +501,34 @@ end
 
 local Glow = {}
 do
-  local PROC_START, PROC_LOOP = "UI-HUD-ActionBar-Proc-Start-Flipbook", "UI-HUD-ActionBar-Proc-Loop-Flipbook"
-  -- Blizzard's numbers: the alert is 1.4 times the button, the burst 150 on a 45 button (ActionButtonTemplate);
-  -- both flipbooks are 6 rows by 5 columns, 30 frames; the burst plays once in 0.7 s, the loop repeats each 1 s.
-  local ALERT_SCALE, BURST_SCALE = 1.4, 150 / 45
-  -- The spark of Blizzard's AnimatedShine (Blizzard_AnimatedShine): 13 px on its 37 px frame, four of them.
-  -- Here they run a whole lap of the rim in the time AnimatedShine's take for one side.
+  -- The point of light on the rim: the spark of Blizzard's AnimatedShine (Blizzard_AnimatedShine), 13 px on its
+  -- 37 px frame.
   local SPARK_FILE = "Interface\\ItemSocketingFrame\\UI-ItemSockets"
   local SPARK_COORDS = { 0.3984375, 0.4453125, 0.40234375, 0.44921875 }
-  local SPARK_SCALE, SPARK_COUNT, SPARK_LAP = 13 / 37, 4, 2.5
+  local SPARK_SCALE = 13 / 37
+  -- Sparks: four of them; they run a whole lap of the rim in the time AnimatedShine's take for one side.
+  local SPARK_COUNT, SPARK_LAP = 4, 2.5
   -- By shape (octagonal or not): the mask and the soft light inside. hex_glow's ring lies 0.59 of the way to its
   -- edge, minimap_8_glow's on the edge: 0.79 puts the octagon's ring as deep inside the cell as 1.3 does the hex's.
   local ART = {
     [false] = { mask = "hex", glow = "hex_glow", light = RESOURCE_GLOW_SCALE },
     [true] = { mask = "minimap_8_mask", glow = "minimap_8_glow", light = 0.79 },
   }
+  -- Retail: the ring comes in BURST_SCALE times larger and shrinks onto the rim in BURST_TIME, fading from full
+  -- strength to its pulse, as the retail burst does; then it pulses softly. Two comets on opposite sides run round
+  -- the rim in COMET_LAP, each with COMET_TAIL copies behind it, COMET_LAG of a lap apart, smaller and fainter.
+  local BURST_SCALE, BURST_TIME = 1.5, 0.35
+  local PULSE_HIGH, PULSE_LOW, PULSE_TIME = 0.8, 0.45, 0.7
+  local COMET_LAP, COMET_TAIL, COMET_LAG, COMET_SHRINK, COMET_FADE = 1.25, 4, 0.025, 0.85, 0.7
+  -- The ring by shape: its texture, then layers { size in cells, strength }, gold as the proc halo, added. hex_glow's
+  -- ring lies 0.30 of its size from the centre: on a hex rim at 1.6 cells, two layers for strength.
+  -- minimap_8_glow's ring lies on its own edge, so on the octagon's rim at 1.0, but only about a pixel wide:
+  -- five layers spread around 1.0 make it a band.
+  local RIMS = {
+    [false] = { "hex_glow", { 1.6, 1 }, { 1.6, 1 } },
+    [true] = { "minimap_8_glow", { 0.9, 0.25 }, { 0.95, 0.5 }, { 1, 0.6 }, { 1.05, 0.5 }, { 1.1, 0.25 } },
+  }
+  local RIM_LAYERS = 5
 
   -- The rims as Media/hex.tga and minimap_8_mask.tga draw them, in parts of the cell's size, clockwise from the
   -- left: a flat-topped hexagon, corners 0.488 from the centre; a regular octagon, sides 0.484 from it
@@ -550,16 +563,16 @@ do
     return path[1].x, path[1].y
   end
 
-  local function PlaceSparks(fx)
-    local path, sparks = PATHS[fx.octagonal], fx.sparks
-    local lap = fx.clock / SPARK_LAP
-    for i, spark in ipairs(sparks) do
-      local x, y = PathPoint(path, (lap + (i - 1) / #sparks) % 1)
-      spark:SetPoint("CENTER", fx.anchor, "CENTER", x * fx.w, y * fx.h)
+  -- The points of the lit look (sparks or comets) in their places; point.at is a point's place in the lap.
+  local function PlacePoints(fx)
+    local path, lap = PATHS[fx.octagonal], fx.clock / fx.lap
+    for _, point in ipairs(fx.points) do
+      local x, y = PathPoint(path, (lap + point.at) % 1)
+      point:SetPoint("CENTER", fx.anchor, "CENTER", x * fx.w, y * fx.h)
     end
   end
 
-  -- One OnUpdate moves the sparks of every lit cell; it is shown only while some are lit. A hidden or fully
+  -- One OnUpdate moves the points of every lit cell; it is shown only while some are lit. A hidden or fully
   -- faded cell is skipped: only what can be seen moves.
   local running, driver = {}, nil
   local function Seen(frame)
@@ -567,69 +580,84 @@ do
     local alpha = frame:GetEffectiveAlpha()
     return (issecretvalue and issecretvalue(alpha)) or alpha > 0
   end
-  local function MoveSparks(_, elapsed)
+  local function MovePoints(_, elapsed)
     for fx in pairs(running) do
-      fx.clock = (fx.clock + elapsed) % SPARK_LAP
-      if Seen(fx.frame) then PlaceSparks(fx) end
+      fx.clock = (fx.clock + elapsed) % fx.lap
+      if Seen(fx.frame) then PlacePoints(fx) end
     end
   end
   local function Track(fx, on)
     running[fx] = on or nil
     if on and not driver then
       driver = CreateFrame("Frame")
-      driver:SetScript("OnUpdate", MoveSparks)
+      driver:SetScript("OnUpdate", MovePoints)
     end
     if driver then driver:SetShown(next(running) ~= nil) end
   end
 
-  -- Blizzard's template is not used: its scripts belong to the game's action buttons.
-  local function Flipbook(texture, duration, looping)
-    local group = texture:CreateAnimationGroup()
-    local flip = group:CreateAnimation("FlipBook")
-    flip:SetDuration(duration)
-    flip:SetFlipBookRows(6)
-    flip:SetFlipBookColumns(5)
-    flip:SetFlipBookFrames(30)
-    flip:SetFlipBookFrameWidth(0)
-    flip:SetFlipBookFrameHeight(0)
-    if looping then
-      -- As Blizzard's loop: the texture is seen only through the animation, never as the whole sheet.
-      group:SetLooping("REPEAT")
-      texture:SetAlpha(0)
-      local seen = group:CreateAnimation("Alpha")
-      seen:SetFromAlpha(1)
-      seen:SetToAlpha(1)
-      seen:SetDuration(0.001)
-      seen:SetOrder(1)
-      flip:SetOrder(2)
-    end
-    return group
+  -- points: the textures to run round the rim, one lap in lap seconds.
+  local function RunPoints(fx, points, lap)
+    fx.points, fx.lap, fx.clock = points, lap, 0
+    PlacePoints(fx)
+    for _, point in ipairs(points) do point:Show() end
+    Track(fx, true)
   end
 
-  local function AlertTexture(fx, atlas)
-    local t = fx.frame:CreateTexture(nil, "OVERLAY", nil, 2)
-    t:SetAtlas(atlas)
-    t:SetPoint("CENTER", fx.anchor, "CENTER")
-    t:AddMaskTexture(fx.alertMask)
-    t:Hide()
-    return t
+  local function Point(fx, at)
+    local point = fx.frame:CreateTexture(nil, "OVERLAY", nil, 3)
+    point:SetTexture(SPARK_FILE)
+    point:SetTexCoord(unpack(SPARK_COORDS))
+    point:SetBlendMode("ADD")
+    point:Hide()
+    point.at = at
+    return point
   end
 
-  -- One mask the size of the alert cuts both flipbooks, so the bigger burst ends in the outline the loop keeps.
-  local function BuildRetail(fx)
-    fx.alertMask = fx.frame:CreateMaskTexture()
-    fx.alertMask:SetPoint("CENTER", fx.anchor, "CENTER")
-    fx.burst = AlertTexture(fx, PROC_START)
-    fx.loop = AlertTexture(fx, PROC_LOOP)
-    fx.burstAnim = Flipbook(fx.burst, 0.7)
-    fx.loopAnim = Flipbook(fx.loop, 1, true)
-    fx.burstAnim:SetScript("OnFinished", function()
-      fx.burst:Hide()
-      if fx.style == "retail" then
-        fx.loop:Show()
-        fx.loopAnim:Play()
-      end
+  -- A ring layer over the cell, rim and all: the burst, then the pulse. The first layer's burst also sets the
+  -- comets going, as the retail marching light follows the burst.
+  local function RimLayer(fx, first)
+    local rim = fx.frame:CreateTexture(nil, "OVERLAY", nil, 2)
+    rim:SetBlendMode("ADD")
+    rim:SetPoint("CENTER", fx.anchor, "CENTER")
+    rim:SetAlpha(PULSE_HIGH)
+    rim:Hide()
+    rim.burst = rim:CreateAnimationGroup()
+    local shrink = rim.burst:CreateAnimation("Scale")
+    shrink:SetScaleFrom(BURST_SCALE, BURST_SCALE)
+    shrink:SetScaleTo(1, 1)
+    shrink:SetDuration(BURST_TIME)
+    shrink:SetSmoothing("OUT")
+    local fade = rim.burst:CreateAnimation("Alpha")
+    fade:SetFromAlpha(1)
+    fade:SetToAlpha(PULSE_HIGH)
+    fade:SetDuration(BURST_TIME)
+    rim.pulse = rim:CreateAnimationGroup()
+    rim.pulse:SetLooping("BOUNCE")
+    local breathe = rim.pulse:CreateAnimation("Alpha")
+    breathe:SetFromAlpha(PULSE_HIGH)
+    breathe:SetToAlpha(PULSE_LOW)
+    breathe:SetDuration(PULSE_TIME)
+    breathe:SetSmoothing("IN_OUT")
+    rim.burst:SetScript("OnFinished", function()
+      if fx.style ~= "retail" then return end
+      rim.pulse:Play()
+      if first then RunPoints(fx, fx.comets, COMET_LAP) end
     end)
+    return rim
+  end
+
+  local function BuildRetail(fx)
+    fx.rims = {}
+    for i = 1, RIM_LAYERS do fx.rims[i] = RimLayer(fx, i == 1) end
+    fx.comets = {}
+    for head = 0, 1 do
+      for step = 0, COMET_TAIL do
+        local point = Point(fx, head / 2 - step * COMET_LAG)
+        point.part = COMET_SHRINK ^ step
+        point:SetVertexColor(1, 0.9, 0.6, COMET_FADE ^ step)
+        fx.comets[#fx.comets + 1] = point
+      end
+    end
   end
 
   local function BuildSparks(fx)
@@ -642,31 +670,32 @@ do
     fx.light:Hide()
     fx.lightAnim = ns.AddPulse(fx.light)
     fx.sparks = {}
-    for i = 1, SPARK_COUNT do
-      local spark = fx.frame:CreateTexture(nil, "OVERLAY", nil, 3)
-      spark:SetTexture(SPARK_FILE)
-      spark:SetTexCoord(unpack(SPARK_COORDS))
-      spark:SetBlendMode("ADD")
-      spark:Hide()
-      fx.sparks[i] = spark
-    end
+    for i = 1, SPARK_COUNT do fx.sparks[i] = Point(fx, (i - 1) / SPARK_COUNT) end
   end
 
   -- Sizes and shape of whatever parts are made.
   local function Place(fx)
-    local w, h, art = fx.w, fx.h, ART[fx.octagonal]
-    if fx.alertMask then
-      fx.alertMask:SetTexture(ns.MEDIA .. art.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-      fx.alertMask:SetSize(w * ALERT_SCALE, h * ALERT_SCALE)
-      fx.loop:SetSize(w * ALERT_SCALE, h * ALERT_SCALE)
-      fx.burst:SetSize(w * BURST_SCALE, h * BURST_SCALE)
+    local w, h = fx.w, fx.h
+    local size = math.min(w, h) * SPARK_SCALE
+    if fx.rims then
+      local rims = RIMS[fx.octagonal]
+      for i, rim in ipairs(fx.rims) do
+        local layer = rims[i + 1]
+        rim.used = layer ~= nil
+        if layer then
+          rim:SetTexture(ns.MEDIA .. rims[1])
+          rim:SetSize(w * layer[1], h * layer[1])
+          rim:SetVertexColor(1, 0.82, 0.25, layer[2])
+        end
+      end
+      for _, point in ipairs(fx.comets) do point:SetSize(size * point.part, size * point.part) end
     end
     if fx.cellMask then
+      local art = ART[fx.octagonal]
       fx.cellMask:SetTexture(ns.MEDIA .. art.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
       fx.cellMask:SetSize(w, h)
       fx.light:SetTexture(ns.MEDIA .. art.glow)
       fx.light:SetSize(w * art.light, h * art.light)
-      local size = math.min(w, h) * SPARK_SCALE
       for _, spark in ipairs(fx.sparks) do spark:SetSize(size, size) end
     end
   end
@@ -675,27 +704,20 @@ do
     local style = fx.style
     fx.style = nil
     if style == "retail" then
-      fx.burstAnim:Stop()
-      fx.loopAnim:Stop()
-      fx.burst:Hide()
-      fx.loop:Hide()
+      for _, rim in ipairs(fx.rims) do
+        rim.burst:Stop()
+        rim.pulse:Stop()
+        rim:Hide()
+      end
     elseif style == "sparks" then
-      Track(fx, false)
       fx.lightAnim:Stop()
       fx.light:Hide()
-      for _, spark in ipairs(fx.sparks) do spark:Hide() end
     end
-  end
-
-  -- The retail look needs the game's flipbook atlas: without it the glow stays simple rather than unseen.
-  local retailAtlas
-  function Glow.Style()
-    local style = ns.GetGlowStyle()
-    if style ~= "retail" then return style end
-    if retailAtlas == nil then
-      retailAtlas = not (C_Texture and C_Texture.GetAtlasInfo) or C_Texture.GetAtlasInfo(PROC_LOOP) ~= nil
+    if fx.points then
+      Track(fx, false)
+      for _, point in ipairs(fx.points) do point:Hide() end
+      fx.points = nil
     end
-    return retailAtlas and "retail" or "simple"
   end
 
   -- frame owns the textures, anchor is the cell's outline; lightLayer: the draw layer of the light inside.
@@ -703,11 +725,15 @@ do
     return { frame = frame, anchor = anchor, lightLayer = lightLayer, w = 0, h = 0, octagonal = false }
   end
 
+  -- A lit retail glow starts again in the new size or shape: the octagon's ring has more layers than the hex's.
   function Glow.Fit(fx, w, h, octagonal)
     octagonal = octagonal and true or false
     if fx.w == w and fx.h == h and fx.octagonal == octagonal then return end
+    local restart = fx.style == "retail" and fx.style
+    if restart then Stop(fx) end
     fx.w, fx.h, fx.octagonal = w, h, octagonal
     Place(fx)
+    if restart then Glow.Show(fx, restart) end
   end
 
   -- style: "retail" or "sparks" to light it, nil to put it out. The same style again changes nothing, so a lit
@@ -717,23 +743,24 @@ do
     Stop(fx)
     fx.style = style
     if style == "retail" then
-      if not fx.loop then
+      if not fx.rims then
         BuildRetail(fx)
         Place(fx)
       end
-      fx.burst:Show()
-      fx.burstAnim:Play()
+      for _, rim in ipairs(fx.rims) do
+        if rim.used then
+          rim:Show()
+          rim.burst:Play()
+        end
+      end
     elseif style == "sparks" then
       if not fx.sparks then
         BuildSparks(fx)
         Place(fx)
       end
-      fx.clock = 0
-      PlaceSparks(fx)
       fx.light:Show()
       fx.lightAnim:Play()
-      for _, spark in ipairs(fx.sparks) do spark:Show() end
-      Track(fx, true)
+      RunPoints(fx, fx.sparks, SPARK_LAP)
     end
   end
 
@@ -749,7 +776,7 @@ do
   -- The rule glow on a game button in the chosen look. glow = { list = the simple look's textures, on, fx }.
   function Glow.ShowNative(button, glow, on)
     glow.on = on
-    local style = on and Glow.Style() or nil
+    local style = on and ns.GetGlowStyle() or nil
     local w, h
     if style and style ~= "simple" then
       w, h = button.SquareMask:GetSize()
@@ -965,7 +992,7 @@ end
 -- animated looks draw one glow for either (owner's decision). The state is kept for a change of look.
 local function SetProc(h, on, resource)
   h.glowProc, h.glowResource = on, resource
-  local style = Glow.Style()
+  local style = ns.GetGlowStyle()
   local simple = style == "simple"
   ShowResourceGlow(h.resGlow, simple and resource)
   if simple and on then
