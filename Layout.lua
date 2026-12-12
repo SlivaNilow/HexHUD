@@ -237,7 +237,9 @@ function ns.InitGamepadLayoutCopies()
   end))
   hooksecurefunc(manager, "DeleteLayout", ns.Guard(GUARD, function(_, index)
     local dialog = EditModeLayoutDialog
-    if not dialog:IsShown() or dialog:GetLayoutIndex() ~= index then return end
+    -- a secret shown state of the dialog counts as closed (H29): the copy stays, as for a layout deleted without the
+    -- dialog (H50)
+    if not ns.ShownNotSecret(dialog) or dialog:GetLayoutIndex() ~= index then return end
     local layout = dialog:GetLayoutInfo()
     if layout and layout.layoutType ~= Enum.EditModeLayoutType.Preset and layout.layoutName then
       ns.db.gamepadLayoutCopies[LayoutCopyKey(layout.layoutType, layout.layoutName)] = nil

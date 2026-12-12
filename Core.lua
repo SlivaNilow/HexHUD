@@ -82,7 +82,8 @@
 --     (H48). SetShown takes none from addon code: HexHUD's part that follows such a region is shown and its alpha
 --     follows the state (SetAlphaFromBoolean: Party.lua, Units.lua, Minimap.lua, DesktopChrome.lua); a part whose
 --     alpha is the fades' is left as it is that pass, and the gamepad panel keeps the bar's last readable visibility
---     (H49)
+--     (H49). Where "hidden" would make a part blink or go, it keeps the last readable state (hover) or counts as
+--     shown (native fades, tracker windows, aura outlines; a window that may be open keeps the gamepad's keys) (H50)
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
 --
@@ -602,11 +603,19 @@ function ns.SetFadeDriver(key, drive, hovered)
   e.drive, e.hovered = drive, hovered
 end
 
+-- A game frame's visibility (native bars, Minimap), or its mouse-over when its anchor is secret, can be secret: a
+-- test on one would stop every fade (ns.Guard "fades", H29). That frame then keeps the hover of its last readable
+-- pass, so nothing blinks; the next pass reads it again (H50).
 local function Hovered(e)
   if e.hovered then return e.hovered() end
   for _, f in ipairs(e.frames) do
     local h = f.hover
-    if h:IsVisible() and h:IsMouseOver(8, -8, -8, 8) then return true end
+    local visible = h:IsVisible()
+    if not ns.AnySecret(visible) then
+      local over = visible and h:IsMouseOver(8, -8, -8, 8)
+      if not ns.AnySecret(over) then f.wasHovered = over and true or false end
+    end
+    if f.wasHovered then return true end
   end
   return false
 end

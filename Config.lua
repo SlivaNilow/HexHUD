@@ -292,17 +292,27 @@ end
 
 -- ---------- diagnostics ----------
 
+-- a value read from the game for the report: a secret one cannot be tested or formatted (H29), it prints "secret"
+-- and the rest of the report goes on (H50)
+local function SafeText(value)
+  if ns.AnySecret(value) then return "secret" end
+  return tostring(value)
+end
+
 local function Name(frame)
+  if ns.AnySecret(frame) then return "secret" end
   if type(frame) ~= "table" then return tostring(frame) end
   local ok, name = pcall(frame.GetName, frame)
+  if ok and ns.AnySecret(name) then return "secret" end
   return (ok and name) or "?"
 end
 
 local function TexInfo(tex)
   if not tex then return "-" end
   local atlas = tex.GetAtlas and tex:GetAtlas()
+  if ns.AnySecret(atlas) then return "secret" end
   if atlas then return "atlas:" .. atlas end
-  return tostring(tex:GetTexture())
+  return SafeText(tex:GetTexture())
 end
 
 -- a game frame's alpha for the report: a secret one cannot be tested or formatted (H29)
@@ -323,18 +333,19 @@ local function Dump()
   local lines = {}
   local function add(s) lines[#lines + 1] = s end
   local version, build = GetBuildInfo()
-  add(("client %s (%s), %s %s"):format(tostring(version), tostring(build), ADDON,
-    tostring(C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))))
+  add(("client %s (%s), %s %s"):format(SafeText(version), SafeText(build), ADDON,
+    SafeText(C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))))
   local okUI, gpui = pcall(function() return InputUtil.IsGamepadUIEnabled() end)
-  add("gamepad UI enabled: " .. tostring(okUI and gpui))
+  add("gamepad UI enabled: " .. SafeText(okUI and gpui))
   local okLabel, labelStyle = pcall(function()
     return C_GamePad.GetDeviceMappedState(C_GamePad.GetActiveDeviceID()).labelStyle
   end)
-  add("controller label style: " .. tostring(okLabel and labelStyle))
+  add("controller label style: " .. SafeText(okLabel and labelStyle))
   -- what the game does with the buttons HexHUD reads (for the "show on Select / LB" ideas)
   local binds = {}
   for _, key in ipairs({ "PADBACK", "PADFORWARD", "PADLSHOULDER", "PADRSHOULDER", "PADLSTICK", "PADRSTICK" }) do
     local ok, action = pcall(GetBindingAction, key, true)
+    if ok and ns.AnySecret(action) then action = "secret" end
     binds[#binds + 1] = key .. "=" .. tostring(ok and action ~= "" and action or "-")
   end
   add("bindings: " .. table.concat(binds, ", "))
@@ -346,7 +357,7 @@ local function Dump()
     local barName = "?"
     for key, b in pairs(pu.actionBars or {}) do if b == bar then barName = key end end
     add(("active bar: %s (layer %s), paging %s, page %s"):format(barName, tostring(ns.BarLayer(bar, pu)),
-      tostring(bar and bar.supportsActionButtonPaging), tostring(pu.PageTracker and pu.PageTracker.currentPage)))
+      SafeText(bar and bar.supportsActionButtonPaging), SafeText(pu.PageTracker and pu.PageTracker.currentPage)))
     for i, s in ipairs(ns.SLOTS) do
       local btn = ns.GameButton(bar, s)
       if btn then
@@ -355,9 +366,9 @@ local function Dump()
         local specialShown = special and ShownText(special) or "false"
         local specialText = specialShown == "true" and TexInfo(special)
           or (specialShown == "secret" and specialShown or "no")
-        add(("  %d %s.%d: action %s, special %s, icon %s, state %s"):format(i, s.group, s.n, tostring(btn.action),
+        add(("  %d %s.%d: action %s, special %s, icon %s, state %s"):format(i, s.group, s.n, SafeText(btn.action),
           specialText, TexInfo(btn.icon),
-          tostring(btn.GetButtonState and btn:GetButtonState())))
+          SafeText(btn.GetButtonState and btn:GetButtonState())))
       else
         add(("  %d %s.%d: no button"):format(i, s.group, s.n))
       end

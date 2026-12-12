@@ -214,7 +214,11 @@ end
 function ns.RefreshConsumablePlacement()
   if not placementButton then return end
   local bar = ConsumableBar()
-  placementButton:SetShown(bar and bar:IsVisible() or false)
+  local barVisible = bar and bar:IsVisible()
+  -- a secret visibility of the game's bar is not tested, and SetShown takes none (H29): the button stays as it is
+  -- until the next refresh, as for a secret shown state, place or scale below (H50)
+  if ns.AnySecret(barVisible) then return end
+  placementButton:SetShown(barVisible or false)
   if InCombatLockdown() then
     placementButton:Disable()
     placementButton:SetAlpha(0.5)

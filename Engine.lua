@@ -501,21 +501,31 @@ local function Create()
   return true
 end
 
+-- A game window's visibility for the yield, read 10 times a second by Sync, which has no guard. A secret one is not
+-- tested (H29): it counts as shown, so a window that may be open keeps the gamepad's keys, as an open one does (H50)
+local function WindowShown(frame)
+  local visible = frame:IsVisible()
+  return ns.AnySecret(visible) or visible
+end
+
 local function GameWantsInput()
   if ns.engineDisplayFailed then return true end
   if InputUtil and InputUtil.IsGamepadUIEnabled and not InputUtil.IsGamepadUIEnabled() then return true end
   if ns.IsLayoutEditing() then return true end
-  if (GameMenuFrame and GameMenuFrame:IsVisible()) or (HexHUDOptions and HexHUDOptions:IsVisible()) then return true end
+  if (GameMenuFrame and WindowShown(GameMenuFrame)) or (HexHUDOptions and HexHUDOptions:IsVisible()) then
+    return true
+  end
   local mode = GamepadMode
   if mode and mode.IsTargetingModifierDown and mode.IsTargetingModifierDown() then return true end
   local manager = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
   -- While the Start radial is open its watcher gives the keys back (UPDATE), so its binding set is not counted:
   -- a yield taken from it would outlast the radial closed in combat, when Sync does not run (owner's decision).
-  local radialOpen = radialWatcher and radialWatcher:IsVisible()
+  -- The watcher is the radial's child, so its visibility is the radial's: a secret one counts as open (H50).
+  local radialOpen = radialWatcher and WindowShown(radialWatcher)
   if manager and not radialOpen and not manager:IsOnlyCoreBindingSetActive() then return true end
   for _, area in ipairs({ "left", "center", "right", "doublewide", "fullscreen" }) do
     local ok, frame = pcall(GetUIPanel, area)
-    if ok and frame and frame:IsVisible() then return true end
+    if ok and frame and WindowShown(frame) then return true end
   end
   return false
 end

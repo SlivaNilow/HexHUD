@@ -26,11 +26,16 @@ function ns.AttachEllesmereChat()
   local api, internals = module.ECHAT, module._internals
   if not (api and api.SetChatAlpha and api.SetIdleFadeAlpha and internals and internals.CFD) then return false end
 
-  local hoverFrames = {}
+  local hoverFrames, wasVisible = {}, {}
+  -- Read from the fades' Hovered (Core.lua), whose error would stop every fade: a secret visibility of a panel is
+  -- not tested (H29), the panel keeps the state of its last readable pass (H50).
   local function RememberPanels()
     local visible = {}
     local function Add(frame)
-      if frame and frame:IsVisible() then visible[#visible + 1] = frame end
+      if not frame then return end
+      local shown = frame:IsVisible()
+      if secret(shown) then shown = wasVisible[frame] else wasVisible[frame] = shown end
+      if shown then visible[#visible + 1] = frame end
     end
     for i = 1, 20 do
       local cf = _G["ChatFrame" .. i]

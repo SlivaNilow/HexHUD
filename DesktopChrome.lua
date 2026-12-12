@@ -360,7 +360,8 @@ function ns.RefreshDesktopChrome()
   if InCombatLockdown() then return end
   UpdateControls()
   UpdateDamageMeterSkin()
-  if GameMenuFrame and (GameMenuFrame:IsShown() or not ns.db.styleDesktopChrome) then
+  -- a secret shown state of the menu counts as hidden (H29): its own hooks (Layout, InitButtons) style it (H50)
+  if GameMenuFrame and (ns.ShownNotSecret(GameMenuFrame) or not ns.db.styleDesktopChrome) then
     UpdateMenu(GameMenuFrame)
   end
 end

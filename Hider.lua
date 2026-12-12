@@ -302,8 +302,11 @@ local function RegisterNativeFade(key, frame, hover, only)
     if frame.IsForbidden and frame:IsForbidden() then return end
     if only then
       if not only() then alpha = 1 end
-    elseif not frame:IsVisible() then
-      alpha = 1
+    else
+      -- a hidden frame gets its own alpha back. A secret visibility is not tested (H29): the frame keeps the fade,
+      -- unseen while it is hidden, so a shown one does not jump to full alpha (H50)
+      local visible = frame:IsVisible()
+      if not ns.AnySecret(visible) and not visible then alpha = 1 end
     end
     if alpha == 1 and not appliedAlpha then return end
 

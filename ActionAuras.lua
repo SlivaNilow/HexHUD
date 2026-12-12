@@ -183,7 +183,11 @@ local function ReadNativeItems()
   wipe(nativeItems)
   for i, name in ipairs(ns.COOLDOWN_VIEWERS) do
     local viewer = _G[name]
-    if viewer and viewer:IsShown() and viewer.itemFramePool and not (viewer.IsEditing and viewer:IsEditing()) then
+    -- a secret shown state of the tracker's window is not tested (H29): it reads as shown, so the outlines keep the
+    -- items' times; the items are read the same way, each value checked (H50)
+    local shown = viewer and viewer:IsShown()
+    if viewer and (ns.AnySecret(shown) or shown) and viewer.itemFramePool
+      and not (viewer.IsEditing and viewer:IsEditing()) then
       for frame in viewer.itemFramePool:EnumerateActive() do
         local info = frame.GetCooldownInfo and frame:GetCooldownInfo()
         if info and info.spellID then
@@ -716,6 +720,9 @@ function ns.InitActionAuras()
         end
       end
       local shown = visible and button:IsVisible()
+      -- a secret visibility of the game's button is not tested (H29): it counts as visible. The outline is the
+      -- button's child: unseen on a hidden button, and on a shown one it stays current (H50)
+      if ns.AnySecret(shown) then shown = true end
       local id, restricted
       if shown then id, restricted = ActionSpell(slot) end
       if id and found[id] == nil then

@@ -1098,9 +1098,15 @@ local function ShowCopy(h, btn, special, slot)
   end
   CopyTexture(h.icon, src)
   h.icon:SetVertexColor(1, 1, 1)
-  -- a secret alpha of the game's button cannot be compared (H29): then only the icon's own desaturation counts
+  -- a secret alpha of the game's button cannot be compared (H29): then only the icon's own desaturation counts. A
+  -- secret desaturation is not tested either: SetDesaturated takes it as it is (H50)
   local alpha = btn:GetAlpha()
-  h.icon:SetDesaturated((src.IsDesaturated and src:IsDesaturated()) or (not ns.AnySecret(alpha) and alpha < 0.9))
+  local grey = src.IsDesaturated and src:IsDesaturated()
+  if ns.AnySecret(grey) then
+    h.icon:SetDesaturated(grey)
+  else
+    h.icon:SetDesaturated(grey or (not ns.AnySecret(alpha) and alpha < 0.9))
+  end
   h.icon:Show()
   if not special then
     local matchesOK, matches = pcall(function()
@@ -2208,8 +2214,12 @@ local function Follow(elapsed)
   else
     for i, h in ipairs(hexes) do
       local btn = not preview and not view and GameButton(bar, h.info)
-      local down = view and ControllerDown(i) or (btn and btn.GetButtonState and btn:GetButtonState() == "PUSHED")
-      SetPressed(h, down or false)
+      local state = btn and btn.GetButtonState and btn:GetButtonState()
+      -- a secret button state of the game's button is not compared (H29): the hex keeps its look that pass (H50)
+      if not ns.AnySecret(state) then
+        local down = view and ControllerDown(i) or state == "PUSHED"
+        SetPressed(h, down or false)
+      end
     end
   end
 

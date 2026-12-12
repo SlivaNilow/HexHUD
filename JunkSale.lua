@@ -12,8 +12,11 @@ local currentSale
 local function CanSell()
   local merchant = _G.MerchantFrame
   local scrap = _G.Scrap_Sets
+  -- a secret visibility of the vendor window is not tested (H29): it counts as closed, nothing is sold (H50)
+  local open = merchant and merchant:IsVisible()
+  if ns.AnySecret(open) then return false end
   return ns.db.autoSellJunk and not (scrap and scrap.sell)
-    and merchant and merchant:IsVisible() and (not merchant.selectedTab or merchant.selectedTab == 1)
+    and open and (not merchant.selectedTab or merchant.selectedTab == 1)
     and not InCombatLockdown() and not GetCursorInfo()
 end
 

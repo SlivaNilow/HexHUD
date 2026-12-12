@@ -40,9 +40,12 @@ local function OtherWindowOpen()
     local ok, frame = pcall(GetUIPanel, area)
     if ok and frame and frame ~= map then return true end
   end
+  -- Sync reads these 10 times a second, with no guard: a secret shown state is not tested (H29) and counts as open,
+  -- so Select is left to the game, as with a window open (H50)
   for _, name in ipairs({ "GameMenuFrame", "SettingsPanel", "HexHUDOptions" }) do
     local f = _G[name]
-    if f and f.IsShown and f:IsShown() then return true end
+    local shown = f and f.IsShown and f:IsShown()
+    if ns.AnySecret(shown) or shown then return true end
   end
   return GamepadWindowOpen(map)
 end
