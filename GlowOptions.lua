@@ -2,7 +2,7 @@ local _, ns = ...
 local T = ns.OptionsText
 local powers = ns.RESOURCE_GLOW_POWERS
 
-function ns.BuildGlowOptions(page, Text, Button)
+function ns.BuildGlowOptions(page, Text, Button, Check)
   local width, rowHeight = 220, 25
   local available, spells, rows = {}, {}, {}
   local selected, powerIndex, rulesOnly = nil, 1, next(ns.db.resourceGlow) ~= nil
@@ -79,6 +79,43 @@ function ns.BuildGlowOptions(page, Text, Button)
       RefreshStyle()
     end)
     styleButtons[value] = button
+  end
+
+  -- The game's Cooldown Manager made invisible (Hider.lua), on this tab (owner's decision). It stays on and shown:
+  -- the outlines on the buttons take aura times from it when the game keeps an aura's data secret.
+  Check(page, 0, -382, "Скрыть трекер", function() return ns.db.hideCooldownTracker end, function(checked)
+    ns.db.hideCooldownTracker = checked
+    ns.ApplyHider()
+    ns.UpdateFade()
+  end)
+  local trackerNote = Text(page, "Трекер остаётся включённым: из него обводка на кнопках берёт время эффектов",
+    "GameFontHighlightSmall")
+  trackerNote:SetPoint("TOPLEFT", 30, -404)
+  trackerNote:SetWidth(480)
+  trackerNote:SetJustifyH("LEFT")
+  -- shown while the game's own setting turns the tracker off (CVar cooldownViewerEnabled, only read here); its
+  -- label comes from the game, in the client's language
+  local trackerOff = Text(page, "", "GameFontNormalSmall")
+  trackerOff:SetPoint("TOPLEFT", trackerNote, "BOTTOMLEFT", 0, -8)
+  trackerOff:SetWidth(480)
+  trackerOff:SetJustifyH("LEFT")
+  local function RefreshTrackerOff()
+    local get = C_CVar and C_CVar.GetCVarBool or GetCVarBool
+    local ok, on = false, nil
+    if get then ok, on = pcall(get, "cooldownViewerEnabled") end
+    if not ok or (issecretvalue and issecretvalue(on)) or on ~= false then
+      trackerOff:Hide()
+      return
+    end
+    local setting = _G.ENABLE_COOLDOWN_VIEWER
+    local text
+    if type(setting) == "string" and setting ~= "" then
+      text = T("Трекер перезарядок выключен — включите «%s» в настройках игры."):format(setting)
+    else
+      text = T("Трекер перезарядок выключен — включите его в настройках игры.")
+    end
+    trackerOff:SetText(text .. " " .. T("Иначе в бою обводка некоторых эффектов не работает."))
+    trackerOff:Show()
   end
 
   local function SpellFor(id)
@@ -218,6 +255,10 @@ function ns.BuildGlowOptions(page, Text, Button)
     SelectSpell(selected)
     RefreshList(true)
     RefreshStyle()
+    RefreshTrackerOff()
+  end)
+  ns.On("CVAR_UPDATE", function()
+    if page:IsVisible() then RefreshTrackerOff() end
   end)
   page:HookScript("OnHide", function()
     search:ClearFocus()

@@ -8,7 +8,9 @@
 -- What it does to the game's frames, and where (anything else of the game is only read):
 --   Core.lua          the fades: SetAlpha on MinimapCluster and on Hider.lua's frames (put back if the game changes)
 --   Hider.lua         XP bars: alpha 0 and mouse off; chat, quest list, action bars, BuffFrame, Cooldown Manager
---                     icons: fade alpha; chat background: vertex alpha; post-hooks Layout / OnShow on the viewers
+--                     icons: fade alpha; the hidden Cooldown Manager (option hideCooldownTracker): its viewers and
+--                     icons alpha 0, the icons' mouse off; chat background: vertex alpha; post-hooks Layout / OnShow
+--                     on the viewers
 --   Buttons.lua       GamepadMainActionBarFrame: SetScale by HexHUD's size; its PageUnit: alpha 0 under HexHUD's
 --                     panel; its buttons: hex masks and art, post-hooks SetShapeToCircle / SetShapeToSquare
 --   Engine.lua        own secure header: override bindings to its own buttons, to the game's top bar buttons
@@ -150,7 +152,7 @@ ns.defaults = {
   glowStyle = "retail", -- look of the proc and resource rule glows: retail, sparks or simple (Buttons.lua)
   actionAuraKinds = {},
   actionAuraCombat = {},
-  auraAutoReport = true,
+  auraAutoReport = false, -- the aura report after combat: off unless chosen (owner's decision; a saved choice stays)
   consumableActionBar = 0, -- native action bar with the placement button (0 = off)
   mapButtonTray = true, -- collect addon buttons next to the minimap
   mapButtonAngles = {}, -- angles around the minimap rim, in radians
@@ -161,6 +163,9 @@ ns.defaults = {
   hide = {
     xpBar = false,      -- the XP / reputation bars at the bottom
   },
+  -- the game's Cooldown Manager made invisible, its icons without tooltips (Hider.lua). It stays on and shown: the
+  -- outlines on the buttons read aura times from it (ActionAuras.lua). Off by default (owner's decision)
+  hideCooldownTracker = false,
   hideChatBg = true,    -- no background behind the chat windows
   petPlate = true,      -- your pet's nameplate made narrower (outside dungeons)
   petPlateWidth = 70,   -- its width
@@ -524,6 +529,10 @@ for _, e in ipairs(ns.FADE_ELEMENTS) do elements[e.key] = { frames = {}, alpha =
 -- force(): optional per element, true while it must show fully whatever the settings (typing in chat)
 function ns.FadeForce(key, fn) elements[key].force = fn end
 
+-- hidden(): optional per element, true while it stays at alpha 0 whatever its conditions (the hidden Cooldown
+-- Manager, Hider.lua); force() still shows it
+function ns.FadeHide(key, fn) elements[key].hidden = fn end
+
 -- shows an element now, as if one of its conditions had just been true (its delay keeps it up)
 function ns.FadePulse(key)
   local e = elements[key]
@@ -579,8 +588,10 @@ local function Tick()
     local key = element.key
     local e = elements[key]
     local cfg = db.fadeCfg[key]
-    local want = 1
-    if cfg and db.locked and not cfg.always and not (e.force and e.force())
+    local want, hidden = 1, false
+    if e.hidden and e.hidden() and not (e.force and e.force()) then
+      want, hidden = 0, true
+    elseif cfg and db.locked and not cfg.always and not (e.force and e.force())
       and not (key == "units" and ns.IsLayoutEditing and ns.IsLayoutEditing()) then
       local show = (cfg.combat and combat) or (cfg.outofcombat and not combat)
         or (cfg.party and party) or (cfg.raid and raid)
@@ -600,7 +611,8 @@ local function Tick()
     if e.drive then
       e.drive(want)
     elseif e.alpha ~= want then
-      local step = want > e.alpha and 0.25 or 0.12
+      -- a hidden element goes at once: it is not seen fading out after a /reload or after Edit Mode
+      local step = hidden and 1 or (want > e.alpha and 0.25 or 0.12)
       e.alpha = want > e.alpha and math.min(want, e.alpha + step) or math.max(want, e.alpha - step)
       for _, f in ipairs(e.frames) do
         if f.apply then f.apply(e.alpha) else f.frame:SetAlpha(e.alpha) end

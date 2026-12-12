@@ -722,6 +722,7 @@ local function CreateOptions()
       local enabled = CustomGamepadPanelsEnabled()
       panel:SetSize(enabled and 740 or 556, enabled and 705 or 240)
     elseif selected == DESKTOP_TAB then panel:SetSize(570, 675)
+    elseif selected == GLOW_TAB then panel:SetSize(556, 600) -- the tracker check box under the list (GlowOptions.lua)
     elseif selected == 1 then panel:SetSize(556, 634)
     else panel:SetSize(556, 540) end
     ApplyScale()
@@ -755,7 +756,7 @@ local function CreateOptions()
     { "Панели ПК", BuildDesktop },
   }
   if ns.BuildGlowOptions then
-    entries[#entries + 1] = { "Подсветка", function(page) ns.BuildGlowOptions(page, Text, Button) end }
+    entries[#entries + 1] = { "Подсветка", function(page) ns.BuildGlowOptions(page, Text, Button, Check) end }
   end
   for i, entry in ipairs(entries) do
     local index = i

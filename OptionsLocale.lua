@@ -37,6 +37,14 @@ local english = {
   ["Ярость"] = "Rage",
   ["Концентрация"] = "Focus",
   ["Мана"] = "Mana",
+  ["Скрыть трекер"] = "Hide tracker",
+  ["Трекер остаётся включённым: из него обводка на кнопках берёт время эффектов"] =
+    "The tracker stays on: button outlines take aura times from it",
+  ["Трекер перезарядок выключен — включите «%s» в настройках игры."] =
+    "The cooldown tracker is off. Turn on ‘%s’ in the game settings.",
+  ["Трекер перезарядок выключен — включите его в настройках игры."] =
+    "The cooldown tracker is off. Turn it on in the game settings.",
+  ["Иначе в бою обводка некоторых эффектов не работает."] = "Otherwise some aura outlines do not work in combat.",
   ["Панели ПК"] = "PC Bars",
   ["Перезагрузка доступна после боя."] = "Reload is available after combat.",
   ["Для применения изменений нужна перезагрузка интерфейса."] = "Reload the UI to apply changes.",

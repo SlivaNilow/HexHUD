@@ -1,18 +1,26 @@
--- The game's frames HexHUD makes transparent (the XP bars, option "xpBar") or fades with its fade settings
--- (Core.lua): the chat windows, their buttons and dock, the quest list, the action bars (keyboard, pet, stance and
--- GamepadMainActionBarFrame), BuffFrame and the Cooldown Manager icons. What it does to them:
+-- The game's frames HexHUD makes transparent (the XP bars, option "xpBar"; the Cooldown Manager, option
+-- "hideCooldownTracker") or fades with its fade settings (Core.lua): the chat windows, their buttons and dock, the
+-- quest list, the action bars (keyboard, pet, stance and GamepadMainActionBarFrame), BuffFrame and the Cooldown
+-- Manager icons. What it does to them:
 --   * SetAlpha, in and out of combat. The XP bars are kept at alpha 0: the game sets their alpha back now and then,
 --     so it is checked every frame (that only reads GetAlpha() on a handful of frames). The chat and the quest list
 --     take the fade's alpha; the bars, BuffFrame and the icons keep their own alpha times the fade's. Core.lua's
 --     fade puts it back when the game changes it.
---   * EnableMouse (or SetMouseClickEnabled / SetMouseMotionEnabled) off on the transparent XP bars, only out of
---     combat: a change asked for in combat is made when it ends (H19). The mouse state is read first, to restore.
+--   * the hidden Cooldown Manager: its icons and its viewers (their own alpha is Edit Mode's opacity) at alpha 0
+--     whatever the fade's conditions, except while its layout is edited. It stays on and shown, never Hide (owner's
+--     decision): the outlines on the buttons read aura times from its shown viewers (ActionAuras.lua)
+--   * EnableMouse (or SetMouseClickEnabled / SetMouseMotionEnabled) off on the transparent XP bars and on the hidden
+--     Cooldown Manager's icons (no tooltips from invisible icons), only out of combat: a change asked for in combat
+--     is made when it ends (H19). The mouse state is read first, to restore; read again when the game turns it back
+--     on (each layout of a viewer gives its icons the tooltip setting anew).
 --   * the chat background: vertex alpha of its textures (SetVertexColor), never the game's chat functions
 --   * two post-hooks on each Cooldown Manager viewer (hooksecurefunc Layout, HookScript OnShow): they only
---     schedule a scan of its icons for the next frame
+--     schedule a scan of its icons for the next frame; EventRegistry callbacks EditMode.Enter / Exit
 --   * no SetParent, Hide, SetScript or UnregisterAllEvents, no fields written into the game's frames: they keep
 --     working as before (events, Edit Mode, bindings), only drawn differently
 -- With EllesmereUI its chat is faded through its own controller (Ellesmere.lua) and its quest tracker by alpha.
+-- The hidden Cooldown Manager is the game's viewers and icons only, with EllesmereUICooldownManager too (it styles
+-- the icons, so DesktopChrome.lua leaves their look alone); no frame of EllesmereUI is touched.
 -- Turning an option off gives the frames their alpha and mouse back (only what HexHUD changed itself).
 
 local _, ns = ...
@@ -81,12 +89,38 @@ local function ApplyMouse(want)
     end
   end
   for f in pairs(want) do
-    if not mouseOff[f] and f.EnableMouse and f.IsMouseEnabled and not Forbidden(f) then
+    if f.EnableMouse and f.IsMouseEnabled and not Forbidden(f) then
       local state = ReadMouse(f)
+      -- also a frame HexHUD turned off before: if the game turned it on again, its new state is the one to restore
       if state.enabled or state.click or state.motion then
         mouseOff[f] = state
         f:EnableMouse(false)
       end
+    end
+  end
+end
+
+-- Option hideCooldownTracker: the Cooldown Manager made invisible to the eye and the mouse, kept on and shown.
+local function TrackerHidden() return ns.db and ns.db.hideCooldownTracker or false end
+
+local function EditingCooldowns()
+  if ns.IsLayoutEditing() then return true end
+  for _, name in ipairs(ns.COOLDOWN_VIEWERS) do
+    local viewer = _G[name]
+    if viewer and viewer.IsEditing and viewer:IsEditing() then return true end
+  end
+  return false
+end
+
+-- The hidden tracker's icons take no mouse (an invisible icon showed its tooltip), except while its layout is
+-- edited, where it shows as always.
+local function CooldownMouseFrames(mouse)
+  if not TrackerHidden() or EditingCooldowns() then return end
+  for _, name in ipairs(ns.COOLDOWN_VIEWERS) do
+    local viewer = _G[name]
+    local pool = viewer and not Forbidden(viewer) and viewer.itemFramePool
+    if pool and pool.EnumerateActive then
+      for item in pool:EnumerateActive() do mouse[item] = true end
     end
   end
 end
@@ -108,6 +142,7 @@ function ns.ApplyHider()
       end
     end
   end
+  CooldownMouseFrames(mouse)
   ApplyMouse(mouse)
 end
 
@@ -241,13 +276,19 @@ local function InitChatAndQuests()
 end
 
 local nativeFadeFrames = {}
-local function RegisterNativeFade(key, frame, hover)
+-- only (optional): the frame takes the fade only while only() is true, and then also while the game hides it (the
+-- hidden tracker's viewers: an icon the game shows between two fade ticks is not seen)
+local function RegisterNativeFade(key, frame, hover, only)
   if not frame or nativeFadeFrames[frame] or (frame.IsForbidden and frame:IsForbidden()) then return end
   nativeFadeFrames[frame] = true
   local nativeAlpha, appliedAlpha
   ns.FadeRegister(key, frame, function(alpha)
     if frame.IsForbidden and frame:IsForbidden() then return end
-    if not frame:IsVisible() then alpha = 1 end
+    if only then
+      if not only() then alpha = 1 end
+    elseif not frame:IsVisible() then
+      alpha = 1
+    end
     if alpha == 1 and not appliedAlpha then return end
 
     local current = frame:GetAlpha()
@@ -278,16 +319,25 @@ local function RegisterCooldownItems(viewer)
   for item in pool:EnumerateActive() do RegisterNativeFade("cooldowns", item, viewer) end
 end
 
+-- After each layout of a viewer: its new icons take the fade, and the hidden tracker's icons lose the mouse the
+-- layout gave them back (the game's tooltip setting)
+local function ScanViewer(viewer)
+  RegisterCooldownItems(viewer)
+  if TrackerHidden() then ns.ApplyHider() end
+end
+
 local cooldownHooks = {}
 -- The hooks below only set a flag and a timer and cannot fail; the scan they schedule runs after each layout of a
 -- viewer, so it goes through ns.Guard (Core.lua): an error there stops it instead of repeating.
-local ScanCooldownItems = ns.Guard("cooldown icon fade", RegisterCooldownItems)
+local ScanCooldownItems = ns.Guard("cooldown icon fade", ScanViewer)
 local function RegisterAuraDisplays()
   RegisterNativeFade("buffs", _G.BuffFrame)
   for _, name in ipairs(ns.COOLDOWN_VIEWERS) do
     local viewer = _G[name]
     if viewer and not (viewer.IsForbidden and viewer:IsForbidden()) then
       RegisterCooldownItems(viewer)
+      -- the viewer itself only while the tracker is hidden: the fade's conditions stay on its icons alone
+      RegisterNativeFade("cooldowns", viewer, viewer, TrackerHidden)
       if not cooldownHooks[viewer] then
         cooldownHooks[viewer] = true
         local pending
@@ -304,15 +354,7 @@ local function RegisterAuraDisplays()
       end
     end
   end
-end
-
-local function EditingCooldowns()
-  if ns.IsLayoutEditing() then return true end
-  for _, name in ipairs(ns.COOLDOWN_VIEWERS) do
-    local viewer = _G[name]
-    if viewer and viewer.IsEditing and viewer:IsEditing() then return true end
-  end
-  return false
+  if TrackerHidden() then ns.ApplyHider() end -- the icons' mouse (the viewers may load after login)
 end
 
 function ns.InitHider()
@@ -327,6 +369,15 @@ function ns.InitHider()
   ns.FadeForce("actionbars", ns.IsLayoutEditing)
   ns.FadeForce("buffs", ns.IsLayoutEditing)
   ns.FadeForce("cooldowns", EditingCooldowns)
+  ns.FadeHide("cooldowns", TrackerHidden)
+  -- the hidden tracker's icons get their mouse back in Edit Mode and lose it again after
+  if EventRegistry and EventRegistry.RegisterCallback then
+    local function OnEditModeChanged()
+      C_Timer.After(0, function() if TrackerHidden() then ns.ApplyHider() end end)
+    end
+    EventRegistry:RegisterCallback("EditMode.Enter", OnEditModeChanged, enforcer)
+    EventRegistry:RegisterCallback("EditMode.Exit", OnEditModeChanged, enforcer)
+  end
   RegisterActionBars()
   RegisterAuraDisplays()
   ns.On("PLAYER_ENTERING_WORLD", RegisterActionBars)
