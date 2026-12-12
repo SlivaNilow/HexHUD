@@ -247,7 +247,7 @@ local function BuildGeneral(page)
       ns.db.skinCooldownIcons = value
       ns.RefreshCooldownSkin()
     end)
-  Check(page, right, -401, "Стиль меню и сумок", function() return ns.db.styleDesktopChrome end,
+  Check(page, right, -401, "Стиль окна Esc, меню и сумок", function() return ns.db.styleDesktopChrome end,
     function(value) ns.db.styleDesktopChrome = value; ns.RefreshDesktopChrome() end)
   if ns.PrintAuraCombat then
     Section(right, -432, "Диагностика эффектов")
@@ -850,6 +850,63 @@ function ns.ShowGlowOptions()
   ShowTab(GLOW_TAB)
 end
 
+-- A HexHUD button in the game menu (Esc / Start), under EllesmereUI's buttons when they are there, the way
+-- EllesmereUI adds its own: a child of GameMenuFrame placed by a post-hook on its Layout, the buttons after it
+-- moved down. It opens the settings on top of the menu; the menu is not closed from addon code (closing a
+-- Blizzard panel from an addon taints the Gamepad UI's binding stack): B closes the settings, B again the menu.
+local function AddGameMenuButton()
+  local gm = _G.GameMenuFrame
+  if not (gm and gm.buttonPool and gm.Layout) then return end
+  local btn = CreateFrame("Button", "HexHUD_GameMenuButton", gm, "MainMenuFrameButtonTemplate")
+  btn:SetSize(200, 35)
+  btn:SetText("|cffffc54dHex|r|cffffffffHUD|r")
+  btn:SetScript("OnClick", function()
+    if InCombatLockdown() then return end
+    ns.ToggleOptions()
+  end)
+  local baseHeight
+  hooksecurefunc(gm, "Layout", function()
+    if InCombatLockdown() then btn:Hide() return end
+    -- the shop (or options) button: Blizzard's buttons after it move down
+    local shop
+    for menuBtn in gm.buttonPool:EnumerateActive() do
+      local text = menuBtn:GetText()
+      if text == BLIZZARD_STORE then shop = menuBtn break elseif text == GAMEMENU_OPTIONS then shop = menuBtn end
+    end
+    if not shop then btn:Hide() return end
+    local above = shop
+    for _, name in ipairs({ "EllesmereUI_UnlockMenuButton", "EllesmereUI_GameMenuButton" }) do
+      local b = _G[name]
+      if b and b:IsShown() then above = b break end
+    end
+    local w, h = shop:GetWidth(), shop:GetHeight()
+    if w and w > 0 then btn:SetSize(w, h or 35) end
+    btn:ClearAllPoints()
+    btn:SetPoint("TOP", above, "BOTTOM", 0, above == shop and -12 or -4)
+    btn:Show()
+    local shopIndex = shop.layoutIndex
+    if shopIndex then
+      for menuBtn in gm.buttonPool:EnumerateActive() do
+        local idx = menuBtn.layoutIndex
+        if idx and idx > shopIndex then
+          local p, rel, rp, x, y = menuBtn:GetPoint(1)
+          if p then
+            menuBtn:ClearAllPoints()
+            menuBtn:SetPoint(p, rel, rp, x, (y or 0) - 40)
+          end
+        end
+      end
+    end
+    -- EllesmereUI sets the height again on every layout; without it, keep our own base
+    if _G.EllesmereUI_GameMenuButton then
+      gm:SetHeight(gm:GetHeight() + 40)
+    else
+      baseHeight = baseHeight or gm:GetHeight()
+      gm:SetHeight(baseHeight + 40)
+    end
+  end)
+end
+
 function ns.InitOptions()
   ns.OptionsLanguage()
   for key in pairs(modules) do
@@ -860,6 +917,7 @@ function ns.InitOptions()
       if panel and panel:IsShown() then UpdateFooter() end
     end)
   end
+  pcall(AddGameMenuButton)
 
   if not Minimap then return end
   local button = CreateFrame("Button", "HexHUDMinimapButton", Minimap)

@@ -45,7 +45,8 @@ moved.
 - **Hexagonal player auras** on the game's buff and debuff frames. Position them in the game's Edit Mode.
 - **Native nameplate styling** with a beveled health bar, a current-target marker and icons for active quest objectives.
 - **Gamepad navigation in the settings window**: D-pad moves, A presses, B closes, LB / RB switch tabs.
-  Open it from the **H** button on the minimap or with `/hexhud`.
+  Open it from the **HexHUD** button in the game menu, the **H** button on the minimap,
+  or with `/hexhud`.
 - Optional **HexHUD panels by target** use actions for no target, a living enemy or a living ally, with
   a base, LT, RT and LT+RT layer for each. The game handles its own targeting and special bars. Use the
   **Gamepad** editor to assign actions and **Copy from** to make an editable copy of another tab.
@@ -133,7 +134,8 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 - **Бафы и дебафы в сотах** на штатных панелях. Их расположение настраивается в режиме «Редактировать».
 - **Оформление штатных неймплейтов** со скошенной полоской здоровья, маркером цели и значками активных заданий.
 - **Управление окном настроек с геймпада**: D-pad — перемещение, A — нажать, B — закрыть, LB / RB —
-  вкладки. Откройте настройки кнопкой **H** на миникарте или командой `/hexhud`.
+  вкладки. Откройте настройки кнопкой **HexHUD** в меню игры, кнопкой **H** на миникарте
+  или командой `/hexhud`.
 - По желанию можно включить **панели HexHUD по цели**. У наборов «Без цели», «Враг» и «Союзник» по четыре
   слоя (база, LT, RT, LT+RT). Выбор цели и специальные панели обрабатывает игра. В редакторе на вкладке
   **«Геймпад»** можно назначить действия и сделать редактируемую копию другого набора через **«Скопировать с»**.
