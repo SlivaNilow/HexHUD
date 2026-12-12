@@ -801,7 +801,11 @@ function ns.InitActionAuras()
       end
     end
   end
-  ns.On("UNIT_AURA", function(_, unit, changes)
+  -- the player's and the target's auras only, on a frame of their own: the client does not send it every unit's
+  -- (nameplates, group), which the shared frame got (H11)
+  local auraEvents = CreateFrame("Frame")
+  pcall(auraEvents.RegisterUnitEvent, auraEvents, "UNIT_AURA", "player", "target")
+  auraEvents:SetScript("OnEvent", function(_, _, unit, changes)
     if not Plain(unit) then RefreshAll(); return end
     if unit == "player" then AuraChanged(playerBuffs, changes) end
     if unit == "target" then AuraChanged(targetBuffs, changes); AuraChanged(targetDebuffs, changes) end
@@ -828,7 +832,10 @@ function ns.InitActionAuras()
     nextSnapshot = 0
     RefreshAll()
   end)
-  ns.On("UNIT_SPELLCAST_SUCCEEDED", function(event, unit, castGUID, spell)
+  -- the player's casts only, on a frame of their own (H11)
+  local castEvents = CreateFrame("Frame")
+  pcall(castEvents.RegisterUnitEvent, castEvents, "UNIT_SPELLCAST_SUCCEEDED", "player")
+  castEvents:SetScript("OnEvent", function(_, _, unit, _, spell)
     if trace and Plain(unit) and unit == "player" and Number(spell) then trace.casts[spell] = true end
   end)
   ns.RecordAuraBlock = function(func)

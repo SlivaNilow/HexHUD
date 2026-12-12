@@ -132,7 +132,12 @@ function ns.InitParty()
   ns.On("GROUP_ROSTER_UPDATE", refreshHook)
   ns.On("PLAYER_ENTERING_WORLD", refreshHook)
   ns.On("PLAYER_REGEN_ENABLED", refreshHook)
-  ns.On("UNIT_LEVEL", refreshHook)
+  -- levels of the members' units only, on a frame of its own (H11): partyN, partypetN in a vehicle, the player in
+  -- Edit Mode (PartyMemberFrame UpdateMember / ToVehicleArt)
+  local levels = CreateFrame("Frame")
+  pcall(levels.RegisterUnitEvent, levels, "UNIT_LEVEL", "player", "party1", "party2", "party3", "party4",
+    "partypet1", "partypet2", "partypet3", "partypet4")
+  levels:SetScript("OnEvent", refreshHook)
   ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, refreshHook) end)
   Refresh()
 end

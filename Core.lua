@@ -11,8 +11,9 @@
 --                     icons: fade alpha; the hidden Cooldown Manager (option hideCooldownTracker): its viewers and
 --                     icons alpha 0, the icons' mouse off; chat background: vertex alpha; post-hooks Layout / OnShow
 --                     on the viewers
---   Buttons.lua       GamepadMainActionBarFrame: SetScale by HexHUD's size; its PageUnit: alpha 0 under HexHUD's
---                     panel; its buttons: hex masks and art, post-hooks SetShapeToCircle / SetShapeToSquare
+--   Buttons.lua       GamepadMainActionBarFrame: SetScale by HexHUD's size, HookScript OnShow (wakes HexHUD's panel
+--                     follower, H11); its PageUnit: alpha 0 under HexHUD's panel; its buttons: hex masks and art,
+--                     post-hooks SetShapeToCircle / SetShapeToSquare
 --   Engine.lua        own secure header: override bindings to its own buttons, to the game's top bar buttons
 --                     (special keys) and stance bar buttons (forms); secure show / hide watchers (own child frames)
 --                     on the targeting, possess and shortcut bars and on GamepadRadial; action slots 169-180 (bar 8)
@@ -88,6 +89,12 @@
 --     shown (native fades, tracker windows, aura outlines; a window that may be open keeps the gamepad's keys) (H50)
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
+--
+-- Work each frame and on frequent events (H11):
+--   * an OnUpdate runs only while it has something to do: its frame hides itself and is shown again by what
+--     changes that (Buttons.lua: the panel's follower, ns.WakeGamepadPanel; Hider.lua; Nav.lua)
+--   * a unit event wanted for a few units: RegisterUnitEvent on a frame of its own, not ns.On (events below)
+--   * code run on each redraw or tick makes no closures or tables (Buttons.lua: Try; Config.lua: InputState)
 --
 -- Files (load order of HexHUD.toc)
 --   Core.lua          settings, events, the fades, hex texture helpers, the root frame, moving
@@ -262,6 +269,9 @@ end
 
 -- ---------- events ----------
 
+-- Events for every handler that wants them. A unit event wanted for a few units only is not registered here: its
+-- module registers it with RegisterUnitEvent on a frame of its own, so the client does not send it every unit's
+-- (nameplates, group) (H11).
 local handlers = {}
 local eventFrame = CreateFrame("Frame")
 eventFrame:SetScript("OnEvent", function(_, event, ...)

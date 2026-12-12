@@ -24,6 +24,11 @@ local function IsNearMap(frame)
 end
 
 local function AddonButtonName(name)
+  -- every name taken below has "minimap" in it or starts with "LibDBIcon10_", in any case: tested first without
+  -- lowering, which would make a new string for each of the thousands of globals in a scan (H11)
+  if not (name:find("[Mm][Ii][Nn][Ii][Mm][Aa][Pp]") or name:find("^[Ll][Ii][Bb][Dd][Bb][Ii][Cc][Oo][Nn]10_")) then
+    return false
+  end
   local lower = name:lower()
   if lower:find("^hexhud") or lower:find("^minimapbuttons") then return false end
   if lower:find("^libdbicon10_") then return true end
@@ -325,7 +330,12 @@ end
 
 function ns.InitMapButtons()
   if ns.db.mapButtonTray and Minimap then CreateTray() end
-  ns.On("ADDON_LOADED", QueueScan)
+  -- Blizzard's own addons make no button the tray takes (their globals are secure: Scan skips them), so their
+  -- loads, many on demand, start no scan (H11). A burst of other loads is one scan 0.3 s after the first (QueueScan).
+  ns.On("ADDON_LOADED", function(_, addon)
+    if not isSecret(addon) and type(addon) == "string" and addon:find("^Blizzard_") then return end
+    QueueScan()
+  end)
   ns.On("PLAYER_ENTERING_WORLD", QueueScan)
   ns.On("PLAYER_REGEN_ENABLED", function()
     if scanAfterCombat then QueueScan() end

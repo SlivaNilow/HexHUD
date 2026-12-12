@@ -806,6 +806,10 @@ local function CreateOptions()
     function ns.IsGamepadLayoutPreviewShown()
       return pages[GAMEPAD_SETTINGS_TAB]:IsVisible() or pages[BINDS_TAB]:IsVisible()
     end
+    -- the preview shows HexHUD's panel: its follower wakes, it may sleep with the game's bar hidden (Buttons.lua)
+    for _, index in ipairs({ GAMEPAD_SETTINGS_TAB, BINDS_TAB }) do
+      pages[index]:HookScript("OnShow", function() if ns.WakeGamepadPanel then ns.WakeGamepadPanel() end end)
+    end
   end
 
   -- gamepad: D-pad / A / B, LB / RB for the tabs (Nav.lua)

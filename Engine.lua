@@ -539,6 +539,8 @@ end
 
 function ns.ApplyEngine()
   if ns.isRetail then return end
+  -- the panels turned on or off: the panel's follower reads that again (it sleeps with them off, Buttons.lua)
+  if ns.WakeGamepadPanel then ns.WakeGamepadPanel() end
   if InCombatLockdown() then pending = true return end
   local on = type(ns.db.engine) == "table" and ns.db.engine.enabled == true
   pending = nil

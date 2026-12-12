@@ -632,7 +632,10 @@ local function CreateComboPips()
   for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "UNIT_COMBO_POINTS", "COMBO_TARGET_CHANGED", "PLAYER_ENTERING_WORLD" }) do
     ns.On(e, Update)
   end
-  ns.On("UNIT_POWER_FREQUENT", function(_, unit) if unit == "player" then Update() end end)
+  -- the player's power only: on a frame of its own, so the client does not send it every unit's power (H11)
+  local power = CreateFrame("Frame")
+  pcall(power.RegisterUnitEvent, power, "UNIT_POWER_FREQUENT", "player")
+  power:SetScript("OnEvent", Update)
   Update()
 end
 
@@ -893,7 +896,10 @@ function ns.InitUnits()
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
     ns.On(e, Indicators)
   end
-  ns.On("UNIT_FLAGS", function(_, unit) if unit == "player" then UpdateIndicators(player) end end)
+  -- the player's flags only, on a frame of its own (H11)
+  local flags = CreateFrame("Frame")
+  pcall(flags.RegisterUnitEvent, flags, "UNIT_FLAGS", "player")
+  flags:SetScript("OnEvent", function() UpdateIndicators(player) end)
   RefreshUnit("player")
   RefreshUnit("target")
   RefreshUnit("focus")

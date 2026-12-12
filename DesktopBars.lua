@@ -67,7 +67,8 @@ end
 
 local function CanManageDesktop()
   local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-  local ok, gamepad = pcall(function() return InputUtil.IsGamepadUIEnabled() end)
+  -- no closure: the ticker below asks 8 times a second (H11)
+  local ok, gamepad = pcall(InputUtil and InputUtil.IsGamepadUIEnabled)
   return not (ok and gamepad) and not (loaded and loaded("EllesmereUIActionBars")) and true or false
 end
 
@@ -200,8 +201,10 @@ function ns.InitDesktopBars()
   ns.On("ADDON_LOADED", function(_, addon)
     if addon == "EllesmereUIActionBars" then ns.ApplyDesktopBars() end
   end)
-  C_Timer.NewTicker(0.12, function()
+  -- Edit Mode and the interface style (keyboard or gamepad), read again 8 times a second: through ns.Guard
+  -- (Core.lua), an error stops it instead of repeating; the rules then stay as they are (H11)
+  C_Timer.NewTicker(0.12, ns.Guard("keyboard bar rules", function()
     RefreshEditMode()
     if ready and CanManageDesktop() ~= available then ns.ApplyDesktopBars() end
-  end)
+  end))
 end

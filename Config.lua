@@ -32,16 +32,16 @@ local function ReadGamepadValue(func, ...)
   return ok and TraceValue(value) or "unavailable"
 end
 
+-- One concatenation, no table: the input trace reads this 10 times a second (H11). An unchanged state is the
+-- same string as before, which Lua keeps only once.
 local function InputState()
   local mode = GamepadMode
-  return table.concat({
-    "RB=" .. ReadGamepadValue(IsKeyDown, "PADRSHOULDER"),
-    "LB=" .. ReadGamepadValue(IsKeyDown, "PADLSHOULDER"),
-    "targeting=" .. ReadGamepadValue(mode and mode.IsTargetingModifierDown),
-    "targetingVisual=" .. ReadGamepadValue(mode and mode.HasTargetingModifierVisualState),
-    "menu=" .. ReadGamepadValue(GameMenuFrame and GameMenuFrame.IsShown, GameMenuFrame),
-    "panel=" .. TraceValue(ns.EngineView and ns.EngineView()),
-  }, " ")
+  return "RB=" .. ReadGamepadValue(IsKeyDown, "PADRSHOULDER")
+    .. " LB=" .. ReadGamepadValue(IsKeyDown, "PADLSHOULDER")
+    .. " targeting=" .. ReadGamepadValue(mode and mode.IsTargetingModifierDown)
+    .. " targetingVisual=" .. ReadGamepadValue(mode and mode.HasTargetingModifierVisualState)
+    .. " menu=" .. ReadGamepadValue(GameMenuFrame and GameMenuFrame.IsShown, GameMenuFrame)
+    .. " panel=" .. TraceValue(ns.EngineView and ns.EngineView())
 end
 
 local function VariableOrigin(owner, key)
@@ -120,9 +120,12 @@ if not ns.isRetail then
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
     ns.On(event, function(name) ns.TraceGamepad(name) end)
   end
+  -- The input state, 10 times a second in the Gamepad UI, always on: the last 40 changes go into the report of a
+  -- blocked gamepad action (SaveGamepadFailure, H29), which cannot be foreseen. It only reads, through ns.Guard
+  -- (Core.lua): an error stops it instead of repeating (H11).
   ns.On("PLAYER_LOGIN", function()
     local previous
-    C_Timer.NewTicker(0.1, function()
+    C_Timer.NewTicker(0.1, ns.Guard("input trace", function()
       if ReadGamepadValue(InputUtil and InputUtil.IsGamepadUIEnabled) ~= "true" then
         previous = nil
         return
@@ -132,7 +135,7 @@ if not ns.isRetail then
         previous = state
         ns.TraceGamepad("input", state)
       end
-    end)
+    end))
   end)
 end
 

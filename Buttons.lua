@@ -129,6 +129,14 @@ local MATRIX_CROSS_SIDE_OFFSET = 5 * MATRIX_CELL_STEP + 3
 local MATRIX_STACKED_SIDE_OFFSET = 7 * MATRIX_CELL_STEP
 local panelAnchor
 local pageLabel
+-- The frame whose OnUpdate runs Follow each frame (InitNativeGamepadSkin). With nothing to follow (the panels off,
+-- the game's bar missing or hidden) it hides itself; ns.WakeGamepadPanel shows it again on whatever can change
+-- that: the game's bar shown, the panels turned on, Edit Mode, the settings preview, the layout placed (H11).
+local follower
+
+function ns.WakeGamepadPanel()
+  if follower then follower:Show() end
+end
 
 ns.GAMEPAD_BORDER_COLORS = {
   { "purple", "COLOR_PURPLE", { 0.68, 0.49, 1.00 } },
@@ -314,6 +322,10 @@ function ns.ApplyGamepadScale()
     cluster:ClearAllPoints()
     cluster:SetPoint("CENTER", main, "CENTER")
     panelAnchor = main
+    -- Follow waits for this anchor, and for it shown again (the Gamepad UI on, the interface back after Alt+Z or
+    -- a cinematic): a post-hook that only shows HexHUD's own frame, so it cannot fail (H11, H29)
+    main:HookScript("OnShow", ns.WakeGamepadPanel)
+    ns.WakeGamepadPanel()
   end
   if CustomPanelsEnabled() then
     -- HexHUD's panels follow this frame and its Edit Mode scale: give back the scale it had before HexHUD's
@@ -929,17 +941,24 @@ local function ApplyCooldownInfo(cd, info, charges)
   end
 end
 
+-- The bodies of the pcalls in a cell's redraw, made once: redrawing the 8 or 32 cells on every action event then
+-- makes no new closures (H11). Each does what its closure did, and its pcall catches the same errors.
+local Try = { oldCooldown = {} }
+
+-- The action's cooldown from the action API. The old global API's values go into one reused table.
+function Try.ActionCooldown(cd, slot)
+  local info = CAB.GetActionCooldown and CAB.GetActionCooldown(slot)
+  if not info and _G.GetActionCooldown then
+    local start, duration, _, modRate = _G.GetActionCooldown(slot)
+    info = Try.oldCooldown
+    info.startTime, info.duration, info.modRate = start, duration, modRate
+  end
+  ApplyCooldownInfo(cd, info, CAB.GetActionCharges and CAB.GetActionCharges(slot))
+end
+
 local function UpdateCooldown(h, slot)
   local cd = h.cooldown
-  local ok = pcall(function()
-    local info = CAB.GetActionCooldown and CAB.GetActionCooldown(slot)
-    if not info and _G.GetActionCooldown then
-      local start, duration, _, modRate = _G.GetActionCooldown(slot)
-      info = { startTime = start, duration = duration, modRate = modRate }
-    end
-    ApplyCooldownInfo(cd, info, CAB.GetActionCharges and CAB.GetActionCharges(slot))
-  end)
-  if ok then return end
+  if pcall(Try.ActionCooldown, cd, slot) then return end
   if CAB.GetActionCooldownDuration and cd.SetCooldownFromDurationObject then
     local okDur, dur = pcall(CAB.GetActionCooldownDuration, slot)
     if okDur and dur and pcall(cd.SetCooldownFromDurationObject, cd, dur) then return end
@@ -971,34 +990,37 @@ end
 -- Usable / out of mana / out of range: the game already works this out for its own button and tints that
 -- button's icon, so the hex copies exactly that (tint and grey). Only a hex with no game button behind it
 -- (an engine slot) asks the action API itself, the way the game's buttons do.
+function Try.CopyTint(icon, source)
+  local r, g, b = source:GetVertexColor()
+  icon:SetVertexColor(r, g, b)
+  icon:SetDesaturated(source.IsDesaturated and source:IsDesaturated() or false)
+end
+
+-- r, g, b, grey of an action: out of range, out of mana, not usable, else as it is
+function Try.ActionTint(slot)
+  local usable, noMana = IsUsableAction(slot)
+  local inRange = IsActionInRange(slot, "target")
+  if inRange == false or inRange == 0 then return 0.8, 0.3, 0.3, false end
+  if noMana then return 0.5, 0.5, 1, false end
+  if not usable then return 0.4, 0.4, 0.4, true end
+  return 1, 1, 1, false
+end
+
+function Try.ShowActive(active, slot)
+  active:SetShown(IsCurrentAction(slot) or IsAutoRepeatAction(slot))
+end
+
 local function UpdateUsable(h, slot)
   local icon = h.icon
   local source = h.btn and (h.btn.icon or h.btn.Icon)
-  local copied = source and ns.ShownNotSecret(source) and pcall(function()
-    local r, g, b = source:GetVertexColor()
-    icon:SetVertexColor(r, g, b)
-    icon:SetDesaturated(source.IsDesaturated and source:IsDesaturated() or false)
-  end)
+  local copied = source and ns.ShownNotSecret(source) and pcall(Try.CopyTint, icon, source)
   if not copied then
-    local r, g, b, grey = 1, 1, 1, false
-    pcall(function()
-      local usable, noMana = IsUsableAction(slot)
-      local inRange = IsActionInRange(slot, "target")
-      if inRange == false or inRange == 0 then
-        r, g, b = 0.8, 0.3, 0.3
-      elseif noMana then
-        r, g, b = 0.5, 0.5, 1
-      elseif not usable then
-        r, g, b, grey = 0.4, 0.4, 0.4, true
-      end
-    end)
+    local ok, r, g, b, grey = pcall(Try.ActionTint, slot)
+    if not ok then r, g, b, grey = 1, 1, 1, false end
     icon:SetVertexColor(r, g, b)
     icon:SetDesaturated(grey)
   end
-  local activeOK = pcall(function()
-    h.active:SetShown(IsCurrentAction(slot) or IsAutoRepeatAction(slot))
-  end)
-  if not activeOK then
+  if not pcall(Try.ShowActive, h.active, slot) then
     h.active:Hide()
   end
 end
@@ -1035,14 +1057,17 @@ function ns.ApplyGlowStyle()
 end
 
 -- The game's proc glow is the halo around the cell; the settings' resource rules glow inside it.
+function Try.Proc(slot)
+  local kind, id = GetActionInfo(slot)
+  return kind == "spell" and id and IsSpellOverlayed and IsSpellOverlayed(id) and true or false
+end
+
+-- the rule is read after the proc: its error (a secret UnitPower) leaves the proc as read, as the one pcall did
 local function UpdateProc(h, slot)
-  local proc, resource = false, false
-  pcall(function()
-    local kind, id = GetActionInfo(slot)
-    proc = kind == "spell" and id and IsSpellOverlayed and IsSpellOverlayed(id) and true or false
-    resource = HasResourceGlow(slot)
-  end)
-  SetProc(h, proc, resource)
+  local okProc, proc = pcall(Try.Proc, slot)
+  local okRule, resource = false, false
+  if okProc then okRule, resource = pcall(HasResourceGlow, slot) end
+  SetProc(h, okProc and proc or false, okRule and resource or false)
 end
 
 local function CopyTexture(dst, src)
@@ -1064,6 +1089,10 @@ local function ClearHex(h)
   SetProc(h, false)
 end
 
+function Try.ActionCount(count, slot)
+  count:SetText(GetActionDisplayCount(slot) or "")
+end
+
 -- An action slot of the game's pageable bars: everything from the action API.
 local function ShowSlot(h, slot)
   local occupied = (HasAction or GetActionInfo)(slot)
@@ -1080,11 +1109,37 @@ local function ShowSlot(h, slot)
   h.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   h.icon:Show()
   h.count:SetText("")
-  pcall(function() h.count:SetText(GetActionDisplayCount(slot) or "") end)
+  pcall(Try.ActionCount, h.count, slot)
   UpdateCooldown(h, slot)
   UpdateUsable(h, slot)
   UpdateProc(h, slot)
   return true
+end
+
+-- the game's button shows the icon of the action in its slot
+function Try.SlotShowsIcon(slot, src)
+  local occupied = slot and (HasAction or GetActionInfo)(slot)
+  local texture = occupied and occupied ~= 0 and GetActionTexture(slot)
+  return texture and texture == src:GetTexture()
+end
+
+function Try.ButtonLacksPower(btn)
+  return LacksSpellPower(btn.spellID or (btn.GetAttribute and btn:GetAttribute("spell")))
+end
+
+-- a copied button's cooldown by its spell, else read off the game's cooldown widget
+function Try.CopyCooldown(cd, btn, spellID)
+  if spellID and C_Spell and C_Spell.GetSpellCooldown then
+    ApplyCooldownInfo(cd, C_Spell.GetSpellCooldown(spellID),
+      C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(spellID))
+    return
+  end
+  local start, duration = btn.cooldown:GetCooldownTimes()
+  if start and duration and duration > 0 then
+    cd:SetCooldown(start / 1000, duration / 1000)
+  else
+    cd:Clear()
+  end
 end
 
 -- Anything else (targeting, possess and stance bars, special icons): copy what the game's button draws.
@@ -1110,17 +1165,11 @@ local function ShowCopy(h, btn, special, slot)
   end
   h.icon:Show()
   if not special then
-    local matchesOK, matches = pcall(function()
-      local occupied = slot and (HasAction or GetActionInfo)(slot)
-      local texture = occupied and occupied ~= 0 and GetActionTexture(slot)
-      return texture and texture == src:GetTexture()
-    end)
+    local matchesOK, matches = pcall(Try.SlotShowsIcon, slot, src)
     if matchesOK and matches then
       UpdateUsable(h, slot)
     else
-      local costOK, lacksPower = pcall(function()
-        return LacksSpellPower(btn.spellID or (btn.GetAttribute and btn:GetAttribute("spell")))
-      end)
+      local costOK, lacksPower = pcall(Try.ButtonLacksPower, btn)
       if costOK and lacksPower then
         h.icon:SetVertexColor(0.55, 0.55, 0.55)
         h.icon:SetDesaturated(true)
@@ -1134,20 +1183,7 @@ local function ShowCopy(h, btn, special, slot)
     UpdateCooldown(h, slot)
     return
   end
-  local ok = pcall(function()
-    if spellID and C_Spell and C_Spell.GetSpellCooldown then
-      ApplyCooldownInfo(h.cooldown, C_Spell.GetSpellCooldown(spellID),
-        C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(spellID))
-      return
-    end
-    local start, duration = btn.cooldown:GetCooldownTimes()
-    if start and duration and duration > 0 then
-      h.cooldown:SetCooldown(start / 1000, duration / 1000)
-    else
-      h.cooldown:Clear()
-    end
-  end)
-  if not ok then h.cooldown:Clear() end
+  if not pcall(Try.CopyCooldown, h.cooldown, btn, spellID) then h.cooldown:Clear() end
 end
 
 -- What hex h should show for the game's button btn on bar (layer = BarLayer). Full redraw.
@@ -1442,6 +1478,8 @@ local function PlaceFullRows()
 end
 
 function ns.ApplyGamepadPanelLayout()
+  -- after combat, a closed settings window, a layout chosen or placed: Follow reads it all again (H11)
+  ns.WakeGamepadPanel()
   if not fullFrame or InCombatLockdown() then return end
   local desired = ns.db.gamepadPanelLayout
   local _, saved = ns.SelectedGamepadProfile()
@@ -2123,7 +2161,11 @@ local function ShowFullRows(view, topBar, activeLayer, formLayer, copyBar, copyL
   local set = view:match("^(%a+)%-")
   for layer, row in pairs(fullRows) do
     local key = set .. "-" .. layer
-    row.frame:SetAlpha(layer == activeLayer and 1 or 0.67)
+    local alpha = layer == activeLayer and 1 or 0.67
+    if row.alpha ~= alpha then -- 20 times a second: set only when it changes (H11)
+      row.alpha = alpha
+      row.frame:SetAlpha(alpha)
+    end
     if copyBar and layer == "base" then
       CopyBarRow(row, copyBar, copyLayer)
     else
@@ -2145,7 +2187,8 @@ local function Follow(elapsed)
   local topBar = pu and pu.actionBars and pu.actionBars.topBar
   local bar = pu and (pu.activeBar or ((preview or placingLayout or looting) and topBar))
   local nativeShown = main and main:IsVisible()
-  if ns.AnySecret(nativeShown) then nativeShown = nativeWasShown else nativeWasShown = nativeShown end
+  local nativeSecret = ns.AnySecret(nativeShown)
+  if nativeSecret then nativeShown = nativeWasShown else nativeWasShown = nativeShown end
   -- Edit Mode can show the native frame even when the gamepad UI is disabled.
   local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor
     and (nativeShown or preview or placingLayout) and pu and ns.IsGamepadUIMode() ~= false
@@ -2159,7 +2202,9 @@ local function Follow(elapsed)
       ns.EnginePanelVisible, ns.EngineFullPanelVisible, lastShown, lastBar, lastView = nil, nil, false, nil, nil
       ns.SetLayersUnlocked(layersUnlocked)
     end
-    return
+    -- true: nothing to follow, the follower sleeps until ns.WakeGamepadPanel (H11). A gap between the game's bars
+    -- and a secret visibility of its bar are read again next frame.
+    return not useHoneycomb and not nativeSecret
   end
   if not lastShown then
     wait = 0
@@ -2200,9 +2245,10 @@ local function Follow(elapsed)
     RefreshPlacementHandles()
     lastBar = nil
   end
-  -- Follow the native fade without inheriting the alpha used to suppress PageUnit.
+  -- Follow the native fade without inheriting the alpha used to suppress PageUnit; each frame, so set only when it
+  -- changes (H11). The cluster is HexHUD's own frame: its alpha, set only from readable values, is not secret.
   local alpha = (preview or placingLayout) and 1 or main:GetEffectiveAlpha()
-  if not (issecretvalue and issecretvalue(alpha)) then cluster:SetAlpha(alpha) end
+  if not (issecretvalue and issecretvalue(alpha)) and alpha ~= cluster:GetAlpha() then cluster:SetAlpha(alpha) end
   NativeArtwork(nativeShown and pu or nil)
   -- Short taps are only visible for a few frames.
   local activeLayer
@@ -2294,10 +2340,14 @@ function ns.InitNativeGamepadSkin()
 
   -- Fail safe: if following the game's bar ever errors (a client update changed its frames), stop, give the
   -- game's own gamepad bar its visibility back and say so, instead of leaving you without visible buttons.
-  local follower = CreateFrame("Frame")
+  -- Each frame while there is something to follow: with nothing (Follow returns true) the follower hides until
+  -- ns.WakeGamepadPanel (H11).
+  follower = CreateFrame("Frame")
   follower:SetScript("OnUpdate", function(self, elapsed)
-    local ok, err = pcall(Follow, elapsed)
-    if not ok then
+    local ok, result = pcall(Follow, elapsed)
+    if ok then
+      if result then self:Hide() end
+    else
       self:SetScript("OnUpdate", nil)
       ns.engineDisplayFailed, ns.EnginePanelVisible, ns.EngineFullPanelVisible = true, nil, nil
       if placementEditor then placementEditor:Hide() end
@@ -2305,11 +2355,22 @@ function ns.InitNativeGamepadSkin()
       cluster:SetAlpha(0)
       NativeArtwork(nil)
       ns.ApplyEngine()
-      ns.Print(ns.OptionsText("MSG_PANEL_STOPPED"):format(tostring(err)))
+      ns.Print(ns.OptionsText("MSG_PANEL_STOPPED"):format(tostring(result)))
     end
   end)
+  -- The wakes on the game's events; the others: the game's bar shown (ApplyGamepadScale), HexHUD's own calls
+  -- (ApplyGamepadPanelLayout, ApplyEngine) and the settings preview (Options.lua).
+  for _, e in ipairs({ "INPUT_DEVICE_INTERFACE_TRANSITION", "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED" }) do
+    ns.On(e, ns.WakeGamepadPanel)
+  end
+  if EventRegistry and EventRegistry.RegisterCallback then
+    EventRegistry:RegisterCallback("EditMode.Enter", ns.WakeGamepadPanel, follower)
+    EventRegistry:RegisterCallback("EditMode.Exit", ns.WakeGamepadPanel, follower)
+  end
 
-  -- events: redraw everything once in the next frame
+  -- events: redraw everything once in the next frame, however many came in it. The cooldown events too: they name
+  -- no slot, so any cell on screen may have changed, and the redraw also catches icon and count changes HexHUD has
+  -- no event of its own for (SPELL_UPDATE_ICON). A redraw makes no new closures or tables (Try above, H11).
   local updater = CreateFrame("Frame")
   updater:Hide()
   updater:SetScript("OnUpdate", function(self)
@@ -2336,17 +2397,17 @@ function ns.InitNativeGamepadSkin()
     ns.On(e, function() wait = 0 end)
   end
 
-  -- range and usability change without an event
-  C_Timer.NewTicker(0.2, function()
-    if not ns.EnginePanelVisible then return end
-    local function UpdateRow(row)
-      for _, h in ipairs(row) do
-        if h.actionSlot and h.icon:IsVisible() then
-          UpdateUsable(h, h.actionSlot)
-          UpdateProc(h, h.actionSlot)
-        end
+  -- range and usability change without an event; UpdateRow made once, not on each tick (H11)
+  local function UpdateRow(row)
+    for _, h in ipairs(row) do
+      if h.actionSlot and h.icon:IsVisible() then
+        UpdateUsable(h, h.actionSlot)
+        UpdateProc(h, h.actionSlot)
       end
     end
+  end
+  C_Timer.NewTicker(0.2, function()
+    if not ns.EnginePanelVisible then return end
     if ns.EngineFullPanelVisible then
       for _, row in pairs(fullRows) do UpdateRow(row) end
     else

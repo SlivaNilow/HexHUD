@@ -3,7 +3,8 @@
 -- quest list, the action bars (keyboard, pet, stance and GamepadMainActionBarFrame), BuffFrame and the Cooldown
 -- Manager icons. What it does to them:
 --   * SetAlpha, in and out of combat. The XP bars are kept at alpha 0: the game sets their alpha back now and then,
---     so it is checked every frame (that only reads GetAlpha() on a handful of frames). The chat and the quest list
+--     so it is checked every frame while they are hidden (that only reads GetAlpha() on a handful of frames; with
+--     none hidden the OnUpdate is off, H11). The chat and the quest list
 --     take the fade's alpha; the bars, BuffFrame and the icons keep their own alpha times the fade's. Core.lua's
 --     fade puts it back when the game changes it.
 --   * the hidden Cooldown Manager: its icons and its viewers (their own alpha is Edit Mode's opacity) at alpha 0
@@ -125,6 +126,10 @@ local function CooldownMouseFrames(mouse)
   end
 end
 
+-- Keeps the transparent frames at alpha 0 each frame (its OnUpdate below): shown only while there are any (H11).
+local enforcer = CreateFrame("Frame")
+enforcer:Hide()
+
 -- Recomputes which frames are transparent; frames that no longer should be get their alpha and mouse back.
 function ns.ApplyHider()
   wipe(active)
@@ -142,6 +147,7 @@ function ns.ApplyHider()
       end
     end
   end
+  enforcer:SetShown(#active > 0)
   CooldownMouseFrames(mouse)
   ApplyMouse(mouse)
 end
@@ -151,13 +157,13 @@ end
 local HIDER_GUARD = "frame hiding"
 local function ShowHiddenFrames()
   wipe(active)
+  enforcer:Hide()
   for f in pairs(touched) do
     if not Forbidden(f) then f:SetAlpha(1) end
   end
 end
 local ApplyHiderHook = ns.Guard(HIDER_GUARD, ns.ApplyHider, ShowHiddenFrames)
 
-local enforcer = CreateFrame("Frame")
 enforcer:SetScript("OnUpdate", ns.Guard(HIDER_GUARD, function()
   for i = 1, #active do
     local f = active[i]

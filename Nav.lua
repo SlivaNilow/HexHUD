@@ -245,6 +245,7 @@ end
 
 local function Open(frame)
   active = frame
+  owner:Show() -- its OnUpdate runs while a window is open (below)
   Capture(frame, true)
   C_Timer.After(0, function() if active == frame then SetFocus(First(Collect(Root(), {}))) end end)
 end
@@ -271,7 +272,9 @@ end
 -- the gold frame hides when its control scrolls away; input capture asked for in a fight is set after it.
 -- A menu closed in any way (B, a choice, the mouse) gives the focus back to the control that had it when the
 -- menu appeared, if that control is still there; otherwise the next D-pad starts from the top as before.
-owner:SetScript("OnUpdate", function()
+-- Each frame only while a window is open: with none, once the menu is forgotten, the owner hides until Open (H11).
+-- Hidden, it still gets its event.
+owner:SetScript("OnUpdate", function(self)
   local menu = OpenMenu()
   if menu ~= menuShown then
     local back = not menu and active and opener
@@ -279,6 +282,7 @@ owner:SetScript("OnUpdate", function()
     if back and back:IsVisible() and Usable(back) then SetFocus(back) end
   end
   if active and highlight and highlight:IsShown() and focus and not focus:IsVisible() then highlight:Hide() end
+  if not active then self:Hide() end
 end)
 owner:RegisterEvent("PLAYER_REGEN_ENABLED")
 owner:SetScript("OnEvent", function()
