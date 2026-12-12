@@ -91,6 +91,10 @@
 --
 -- Files (load order of HexHUD.toc)
 --   Core.lua          settings, events, the fades, hex texture helpers, the root frame, moving
+--   OptionsLocale.lua texts by key (ns.OptionsText) for every file after it: the language tables, the language
+--                     chosen (db.optionsLanguage); a missing text falls back to English, then to the key
+--   Locale-enUS.lua   English texts; a new language is one more such file, listed here and in the .toc
+--   Locale-ruRU.lua   Russian texts
 --   Layout.lua        sizes and positions (same numbers as HexPad), unit placement, Edit Mode layout copies
 --   Hider.lua         the game's frames made transparent or faded: XP bars, chat, quest list, bars, buffs, cooldowns
 --   Buttons.lua       the game's gamepad buttons in the hex look, and HexHUD's own gamepad panels over them
@@ -109,7 +113,6 @@
 --   CastBar.lua       HexHUD look for Blizzard's player, target, focus and boss cast bars
 --   Config.lua        /hexhud commands, the diagnostic dump, reports of blocked actions (gamepadFailures)
 --   Nav.lua           gamepad navigation in HexHUD's windows
---   OptionsLocale.lua English texts of the settings window
 --   Options.lua       the settings window, its game menu and minimap buttons
 --   Binds.lua         the bindings tab: spells and macros onto HexHUD's panels and the forms' slots
 --   GlowOptions.lua   the glow tab: resource glow rules per spell, the glow's look
@@ -441,7 +444,7 @@ mover:EnableMouse(true)
 mover:Hide()
 local moverText = mover:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 moverText:SetPoint("TOP", 0, -6)
-moverText:SetText("HexHUD: drag me (snaps to the center), or nudge with the D-pad. A / B or /hexhud lock when done")
+mover:SetScript("OnShow", function() moverText:SetText(ns.OptionsText("HUD_MOVE_HINT")) end)
 
 -- controller while unlocked: D-pad nudges the HUD, A or B locks it again
 local NUDGE = { PADDUP = { 0, 1 }, PADDDOWN = { 0, -1 }, PADDLEFT = { -1, 0 }, PADDRIGHT = { 1, 0 } }
@@ -539,15 +542,16 @@ end
 ns.FADE_CONDITIONS = {
   "always", "hover", "combat", "outofcombat", "party", "raid", "target", "casting", "lb", "select", "messages",
 }
+-- names: keys of the locale tables (OptionsLocale.lua), or the buttons' own names, which pass through as they are
 ns.FADE_BUTTONS = {
   { "PADLSHOULDER", "LB / L1" }, { "PADRSHOULDER", "RB / R1" },
   { "PADLTRIGGER", "LT / L2" }, { "PADRTRIGGER", "RT / R2" },
   { "PADBACK", "Select / View" }, { "PADFORWARD", "Start / Menu" },
   { "PADLSTICK", "LS / L3" }, { "PADRSTICK", "RS / R3" },
-  { "PAD1", "A / Крест" }, { "PAD2", "B / Круг" },
-  { "PAD3", "X / Квадрат" }, { "PAD4", "Y / Треугольник" },
-  { "PADDUP", "Стрелка вверх" }, { "PADDDOWN", "Стрелка вниз" },
-  { "PADDLEFT", "Стрелка влево" }, { "PADDRIGHT", "Стрелка вправо" },
+  { "PAD1", "FADE_PAD_A" }, { "PAD2", "FADE_PAD_B" },
+  { "PAD3", "FADE_PAD_X" }, { "PAD4", "FADE_PAD_Y" },
+  { "PADDUP", "FADE_PAD_UP" }, { "PADDDOWN", "FADE_PAD_DOWN" },
+  { "PADDLEFT", "FADE_PAD_LEFT" }, { "PADDRIGHT", "FADE_PAD_RIGHT" },
 }
 ns.FADE_BUTTON_NAMES = {}
 for _, choice in ipairs(ns.FADE_BUTTONS) do ns.FADE_BUTTON_NAMES[choice[1]] = choice[2] end
@@ -715,6 +719,13 @@ ns.On("ADDON_LOADED", function(_, name)
   db.bindsScale = nil
   if type(db.fadeCfg) == "table" then db.fadeCfg.mapbuttons = nil end
   if db.visibilityPart == "mapbuttons" then db.visibilityPart = "minimap" end
+  -- 1.1 kept the language in db.language ("auto", "en", "ru"): it moves to optionsLanguage unless a language is
+  -- chosen there already; dropped after, so "auto" chosen later stays
+  local oldLanguage = ({ en = "enUS", ru = "ruRU" })[db.language]
+  if oldLanguage and (db.optionsLanguage == nil or db.optionsLanguage == ns.defaults.optionsLanguage) then
+    db.optionsLanguage = oldLanguage
+  end
+  db.language = nil
   -- the hooks ns.Guard stopped: one session back is kept. The last session's move to hookFailuresBefore (older ones
   -- are dropped) and this one's start empty, before ns.db is set: StopGuard writes only through ns.db
   db.hookFailuresBefore = type(db.hookFailures) == "table" and db.hookFailures or nil
@@ -738,12 +749,12 @@ ns.On("PLAYER_LOGIN", function()
     if ns[init] then
       local ok, err = pcall(ns[init])
       if not ok then
-        ns.Print("|cffff5555" .. init .. " failed:|r " .. tostring(err))
+        ns.Print(ns.OptionsText("MSG_INIT_FAILED"):format(init, tostring(err)))
       end
     end
   end
   ns.UpdateFade()
   if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("HexPad") then
-    ns.Print("HexPad is enabled too: disable it, both draw the same HUD and HexPad takes over the gamepad buttons.")
+    ns.Print(ns.OptionsText("MSG_HEXPAD_CONFLICT"))
   end
 end)

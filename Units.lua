@@ -209,7 +209,8 @@ local function UpdateHealth(f)
   local health = UnitHealth(unit)
   CopyBarValue(hp, f.stockHealth, health, UnitHealthMax(unit))
   if UnitIsDeadOrGhost(unit) then
-    hp.text:SetText(UnitIsGhost(unit) and "Ghost" or "Dead")
+    -- dead: the game's own word (DEAD, as for the ToT name below); the game has none for a ghost
+    hp.text:SetText(UnitIsGhost(unit) and ns.OptionsText("FRAME_GHOST") or (DEAD or "Dead"))
     return
   end
   local ok = pcall(function()

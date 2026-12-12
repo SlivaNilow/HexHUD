@@ -108,7 +108,7 @@ local BASE_ROW_OFFSET = 0.43
 -- Cross panel centers from the sketch, in units of the distance between
 -- the D-pad and face-button groups within a panel.
 local FULL_LAYERS = {
-  { "base", "База", 0, BASE_ROW_OFFSET },
+  { "base", "LAYER_BASE", 0, BASE_ROW_OFFSET },
   { "L", "L2", -1.74, 0 },
   { "R", "R2", 1.74, 0 },
   { "LR", "L2+R2", 0, -BASE_ROW_OFFSET },
@@ -131,15 +131,15 @@ local panelAnchor
 local pageLabel
 
 ns.GAMEPAD_BORDER_COLORS = {
-  { "purple", "Фиолетовый", { 0.68, 0.49, 1.00 } },
-  { "gold", "Золотой", { 1.00, 0.77, 0.30 } },
-  { "blue", "Голубой", { 0.30, 0.72, 1.00 } },
-  { "silver", "Серебристый", { 0.82, 0.86, 0.92 } },
-  { "pink", "Розовый", { 1.00, 0.55, 0.80 } },
-  { "amber", "Янтарный", { 1.00, 0.57, 0.20 } },
-  { "indigo", "Синий", { 0.37, 0.47, 0.95 } },
-  { "white", "Белый", { 0.98, 0.98, 0.99 } },
-  { "class", "Цвет класса" },
+  { "purple", "COLOR_PURPLE", { 0.68, 0.49, 1.00 } },
+  { "gold", "COLOR_GOLD", { 1.00, 0.77, 0.30 } },
+  { "blue", "COLOR_BLUE", { 0.30, 0.72, 1.00 } },
+  { "silver", "COLOR_SILVER", { 0.82, 0.86, 0.92 } },
+  { "pink", "COLOR_PINK", { 1.00, 0.55, 0.80 } },
+  { "amber", "COLOR_AMBER", { 1.00, 0.57, 0.20 } },
+  { "indigo", "COLOR_INDIGO", { 0.37, 0.47, 0.95 } },
+  { "white", "COLOR_WHITE", { 0.98, 0.98, 0.99 } },
+  { "class", "COLOR_CLASS" },
 }
 
 function ns.GetGamepadBorderColor(value)
@@ -179,7 +179,7 @@ local function CleanProfileName(value)
 end
 
 function ns.GamepadProfileName(profile)
-  return CleanProfileName(profile.name) or ns.OptionsText("Свой профиль")
+  return CleanProfileName(profile.name) or ns.OptionsText("PROFILE_DEFAULT_NAME")
 end
 
 local function ProfileNameTaken(name, exceptID)
@@ -193,7 +193,7 @@ end
 
 local function NextProfileName()
   local number = #ns.db.gamepadCustomProfiles + 1
-  local format = ns.OptionsText("Профиль %d")
+  local format = ns.OptionsText("PROFILE_NUMBERED")
   local name = format:format(number)
   while ProfileNameTaken(name) do
     number = number + 1
@@ -214,7 +214,7 @@ local function MigrateCustomGamepadProfile()
   if IsCustomGamepadProfile(profile) then
     local current = ns.SelectedGamepadProfile()
     local id = #ns.db.gamepadCustomProfiles + 1
-    local name = ns.OptionsText("Свой профиль")
+    local name = ns.OptionsText("PROFILE_DEFAULT_NAME")
     profile.name = ProfileNameTaken(name) and NextProfileName() or name
     ns.db.gamepadCustomProfiles[id] = profile
     if ns.db.gamepadPanelLayout == "custom" and not current then ns.db.gamepadCustomProfileID = id end
@@ -495,7 +495,8 @@ end
 --   simple  the earlier look: the proc halo around the cell, the rule fill inside it
 -- Only plain textures and animations, made on first use: they may be made and shown in combat too.
 
-ns.GLOW_STYLES = { { "retail", "Ретейл" }, { "sparks", "Искры" }, { "simple", "Простая" } }
+ns.GLOW_STYLES = { { "retail", "GLOW_STYLE_RETAIL" }, { "sparks", "GLOW_STYLE_SPARKS" },
+  { "simple", "GLOW_STYLE_SIMPLE" } }
 
 function ns.GetGlowStyle()
   local style = ns.db.glowStyle
@@ -1957,10 +1958,10 @@ local function CreateLayers()
     RefreshPlacementHandles()
   end)
 
-  local title = Label(placementEditor, ns.OptionsText("Свой профиль"), 1, 0.83, 0.35)
+  local title = Label(placementEditor, ns.OptionsText("PLACEMENT_TITLE"), 1, 0.83, 0.35)
   title:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
   title:SetPoint("TOP", 0, -11)
-  Label(placementEditor, ns.OptionsText("Имя профиля")):SetPoint("TOPLEFT", 18, -38)
+  Label(placementEditor, ns.OptionsText("PLACEMENT_NAME")):SetPoint("TOPLEFT", 18, -38)
   profileNameInput = CreateFrame("EditBox", nil, placementEditor, "InputBoxTemplate")
   profileNameInput:SetPoint("TOPLEFT", 119, -32)
   profileNameInput:SetSize(293, 24)
@@ -1968,9 +1969,9 @@ local function CreateLayers()
   profileNameInput:SetMaxLetters(48)
   profileNameInput:SetScript("OnEnterPressed", profileNameInput.ClearFocus)
   profileNameInput:SetScript("OnEscapePressed", profileNameInput.ClearFocus)
-  local hint = Label(placementEditor, ns.OptionsText("У каждой группы кнопок своя ручка. Метки можно перетаскивать."))
+  local hint = Label(placementEditor, ns.OptionsText("PLACEMENT_HINT"))
   hint:SetPoint("TOP", 0, -65)
-  local details = Label(placementEditor, ns.OptionsText("Удерживайте Shift, чтобы отключить привязку к направляющим."))
+  local details = Label(placementEditor, ns.OptionsText("PLACEMENT_SHIFT_HINT"))
   details:SetPoint("TOP", hint, "BOTTOM", 0, -5)
   profileNameError = Label(placementEditor, "", 1, 0.48, 0.46)
   profileNameError:SetPoint("TOP", 0, -99)
@@ -1980,16 +1981,16 @@ local function CreateLayers()
   local done = CreateFrame("Button", nil, placementEditor, "UIPanelButtonTemplate")
   done:SetSize(98, 24)
   done:SetPoint("BOTTOM", -150, 9)
-  done:SetText(ns.OptionsText("Сохранить"))
+  done:SetText(ns.OptionsText("PLACEMENT_SAVE"))
   done:SetScript("OnClick", function()
     if not placementDraft or InCombatLockdown() then return end
     local name = CleanProfileName(profileNameInput:GetText())
     if not name then
-      profileNameError:SetText(ns.OptionsText("Имя до 24 символов. Русские и латинские буквы, цифры, пробел, дефис и подчёркивание."))
+      profileNameError:SetText(ns.OptionsText("PLACEMENT_NAME_RULES"))
       return
     end
     if ProfileNameTaken(name, placementProfileID) then
-      profileNameError:SetText(ns.OptionsText("Профиль с таким именем уже есть."))
+      profileNameError:SetText(ns.OptionsText("PLACEMENT_NAME_TAKEN"))
       return
     end
     local id = placementProfileID or (#ns.db.gamepadCustomProfiles + 1)
@@ -2003,7 +2004,7 @@ local function CreateLayers()
   undoButton = CreateFrame("Button", nil, placementEditor, "UIPanelButtonTemplate")
   undoButton:SetSize(184, 24)
   undoButton:SetPoint("BOTTOM", 0, 9)
-  undoButton:SetText(ns.OptionsText("Отменить перемещение"))
+  undoButton:SetText(ns.OptionsText("PLACEMENT_UNDO"))
   undoButton:SetScript("OnClick", function()
     if not placementDraft or InCombatLockdown() then return end
     local move = table.remove(placementUndo)
@@ -2013,7 +2014,7 @@ local function CreateLayers()
   local cancel = CreateFrame("Button", nil, placementEditor, "UIPanelButtonTemplate")
   cancel:SetSize(98, 24)
   cancel:SetPoint("BOTTOM", 150, 9)
-  cancel:SetText(ns.OptionsText("Отмена"))
+  cancel:SetText(ns.OptionsText("PLACEMENT_CANCEL"))
   cancel:SetScript("OnClick", function()
     ns.CancelPanelPlacement()
     ns.ShowGamepadSettings()
@@ -2247,7 +2248,7 @@ local function Follow(elapsed)
   if shownView then
     pageLabel:SetText("") -- the engine picks the page itself; the border colour shows the panel
   elseif page and (page ~= 1 or ns.ShownNotSecret(tracker)) then
-    pageLabel:SetText("PAGE " .. page)
+    pageLabel:SetText(ns.OptionsText("HUD_PAGE"):format(page))
   else
     pageLabel:SetText("")
   end
@@ -2304,7 +2305,7 @@ function ns.InitNativeGamepadSkin()
       cluster:SetAlpha(0)
       NativeArtwork(nil)
       ns.ApplyEngine()
-      ns.Print("HexHUD gamepad panel stopped: " .. tostring(err))
+      ns.Print(ns.OptionsText("MSG_PANEL_STOPPED"):format(tostring(err)))
     end
   end)
 

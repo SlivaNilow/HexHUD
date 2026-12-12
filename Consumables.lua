@@ -1,5 +1,6 @@
 -- Place one button per eligible consumable on a native keyboard/mouse bar.
 local _, ns = ...
+local T = ns.OptionsText
 local CONSUMABLE = Enum and Enum.ItemClass and Enum.ItemClass.Consumable or 0
 local FOOD, DRINK, POTIONS = 1, 2, 3
 local placementButton
@@ -149,12 +150,12 @@ local function PlaceConsumables()
   local visible = bar and bar:IsVisible()
   if not bar or ns.AnySecret(visible) or not visible then return end
   if SecureCmdOptionParse("[vehicleui][overridebar][possessbar][shapeshift][petbattle] special") then
-    return ns.Print("Размещение недоступно на временной панели.")
+    return ns.Print(T("MSG_CONSUM_SPECIAL_BAR"))
   end
-  if GetCursorInfo() then return ns.Print("Освободи курсор перед размещением расходников.") end
+  if GetCursorInfo() then return ns.Print(T("MSG_CONSUM_CURSOR")) end
   local pickup = C_Container and C_Container.PickupContainerItem or PickupContainerItem
   local place = PlaceAction or (C_ActionBar and C_ActionBar.PutActionInSlot)
-  if not (pickup and place) then return ns.Print("Размещение расходников недоступно в этом клиенте.") end
+  if not (pickup and place) then return ns.Print(T("MSG_CONSUM_UNAVAILABLE")) end
 
   local free, itemsOnBar = ReadConsumableBar(bar)
   local list = Scan()
@@ -180,13 +181,13 @@ local function PlaceConsumables()
     end
   end
   if missing == 0 then
-    ns.Print("В сумках нет новых расходников для этой панели.")
+    ns.Print(T("MSG_CONSUM_NONE"))
   elseif #free == 0 then
-    ns.Print("На панели нет свободных ячеек.")
+    ns.Print(T("MSG_CONSUM_NO_SLOTS"))
   elseif placed == 0 then
-    ns.Print("Не удалось разместить расходники.")
+    ns.Print(T("MSG_CONSUM_FAILED"))
   else
-    ns.Print(("Добавлено видов расходников: %d из %d."):format(placed, missing))
+    ns.Print(T("MSG_CONSUM_PLACED"):format(placed, missing))
   end
 end
 
@@ -278,10 +279,10 @@ local function InitPlacement()
   placementButton:SetScript("OnEnter", function(self)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText("Разместить расходники")
-    GameTooltip:AddLine("Добавляет еду, питьё, зелья, эликсиры и настои в свободные ячейки панели.", 1, 1, 1, true)
-    if ns.db.consumBandages then GameTooltip:AddLine("Добавляет бинты.") end
-    if ns.db.consumScrolls then GameTooltip:AddLine("Добавляет свитки.") end
+    GameTooltip:SetText(T("CONSUM_TOOLTIP_TITLE"))
+    GameTooltip:AddLine(T("CONSUM_TOOLTIP_TEXT"), 1, 1, 1, true)
+    if ns.db.consumBandages then GameTooltip:AddLine(T("CONSUM_TOOLTIP_BANDAGES")) end
+    if ns.db.consumScrolls then GameTooltip:AddLine(T("CONSUM_TOOLTIP_SCROLLS")) end
     GameTooltip:Show()
   end)
   placementButton:SetScript("OnLeave", function()

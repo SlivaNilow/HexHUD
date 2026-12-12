@@ -1,239 +1,42 @@
+-- Localization: HexHUD's texts by neutral keys (TAB_APPEARANCE, MSG_JUNK_SOLD), one table per language. Each
+-- table is its own file (Locale-enUS.lua, Locale-ruRU.lua) that hands it to ns.AddLocale; a new language is one
+-- more such file and its line in the .toc, after this one (owner's decision, Q1). ns.OptionsText(key) gives the
+-- chosen language's text, else the English one (Q2), else the key itself: names of controller and keyboard keys
+-- ("LB / L1", "Shift") have no key and pass through as they are.
+
 local _, ns = ...
 
-local english = {
-  ["Язык"] = "Language",
-  ["Как в игре"] = "Game language",
-  ["Перезагрузите интерфейс, чтобы сменить язык."] = "Reload the UI to change the language.",
-  ["Оформление"] = "Appearance",
-  ["Видимость"] = "Visibility",
-  ["Настройки"] = "Settings",
-  ["Бинды"] = "Bindings",
-  ["Включите «Панели HexHUD по цели», чтобы менять бинды."] = "Enable HexHUD panels by target to edit bindings.",
-  ["Включите «Панели HexHUD по цели» во вкладке «Бинды», чтобы перемещать HUD."] = "Enable HexHUD panels by target on the Bindings tab to move the HUD.",
-  ["Подсветка"] = "Glow",
-  ["Диагностика эффектов"] = "Aura diagnostics",
-  ["Отчёт после боя"] = "Report after combat",
-  ["Отчёт за последний бой"] = "Last combat report",
-  ["Мои правила"] = "My Rules",
-  ["Поиск по имени или ID"] = "Search by name or ID",
-  ["Выберите заклинание"] = "Choose a spell",
-  ["Ресурс"] = "Resource",
-  ["Порог подсветки"] = "Glow threshold",
-  ["Сохранить правило"] = "Save Rule",
-  ["Удалить"] = "Remove",
-  ["Заклинание %d"] = "Spell %d",
-  ["Нет сохранённых правил"] = "No saved rules",
-  ["Ничего не найдено"] = "No spells found",
-  ["Введите порог от 1."] = "Enter a threshold of at least 1.",
-  ["Правило сохранено."] = "Rule saved.",
-  ["Правило удалено."] = "Rule removed.",
-  ["Вид подсветки"] = "Glow style",
-  ["Ретейл"] = "Retail",
-  ["Искры"] = "Sparks",
-  ["Простая"] = "Simple",
-  ["Энергия Света"] = "Holy Power",
-  ["Осколки души"] = "Soul Shards",
-  ["Энергия"] = "Energy",
-  ["Ярость"] = "Rage",
-  ["Концентрация"] = "Focus",
-  ["Мана"] = "Mana",
-  ["Скрыть трекер"] = "Hide tracker",
-  ["Трекер остаётся включённым: из него обводка на кнопках берёт время эффектов"] =
-    "The tracker stays on: button outlines take aura times from it",
-  ["Трекер перезарядок выключен — включите «%s» в настройках игры."] =
-    "The cooldown tracker is off. Turn on ‘%s’ in the game settings.",
-  ["Трекер перезарядок выключен — включите его в настройках игры."] =
-    "The cooldown tracker is off. Turn it on in the game settings.",
-  ["Иначе в бою обводка некоторых эффектов не работает."] = "Otherwise some aura outlines do not work in combat.",
-  ["Панели ПК"] = "PC Bars",
-  ["Перезагрузка доступна после боя."] = "Reload is available after combat.",
-  ["Для применения изменений нужна перезагрузка интерфейса."] = "Reload the UI to apply changes.",
-  ["Перезагрузить интерфейс"] = "Reload UI",
-  ["Масштаб %d%%"] = "Scale %d%%",
-  ["Настройки HexHUD"] = "HexHUD Settings",
-  ["Значки аддонов"] = "Add-on icons",
-  ["Перетащи ЛКМ, чтобы переместить кнопку"] = "Left-drag to move the button",
-  ["ЛКМ — открыть настройки"] = "Left-click to open settings",
-  ["ПКМ — перезагрузить интерфейс"] = "Right-click to reload the UI",
+local locales, order = {}, {}
 
-  ["Рамки и цель"] = "Unit Frames and Target",
-  ["Оформление игрока, цели и фокуса"] = "Style player, target and focus frames",
-  ["Оформление питомца"] = "Style the pet frame",
-  ["Рамки группы в стиле HexHUD"] = "Style party frames",
-  ["Показывать подсказку у цели"] = "Show the target tooltip",
-  ["Масштаб информации о цели"] = "Target info scale",
-  ["Бой"] = "Combat",
-  ["Очки серии приёмов"] = "Combo points",
-  ["Оформление полосы каста игрока"] = "Style the player's cast bar",
-  ["Оформление каста цели и фокуса"] = "Style target and focus cast bars",
-  ["Эффекты цели"] = "Target auras",
-  ["Эффекты игрока в сотах"] = "Hexagonal player auras",
-  ["Расходники и торговля"] = "Consumables and Vendors",
-  ["Бинты на панели расходников"] = "Bandages on the consumables bar",
-  ["Свитки на панели расходников"] = "Scrolls on the consumables bar",
-  ["Автопродажа серого хлама"] = "Automatically sell junk",
-  ["Неймплейты"] = "Nameplates",
-  ["Скрыть полоски над чужими\nпитомцами и спутниками"] = "Hide nameplates for other players'\npets and companions",
-  ["Сузить полоску над своим питомцем"] = "Narrow your pet's nameplate",
-  ["Ширина полоски питомца"] = "Pet nameplate width",
-  ["Миникарта"] = "Minimap",
-  ["Опыт вокруг миникарты"] = "XP ring around the minimap",
-  ["Панель значков аддонов"] = "Add-on icon tray",
-  ["Координаты"] = "Coordinates",
-  ["Select открывает карту"] = "Select opens the world map",
-  ["Интерфейс"] = "Interface",
-  ["Соты на панелях без геймпада"] = "Hexagonal PC action buttons",
-  ["Фон чата"] = "Chat background",
-  ["Скрыть полосы опыта и репутации"] = "Hide XP and reputation bars",
-
-  ["Портреты"] = "Portraits",
-  ["Чат"] = "Chat",
-  ["Задания"] = "Quests",
-  ["Панели"] = "Action Bars",
-  ["Всегда"] = "Always",
-  ["При наведении"] = "On mouseover",
-  ["Когда есть цель"] = "With a target",
-  ["Во время каста"] = "While casting",
-  ["При новом сообщении"] = "On new messages",
-  ["В бою"] = "In combat",
-  ["Вне боя"] = "Out of combat",
-  ["В группе"] = "In a party",
-  ["В рейде"] = "In a raid",
-  ["Показывать при любом из выбранных условий"] = "Show when any selected condition is met",
-  ["Непрозрачность при скрытии"] = "Opacity when hidden",
-  ["Трекер скрыт галочкой на вкладке «Подсветка»"] = "The tracker is hidden by the check box on the ‘Glow’ tab",
-  ["Задержка скрытия (сек.)"] = "Hide delay (sec.)",
-  ["Кнопка показа (%s)"] = "Show button (%s)",
-  ["Не назначена"] = "Unassigned",
-  [" или "] = " or ",
-  ["Стрелка вверх"] = "D-pad Up",
-  ["Стрелка вниз"] = "D-pad Down",
-  ["Стрелка влево"] = "D-pad Left",
-  ["Стрелка вправо"] = "D-pad Right",
-  ["A / Крест"] = "A / Cross",
-  ["B / Круг"] = "B / Circle",
-  ["X / Квадрат"] = "X / Square",
-  ["Y / Треугольник"] = "Y / Triangle",
-
-  ["Не переключать"] = "Keep current page",
-  ["Выключено"] = "Off",
-  ["Панель"] = "Action Bar",
-  ["Основная"] = "Main Bar",
-  ["Панель 2"] = "Bar 2",
-  ["Панель 3"] = "Bar 3",
-  ["Панель 4"] = "Bar 4",
-  ["Панель 5"] = "Bar 5",
-  ["Панель 6"] = "Bar 6",
-  ["Панель 7"] = "Bar 7",
-  ["Панель 8"] = "Bar 8",
-  ["Союзник под курсором"] = "Mouseover ally",
-  ["Враг под курсором"] = "Mouseover enemy",
-  ["Выбран союзник"] = "Ally targeted",
-  ["Выбран враг"] = "Enemy targeted",
-  ["Привязка рамок к сетке"] = "Snap frames to grid",
-  ["Панель для расходников"] = "Consumables bar",
-  ["Оформление неймплейтов HexHUD"] = "HexHUD nameplates",
-  ["Стиль окна Esc, меню и сумок"] = "Style the Esc menu, micro menu and bags",
-  ["Иконки трекера в сотах"] = "Hexagonal tracker icons",
-  ["Бафы"] = "Buffs",
-  ["Трекер"] = "Tracker",
-
-  ["Панели HexHUD по цели"] = "HexHUD panels by target",
-  ["Сетка"] = "Grid",
-  ["Матрица"] = "Matrix",
-  ["Одна панель"] = "Single panel",
-  ["Столбец"] = "Column",
-  ["Крест"] = "Cross",
-  ["База сверху"] = "Base above",
-  ["Боковые ряды"] = "Stacked sides",
-  ["Свой профиль"] = "Custom layout",
-  ["Свои профили"] = "Custom profiles",
-  ["Новый профиль"] = "New profile",
-  ["Имя профиля"] = "Profile name",
-  ["Профиль %d"] = "Profile %d",
-  ["Профиль с таким именем уже есть."] = "A profile with that name already exists.",
-  ["Удалить профиль «%s»?"] = "Delete the profile ‘%s’?",
-  ["Имя до 24 символов. Русские и латинские буквы, цифры, пробел, дефис и подчёркивание."] = "Use up to 24 characters. Russian or Latin letters, digits, spaces, hyphens and underscores.",
-  ["Выберите раскладку и нажмите «Новый профиль»."] = "Choose a layout and select New profile.",
-  ["Включите панели HexHUD во вкладке «Бинды»."] = "Enable HexHUD panels on the Bindings tab.",
-  ["Редактировать"] = "Edit",
-  ["Сохранить"] = "Save",
-  ["Отменить перемещение"] = "Undo last move",
-  ["У каждой группы кнопок своя ручка. Метки можно перетаскивать."] = "Each button group has a handle. Drag labels to move them.",
-  ["Удерживайте Shift, чтобы отключить привязку к направляющим."] = "Hold Shift to move without snapping to guides.",
-  ["Скрыть метки панелей"] = "Hide panel labels",
-  ["Цвет рамок"] = "Border color",
-  ["Раскладка"] = "Layout",
-  ["Оформление панели"] = "Panel appearance",
-  ["Цвет класса"] = "Class color",
-  ["Фиолетовый"] = "Purple",
-  ["Золотой"] = "Gold",
-  ["Голубой"] = "Light blue",
-  ["Серебристый"] = "Silver",
-  ["Розовый"] = "Pink",
-  ["Янтарный"] = "Amber",
-  ["Синий"] = "Blue",
-  ["Белый"] = "White",
-  ["Масштаб панели геймпада"] = "Gamepad bar scale",
-  ["На экране %.0f%%"] = "On screen %.0f%%",
-  ["Без цели"] = "No Target",
-  ["Враг"] = "Enemy",
-  ["Союзник"] = "Ally",
-  ["Скопировать с"] = "Copy from",
-  ["Скопируйте привязки, чтобы изменить их на этой вкладке."] = "Copy the bindings to edit them on this tab.",
-  ["Заменяет привязки текущей вкладки во всех четырёх слоях."] = "Replaces the current tab's bindings on all four layers.",
-  ["Освободите курсор перед копированием."] = "Clear the cursor before copying.",
-  ["Копирование привязок недоступно."] = "Binding copy is unavailable.",
-  ["Недостаточно свободных ячеек для копирования."] = "Not enough free action slots to copy this tab.",
-  ["Не удалось подготовить кнопку %s (%s) к копированию."] = "Could not prepare %s (%s) for copying.",
-  ["Копирование не удалось. Прежние привязки восстановлены."] = "Copy failed. The previous bindings were restored.",
-  ["Копирование прервано. Часть прежних привязок не удалось восстановить."] = "Copy interrupted. Some previous bindings could not be restored.",
-  ["Привязки скопированы. Теперь их можно менять на этой вкладке."] = "Bindings copied. You can edit them on this tab now.",
-  ["База"] = "Base",
-  ["без триггеров"] = "no triggers held",
-  ["зажат левый триггер"] = "left trigger held",
-  ["зажат правый триггер"] = "right trigger held",
-  ["зажаты оба триггера"] = "both triggers held",
-  ["влево"] = "Left",
-  ["вверх"] = "Up",
-  ["вправо"] = "Right",
-  ["вниз"] = "Down",
-  ["В бою бинды менять нельзя."] = "Bindings can be changed after combat.",
-  ["Эта кнопка недоступна."] = "This button is unavailable.",
-  ["Назначена кнопка %s (%s)."] = "Assigned %s (%s).",
-  ["Очищена кнопка %s (%s)."] = "Cleared %s (%s).",
-  ["Очистить"] = "Clear",
-  ["Прыжок"] = "Jump",
-  ["Взаимод."] = "Interact",
-  ["Отмена"] = "Cancel",
-  ["Меню цели"] = "Target Menu",
-  ["Действие игры: %s"] = "Game action: %s",
-  ["Пусто: перетащите сюда заклинание или выберите действие слева."] = "Empty. Drag a spell here or select an action on the left.",
-  ["«%s» на курсоре: щёлкните по кнопке справа."] = "%s is on your cursor. Click a button on the right.",
-  ["Заклинания"] = "Spells",
-  ["Макросы"] = "Macros",
-  ["Только высший ранг"] = "Highest rank only",
-  ["Выставить высшие ранги"] = "Upgrade to Highest Ranks",
-  ["Освободите курсор перед обновлением рангов."] = "Clear the cursor before upgrading ranks.",
-  ["Обновление рангов недоступно."] = "Rank upgrades are unavailable.",
-  ["Низшие ранги не найдены."] = "No lower ranks found.",
-  ["Обновлено рангов: %d из %d."] = "Upgraded %d of %d ranks.",
-  ["Обновлено рангов: %d."] = "Upgraded %d ranks.",
-  ["Перетащите заклинание или макрос (из списка или из книги заклинаний игры) на кнопку."] = "Drag a spell or macro from the list or spellbook onto a button.",
-  ["Правый клик — очистить. Перетащите заклинание с кнопки, чтобы снять его."] = "Right-click to clear a button. You can also drag a spell off the button to remove it.",
-  ["Обычный"] = "Normal",
-  ["стелс"] = "stealth",
-  ["Стелс"] = "Stealth",
-  ["Форма %d"] = "Form %d",
-  ["Форма появится здесь после первого входа в неё."] = "A form appears here once you enter it.",
-  ["общий для всех целей"] = "shared by all targets",
-}
-
-function ns.ResolveOptionsLanguage(preference)
-  if preference == "ruRU" or preference == "enUS" then return preference end
-  return GetLocale() == "ruRU" and "ruRU" or "enUS"
+-- code: as GetLocale() names the language; nativeName: its name in the settings header, in that language
+function ns.AddLocale(code, nativeName, strings)
+  local locale = locales[code]
+  if not locale then
+    locale = { strings = {} }
+    locales[code] = locale
+    order[#order + 1] = code
+  end
+  locale.name = nativeName
+  for key, text in pairs(strings) do locale.strings[key] = text end
 end
 
+-- the registered languages in load order: { code, nativeName } each
+function ns.OptionsLanguages()
+  local list = {}
+  for i, code in ipairs(order) do list[i] = { code, locales[code].name } end
+  return list
+end
+
+-- the saved choice (db.optionsLanguage): a registered code, or "auto": the game's language when there is a table
+-- for it, else English
+function ns.ResolveOptionsLanguage(preference)
+  if locales[preference] then return preference end
+  local game = GetLocale()
+  if locales[game] then return game end
+  return "enUS"
+end
+
+-- the language of this session: a change waits for /reload (the settings footer says so)
 local activeLanguage
 function ns.OptionsLanguage()
   if not ns.db then return ns.ResolveOptionsLanguage() end
@@ -241,8 +44,11 @@ function ns.OptionsLanguage()
   return activeLanguage
 end
 
-function ns.OptionsText(text)
-  if ns.OptionsLanguage() == "enUS" then return english[text] or text end
+function ns.OptionsText(key)
+  local locale = locales[ns.OptionsLanguage()]
+  local text = locale and locale.strings[key]
+  if text == nil and locales.enUS then text = locales.enUS.strings[key] end
+  if text == nil then return key end
   return text
 end
 

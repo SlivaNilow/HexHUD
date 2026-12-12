@@ -8,11 +8,11 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
   local selected, powerIndex, rulesOnly = nil, 1, next(ns.db.resourceGlow) ~= nil
   local chosenPower
 
-  local allButton = Button(page, "Заклинания", 105)
+  local allButton = Button(page, "GLOW_SPELLS", 105)
   allButton:SetPoint("TOPLEFT", 0, -4)
-  local rulesButton = Button(page, "Мои правила", 105)
+  local rulesButton = Button(page, "GLOW_MY_RULES", 105)
   rulesButton:SetPoint("LEFT", allButton, "RIGHT", 6, 0)
-  Text(page, "Поиск по имени или ID"):SetPoint("TOPLEFT", 0, -39)
+  Text(page, "GLOW_SEARCH"):SetPoint("TOPLEFT", 0, -39)
   local search = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
   search:SetPoint("TOPLEFT", 4, -55)
   search:SetSize(width - 4, 22)
@@ -28,17 +28,17 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
   local empty = Text(page, "")
   empty:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -6)
 
-  local spellName = Text(page, "Выберите заклинание", "GameFontNormalLarge")
+  local spellName = Text(page, "GLOW_CHOOSE_SPELL", "GameFontNormalLarge")
   spellName:SetPoint("TOPLEFT", 266, -6)
   spellName:SetWidth(244)
   spellName:SetJustifyH("LEFT")
   local editor = CreateFrame("Frame", nil, page)
   editor:SetPoint("TOPLEFT", page, "TOPLEFT", 266, -63)
   editor:SetSize(244, 230)
-  Text(editor, "Ресурс"):SetPoint("TOPLEFT")
+  Text(editor, "GLOW_RESOURCE"):SetPoint("TOPLEFT")
   local powerButton = Button(editor, "", 230)
   powerButton:SetPoint("TOPLEFT", 0, -18)
-  Text(editor, "Порог подсветки"):SetPoint("TOPLEFT", 0, -57)
+  Text(editor, "GLOW_THRESHOLD"):SetPoint("TOPLEFT", 0, -57)
   local amount = CreateFrame("EditBox", nil, editor, "InputBoxTemplate")
   amount:SetPoint("TOPLEFT", 40, -75)
   amount:SetSize(150, 24)
@@ -50,9 +50,9 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
   minus:SetPoint("RIGHT", amount, "LEFT", -10, 0)
   local plus = Button(editor, "+", 30)
   plus:SetPoint("LEFT", amount, "RIGHT", 8, 0)
-  local save = Button(editor, "Сохранить правило", 132)
+  local save = Button(editor, "GLOW_SAVE_RULE", 132)
   save:SetPoint("TOPLEFT", 0, -115)
-  local remove = Button(editor, "Удалить", 90)
+  local remove = Button(editor, "GLOW_REMOVE_RULE", 90)
   remove:SetPoint("LEFT", save, "RIGHT", 8, 0)
   local status = Text(page, "", "GameFontNormalSmall")
   status:SetPoint("TOPLEFT", 266, -210)
@@ -61,7 +61,7 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
 
   -- The look of every glow (Buttons.lua), a row of choices like the layouts on the settings tab; it applies at
   -- once to the cells and the game's gamepad bar.
-  Text(page, "Вид подсветки"):SetPoint("TOPLEFT", 266, -320)
+  Text(page, "GLOW_STYLE"):SetPoint("TOPLEFT", 266, -320)
   local styleButtons = {}
   local function RefreshStyle()
     local current = ns.GetGlowStyle()
@@ -83,13 +83,12 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
 
   -- The game's Cooldown Manager made invisible (Hider.lua), on this tab (owner's decision). It stays on and shown:
   -- the outlines on the buttons take aura times from it when the game keeps an aura's data secret.
-  Check(page, 0, -382, "Скрыть трекер", function() return ns.db.hideCooldownTracker end, function(checked)
+  Check(page, 0, -382, "GLOW_HIDE_TRACKER", function() return ns.db.hideCooldownTracker end, function(checked)
     ns.db.hideCooldownTracker = checked
     ns.ApplyHider()
     ns.UpdateFade()
   end)
-  local trackerNote = Text(page, "Трекер остаётся включённым: из него обводка на кнопках берёт время эффектов",
-    "GameFontHighlightSmall")
+  local trackerNote = Text(page, "GLOW_TRACKER_NOTE", "GameFontHighlightSmall")
   trackerNote:SetPoint("TOPLEFT", 30, -404)
   trackerNote:SetWidth(480)
   trackerNote:SetJustifyH("LEFT")
@@ -108,20 +107,18 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
       return
     end
     local setting = _G.ENABLE_COOLDOWN_VIEWER
-    local text
     if type(setting) == "string" and setting ~= "" then
-      text = T("Трекер перезарядок выключен — включите «%s» в настройках игры."):format(setting)
+      trackerOff:SetText(T("GLOW_TRACKER_OFF_SETTING"):format(setting))
     else
-      text = T("Трекер перезарядок выключен — включите его в настройках игры.")
+      trackerOff:SetText(T("GLOW_TRACKER_OFF"))
     end
-    trackerOff:SetText(text .. " " .. T("Иначе в бою обводка некоторых эффектов не работает."))
     trackerOff:Show()
   end
 
   local function SpellFor(id)
     if spells[id] then return spells[id] end
     local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(id)
-    return { spellID = id, name = info and info.name or (T("Заклинание %d"):format(id)), icon = info and info.iconID }
+    return { spellID = id, name = info and info.name or (T("GLOW_SPELL_ID"):format(id)), icon = info and info.iconID }
   end
 
   local function UpdatePowerLabel()
@@ -139,7 +136,7 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
   local function SelectSpell(id)
     selected, chosenPower = id, false
     local rule = id and ns.db.resourceGlow[id]
-    spellName:SetText(id and SpellFor(id).name or T("Выберите заклинание"))
+    spellName:SetText(id and SpellFor(id).name or T("GLOW_CHOOSE_SPELL"))
     if id then SelectPower(rule and rule.power or ns.GetSuggestedGlowPower(id)) end
     amount:SetText(tostring(rule and rule.count or 1))
     remove:SetEnabled(rule ~= nil)
@@ -200,7 +197,7 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
     for i = shown + 1, #rows do rows[i]:Hide() end
     listChild:SetHeight(math.max(1, shown * rowHeight))
     if resetScroll then list:SetVerticalScroll(0) end
-    empty:SetText(T(rulesOnly and query == "" and "Нет сохранённых правил" or "Ничего не найдено"))
+    empty:SetText(T(rulesOnly and query == "" and "GLOW_NO_RULES" or "GLOW_NOT_FOUND"))
     empty:SetShown(shown == 0)
     allButton:SetEnabled(rulesOnly)
     rulesButton:SetEnabled(not rulesOnly)
@@ -232,18 +229,18 @@ function ns.BuildGlowOptions(page, Text, Button, Check)
   save:SetScript("OnClick", function()
     if not selected then return end
     local count = ReadCount()
-    if not count then status:SetText(T("Введите порог от 1.")); return end
+    if not count then status:SetText(T("GLOW_THRESHOLD_MIN")); return end
     ns.SetResourceGlowRule(selected, count, powers[powerIndex][2])
     amount:ClearFocus()
     remove:Enable()
-    status:SetText(T("Правило сохранено."))
+    status:SetText(T("GLOW_RULE_SAVED"))
     RefreshList()
   end)
   remove:SetScript("OnClick", function()
     if not selected then return end
     ns.SetResourceGlowRule(selected)
     if rulesOnly then SelectSpell(nil) else SelectSpell(selected) end
-    status:SetText(T("Правило удалено."))
+    status:SetText(T("GLOW_RULE_REMOVED"))
     RefreshList()
   end)
   allButton:SetScript("OnClick", function() rulesOnly = false; RefreshList(true) end)

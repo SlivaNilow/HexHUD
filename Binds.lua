@@ -14,17 +14,18 @@ local PickupAction = _G.PickupAction or CAB.PickupAction
 local PlaceAction = _G.PlaceAction or CAB.PutActionInSlot
 
 local TABS = {
-  { set = "none", title = "Без цели", color = 1 },
-  { set = "enemy", title = "Враг", color = "hostile" },
-  { set = "friend", title = "Союзник", color = "friendly" },
+  { set = "none", title = "BINDS_TAB_NONE", color = 1 },
+  { set = "enemy", title = "BINDS_TAB_ENEMY", color = "hostile" },
+  { set = "friend", title = "BINDS_TAB_ALLY", color = "friendly" },
 }
+-- titles and key names: keys of the locale tables, or the controller's own names, which T passes through
 local ROWS = {
-  { layer = "base", title = "База", desc = "без триггеров", color = 1 },
-  { layer = "L", title = "L2", desc = "зажат левый триггер", color = 2 },
-  { layer = "R", title = "R2", desc = "зажат правый триггер", color = 3 },
-  { layer = "LR", title = "L2+R2", desc = "зажаты оба триггера", color = 4 },
+  { layer = "base", title = "LAYER_BASE", desc = "BINDS_LAYER_BASE", color = 1 },
+  { layer = "L", title = "L2", desc = "BINDS_LAYER_L", color = 2 },
+  { layer = "R", title = "R2", desc = "BINDS_LAYER_R", color = 3 },
+  { layer = "LR", title = "L2+R2", desc = "BINDS_LAYER_LR", color = 4 },
 }
-local KEY_NAMES = { "влево", "вверх", "вправо", "вниз", "X", "Y", "B", "A" }
+local KEY_NAMES = { "BINDS_KEY_LEFT", "BINDS_KEY_UP", "BINDS_KEY_RIGHT", "BINDS_KEY_DOWN", "X", "Y", "B", "A" }
 local window, status, listChild
 local copyButton, copyPicker, copyMenu
 local formPicker, formMenu, formHint
@@ -52,7 +53,7 @@ end
 
 local function CanEdit()
   if InCombatLockdown() then
-    Say(T("В бою бинды менять нельзя."), 1, 0.4, 0.3)
+    Say(T("BINDS_IN_COMBAT"), 1, 0.4, 0.3)
     return false
   end
   return true
@@ -95,15 +96,15 @@ end
 
 local function FormLabel(form)
   local name = form.spell and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(form.spell)
-  if not name then return form.stealth and T("Стелс") or T("Форма %d"):format(form.bar) end
-  return form.stealth and (name .. " (" .. T("стелс") .. ")") or name
+  if not name then return form.stealth and T("BINDS_FORM_STEALTH") or T("BINDS_FORM_NUMBER"):format(form.bar) end
+  return form.stealth and T("BINDS_FORM_STEALTH_NAMED"):format(name) or name
 end
 
 local function FormIcon(form)
   return form.spell and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(form.spell) or QUESTION_MARK
 end
 
--- a button of the form picker: form's icon and name, or "Обычный" for nil
+-- a button of the form picker: form's icon and name, or BINDS_FORM_NORMAL for nil
 local function ShowFormChoice(button, form)
   button.icon:SetShown(form ~= nil)
   if form then button.icon:SetTexture(FormIcon(form)) end
@@ -114,7 +115,7 @@ local function ShowFormChoice(button, form)
     button.text:SetPoint("LEFT", 8, 0)
   end
   button.text:SetPoint("RIGHT", -button.textRight, 0)
-  button.text:SetText(form and FormLabel(form) or T("Обычный"))
+  button.text:SetText(form and FormLabel(form) or T("BINDS_FORM_NORMAL"))
 end
 
 -- the row and, on the stance bar's row, the form: for the status line
@@ -169,7 +170,7 @@ local function RefreshTab()
   ShowFormChoice(formPicker, currentForm and FormOf(currentForm) or nil)
   for _, row in ipairs(ROWS) do
     local shared = currentForm and row.layer == formLayer
-    row.descText:SetText(shared and (T(row.desc) .. " · " .. T("общий для всех целей")) or T(row.desc))
+    row.descText:SetText(shared and T("BINDS_LAYER_SHARED"):format(T(row.desc)) or T(row.desc))
   end
   for _, b in ipairs(slotButtons) do
     UpdateSlot(b, inUse, inUse ~= set, b.row.layer == formLayer and currentForm or nil)
@@ -185,26 +186,26 @@ local function PlaceOn(b)
   if not CanEdit() or not GetCursorInfo() then return end
   if b.formSlot then -- straight into the form's slot: no HexHUD pool, no special keys
     if not pcall(PlaceAction, b.formSlot) or not HasAction(b.formSlot) then
-      return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3)
+      return Say(T("BINDS_UNAVAILABLE"), 1, 0.4, 0.3)
     end
     ClearCursor()
-    Say(T("Назначена кнопка %s (%s)."):format(b.key, Where(b)))
+    Say(T("BINDS_ASSIGNED"):format(b.key, Where(b)))
     return RefreshTab()
   end
-  if b.inherited then return Say(T("Скопируйте привязки, чтобы изменить их на этой вкладке."), 1, 0.8, 0.4) end
+  if b.inherited then return Say(T("BINDS_COPY_TO_EDIT"), 1, 0.8, 0.4) end
   local set, layer = TABS[currentTab].set, b.row.layer
   local slot, allocated = ns.EngineSlotForSpell(set, layer, b.index)
-  if not slot then return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3) end
+  if not slot then return Say(T("BINDS_UNAVAILABLE"), 1, 0.4, 0.3) end
   ns.EngineOwnSlotChanging(slot)
   if not pcall(PlaceAction, slot) or not HasAction(slot) then
     if allocated then ns.EngineReleaseSlot(set, layer, b.index, slot) end
-    return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3)
+    return Say(T("BINDS_UNAVAILABLE"), 1, 0.4, 0.3)
   end
   ClearCursor()
   ns.EngineOwnSlotChanged(slot)
   ns.EngineSetSpecial(set, layer, b.index, nil)
   ns.EngineChanged()
-  Say(T("Назначена кнопка %s (%s)."):format(b.key, T(b.row.title)))
+  Say(T("BINDS_ASSIGNED"):format(b.key, T(b.row.title)))
   RefreshTab()
 end
 
@@ -215,7 +216,7 @@ local function Clear(b)
       PickupAction(b.formSlot)
       ClearCursor()
     end
-    Say(T("Очищена кнопка %s (%s)."):format(b.key, Where(b)))
+    Say(T("BINDS_CLEARED"):format(b.key, Where(b)))
     return RefreshTab()
   end
   local set, layer = TABS[currentTab].set, b.row.layer
@@ -227,7 +228,7 @@ local function Clear(b)
   ns.EngineSetSpecial(set, layer, b.index, nil)
   if slot then ns.EngineReleaseSlot(set, layer, b.index, slot) end
   ns.EngineChanged()
-  Say(T("Очищена кнопка %s (%s)."):format(b.key, T(b.row.title)))
+  Say(T("BINDS_CLEARED"):format(b.key, T(b.row.title)))
   RefreshTab()
 end
 
@@ -289,17 +290,17 @@ local function CreateSlot(parent, row, i)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     if self.special then
       GameTooltip:SetText(T(self.row.title) .. " (" .. self.key .. ")")
-      GameTooltip:AddLine(T("Действие игры: %s"):format(T(ns.ENGINE_SPECIAL_LABEL[self.special])), 1, 1, 1)
+      GameTooltip:AddLine(T("BINDS_GAME_ACTION"):format(T(ns.ENGINE_SPECIAL_LABEL[self.special])), 1, 1, 1)
     elseif self.slot and self.slot > 0 and HasAction(self.slot) then
       GameTooltip:SetAction(self.slot)
     else
       GameTooltip:SetText(T(self.row.title) .. " (" .. self.key .. ")")
       if not self.inherited then
-        GameTooltip:AddLine(T("Пусто: перетащите сюда заклинание или выберите действие слева."), 1, 1, 1, true)
+        GameTooltip:AddLine(T("BINDS_EMPTY_SLOT"), 1, 1, 1, true)
       end
     end
     if self.inherited then
-      GameTooltip:AddLine(T("Скопируйте привязки, чтобы изменить их на этой вкладке."), 1, 0.8, 0.4, true)
+      GameTooltip:AddLine(T("BINDS_COPY_TO_EDIT"), 1, 0.8, 0.4, true)
     end
     GameTooltip:Show()
   end)
@@ -377,11 +378,11 @@ end
 local function UpgradeRanks()
   if not CanEdit() then return end
   if GetCursorInfo() then
-    Say(T("Освободите курсор перед обновлением рангов."), 1, 0.4, 0.3)
+    Say(T("BINDS_RANKS_CURSOR"), 1, 0.4, 0.3)
     return
   end
   if not (GetActionInfo and PlaceAction and ns.GamepadPageSlot) then
-    Say(T("Обновление рангов недоступно."), 1, 0.4, 0.3)
+    Say(T("BINDS_RANKS_UNAVAILABLE"), 1, 0.4, 0.3)
     return
   end
 
@@ -424,11 +425,11 @@ local function UpgradeRanks()
     end
   end
   if #upgrades == 0 then
-    Say(T("Низшие ранги не найдены."))
+    Say(T("BINDS_RANKS_NONE"))
   elseif updated < #upgrades then
-    Say(T("Обновлено рангов: %d из %d."):format(updated, #upgrades))
+    Say(T("BINDS_RANKS_PARTIAL"):format(updated, #upgrades))
   else
-    Say(T("Обновлено рангов: %d."):format(updated))
+    Say(T("BINDS_RANKS_DONE"):format(updated))
   end
   RefreshTab()
 end
@@ -477,7 +478,7 @@ local function RefreshList()
         if self.entry.header or not CanEdit() then return end
         ClearCursor()
         self.entry.pickup()
-        Say(T("«%s» на курсоре: щёлкните по кнопке справа."):format(self.entry.name))
+        Say(T("BINDS_ON_CURSOR"):format(self.entry.name))
       end
       r:SetScript("OnClick", Take)
       r:SetScript("OnDragStart", Take)
@@ -608,9 +609,9 @@ end
 
 local function CopyPage(source, target)
   if not CanEdit() or copying then return end
-  if GetCursorInfo() then return Say(T("Освободите курсор перед копированием."), 1, 0.4, 0.3) end
+  if GetCursorInfo() then return Say(T("BINDS_COPY_CURSOR"), 1, 0.4, 0.3) end
   if not (GetActionInfo and PickupAction and PlaceAction) then
-    return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
+    return Say(T("BINDS_COPY_UNAVAILABLE"), 1, 0.4, 0.3)
   end
   source = ns.GamepadPageInUse(source)
   if source == target then return end
@@ -623,17 +624,17 @@ local function CopyPage(source, target)
       local oldSpecial = ns.EngineSpecialOf(target, layer, i)
       local special = ns.EngineSpecialOf(source, layer, i)
       if not (from and to) and (layer ~= "base" or i <= 4) then
-        return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
+        return Say(T("BINDS_COPY_UNAVAILABLE"), 1, 0.4, 0.3)
       end
       local before, after = false, false
       if to then before = ReadSlot(to) end
       if from and not special then after = ReadSlot(from) end
       if before == nil or after == nil then
-        return Say(T("Копирование привязок недоступно."), 1, 0.4, 0.3)
+        return Say(T("BINDS_COPY_UNAVAILABLE"), 1, 0.4, 0.3)
       end
       local write = not SameAction(before, after)
       if write and not (PrepareActionCopy(after) and PrepareActionCopy(before)) then
-        return Say(T("Не удалось подготовить кнопку %s (%s) к копированию.")
+        return Say(T("BINDS_COPY_PREPARE_FAILED")
           :format(T(KEY_NAMES[i]), T(row.title)), 1, 0.4, 0.3)
       end
       if write or special ~= oldSpecial then
@@ -653,7 +654,7 @@ local function CopyPage(source, target)
       change.slot, change.allocated = ns.EngineSlotForSpell(target, change.layer, change.index)
       if not change.slot then
         ReleaseNewSlots()
-        return Say(T("Недостаточно свободных ячеек для копирования."), 1, 0.4, 0.3)
+        return Say(T("BINDS_COPY_NO_SLOTS"), 1, 0.4, 0.3)
       end
     end
   end
@@ -670,9 +671,9 @@ local function CopyPage(source, target)
       copying = nil
       RefreshTab()
       if recovered then
-        return Say(T("Копирование не удалось. Прежние привязки восстановлены."), 1, 0.4, 0.3)
+        return Say(T("BINDS_COPY_FAILED"), 1, 0.4, 0.3)
       end
-      return Say(T("Копирование прервано. Часть прежних привязок не удалось восстановить."), 1, 0.4, 0.3)
+      return Say(T("BINDS_COPY_INTERRUPTED"), 1, 0.4, 0.3)
     end
   end
   for _, change in ipairs(changes) do
@@ -681,7 +682,7 @@ local function CopyPage(source, target)
   copying = nil
   ns.UseOwnGamepadPage(target)
   RefreshTab()
-  Say(T("Привязки скопированы. Теперь их можно менять на этой вкладке."))
+  Say(T("BINDS_COPY_DONE"))
 end
 
 local function Button(parent, label, width)
@@ -720,7 +721,7 @@ ShowActionMenu = function(button)
     actionMenu.items = {}
     for i = 1, #ns.ENGINE_SPECIAL_KEYS + 1 do
       local special = ns.ENGINE_SPECIAL_KEYS[i]
-      local item = Button(actionMenu, special and ns.ENGINE_SPECIAL_LABEL[special] or "Очистить", 130)
+      local item = Button(actionMenu, special and ns.ENGINE_SPECIAL_LABEL[special] or "BINDS_CLEAR", 130)
       item.special = special
       actionMenu.items[i] = item
       item:SetScript("OnClick", function()
@@ -735,7 +736,7 @@ ShowActionMenu = function(button)
     end
   end
   if actionMenu:IsShown() and actionMenu.target == button then return actionMenu:Hide() end
-  -- a form's slot takes no special keys: only "Очистить"
+  -- a form's slot takes no special keys: only BINDS_CLEAR
   local shown = 0
   for _, item in ipairs(actionMenu.items) do
     local show = not (button.formSlot and item.special)
@@ -753,7 +754,7 @@ ShowActionMenu = function(button)
 end
 
 local function BuildCopyControls(parent, x)
-  copyButton = Button(parent, "Скопировать с", 114)
+  copyButton = Button(parent, "BINDS_COPY_FROM", 114)
   copyButton:SetPoint("TOPLEFT", x, -73)
   copyPicker = Button(parent, "", 130)
   copyPicker:SetPoint("LEFT", copyButton, "RIGHT", 6, 0)
@@ -791,7 +792,7 @@ local function BuildCopyControls(parent, x)
   copyButton:SetScript("OnEnter", function(self)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(T("Заменяет привязки текущей вкладки во всех четырёх слоях."), 1, 1, 1, true)
+    GameTooltip:SetText(T("BINDS_COPY_TOOLTIP"), 1, 1, 1, true)
     GameTooltip:Show()
   end)
   copyButton:SetScript("OnLeave", function() if not GameTooltip:IsForbidden() then GameTooltip:Hide() end end)
@@ -812,7 +813,7 @@ local function BuildCopyControls(parent, x)
   end)
 end
 
--- The form picker (owner's decision): "Обычный" or a form this character has been in. The stance bar's row then
+-- The form picker (owner's decision): "Normal" or a form this character has been in. The stance bar's row then
 -- shows and edits that form's actions, without entering the form.
 local function FormButton(parent, width, right)
   local b = Button(parent, "", width)
@@ -842,7 +843,7 @@ local function BuildFormControls(parent, x, y)
   formHint:SetWidth(166)
   formHint:SetJustifyH("LEFT")
   formHint:SetTextColor(0.75, 0.77, 0.82)
-  formHint:SetText(T("Форма появится здесь после первого входа в неё."))
+  formHint:SetText(T("BINDS_FORM_HINT"))
 
   formPicker:SetScript("OnClick", function()
     if formMenu:IsShown() then return formMenu:Hide() end
@@ -879,7 +880,7 @@ local function BuildFormControls(parent, x, y)
   end)
 end
 
--- The binds content lives on the settings window's "Бинды" tab (Options.lua): one window, one gamepad
+-- The binds content lives on the settings window's TAB_BINDS tab (Options.lua): one window, one gamepad
 -- navigation. Its coordinates are those of the former 700 x 560 window, placed so its rows sit under the tabs.
 local function Create(parent)
   window = CreateFrame("Frame", "HexHUDBinds", parent)
@@ -887,9 +888,9 @@ local function Create(parent)
   window:SetPoint("TOPLEFT", parent, "TOPLEFT", -6, 36)
 
   -- left: spells / macros
-  local spellsTab = Button(window, "Заклинания", 98)
+  local spellsTab = Button(window, "BINDS_SPELLS", 98)
   spellsTab:SetPoint("TOPLEFT", 14, -42)
-  local macrosTab = Button(window, "Макросы", 98)
+  local macrosTab = Button(window, "BINDS_MACROS", 98)
   macrosTab:SetPoint("LEFT", spellsTab, "RIGHT", 4, 0)
   spellsTab:SetScript("OnClick", function() listMode = "spells"; RefreshList() end)
   macrosTab:SetScript("OnClick", function() listMode = "macros"; RefreshList() end)
@@ -898,13 +899,13 @@ local function Create(parent)
   top:SetPoint("TOPLEFT", 12, -70)
   local topLabel = Text(top, 11)
   topLabel:SetPoint("LEFT", top, "RIGHT", 2, 0)
-  topLabel:SetText(T("Только высший ранг"))
+  topLabel:SetText(T("BINDS_TOP_RANK"))
   top:SetChecked(TopRankOnly())
   top:SetScript("OnClick", function(self)
     ns.db.bindsTopRank = self:GetChecked() and true or false
     RefreshList()
   end)
-  local upgrade = Button(window, "Выставить высшие ранги", 200)
+  local upgrade = Button(window, "BINDS_UPGRADE_RANKS", 200)
   upgrade:SetPoint("TOPLEFT", 14, -97)
   upgrade:SetScript("OnClick", UpgradeRanks)
   local list = CreateFrame("ScrollFrame", nil, window, "UIPanelScrollFrameTemplate")
@@ -923,8 +924,7 @@ local function Create(parent)
   help:SetJustifyH("LEFT")
   help:SetSpacing(2)
   help:SetTextColor(0.75, 0.77, 0.82)
-  help:SetText(T("Перетащите заклинание или макрос (из списка или из книги заклинаний игры) на кнопку.") .. "\n"
-    .. T("Правый клик — очистить. Перетащите заклинание с кнопки, чтобы снять его."))
+  help:SetText(T("BINDS_HELP"))
 
   -- right: tabs and the four panels
   local x0 = 250
@@ -989,7 +989,7 @@ local function Create(parent)
   RefreshTab()
 end
 
--- Built into the settings window's "Бинды" tab.
+-- Built into the settings window's TAB_BINDS tab.
 function ns.BuildBindsPage(page)
   if not window then Create(page) end
 end

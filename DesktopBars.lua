@@ -2,23 +2,23 @@
 local _, ns = ...
 
 local BARS = {
-  { "Основная", 1, "ActionButton", "ACTIONBUTTON", "MainActionBar" },
-  { "Панель 2", 6, "MultiBarBottomLeftButton", "MULTIACTIONBAR1BUTTON", "MultiBarBottomLeft" },
-  { "Панель 3", 5, "MultiBarBottomRightButton", "MULTIACTIONBAR2BUTTON", "MultiBarBottomRight" },
-  { "Панель 4", 3, "MultiBarRightButton", "MULTIACTIONBAR3BUTTON", "MultiBarRight" },
-  { "Панель 5", 4, "MultiBarLeftButton", "MULTIACTIONBAR4BUTTON", "MultiBarLeft" },
-  { "Панель 6", 13, "MultiBar5Button", "MULTIACTIONBAR5BUTTON", "MultiBar5" },
-  { "Панель 7", 14, "MultiBar6Button", "MULTIACTIONBAR6BUTTON", "MultiBar6" },
-  { "Панель 8", 15, "MultiBar7Button", "MULTIACTIONBAR7BUTTON", "MultiBar7" },
+  { "DESKTOP_BAR_MAIN", 1, "ActionButton", "ACTIONBUTTON", "MainActionBar" },
+  { "DESKTOP_BAR_2", 6, "MultiBarBottomLeftButton", "MULTIACTIONBAR1BUTTON", "MultiBarBottomLeft" },
+  { "DESKTOP_BAR_3", 5, "MultiBarBottomRightButton", "MULTIACTIONBAR2BUTTON", "MultiBarBottomRight" },
+  { "DESKTOP_BAR_4", 3, "MultiBarRightButton", "MULTIACTIONBAR3BUTTON", "MultiBarRight" },
+  { "DESKTOP_BAR_5", 4, "MultiBarLeftButton", "MULTIACTIONBAR4BUTTON", "MultiBarLeft" },
+  { "DESKTOP_BAR_6", 13, "MultiBar5Button", "MULTIACTIONBAR5BUTTON", "MultiBar5" },
+  { "DESKTOP_BAR_7", 14, "MultiBar6Button", "MULTIACTIONBAR6BUTTON", "MultiBar6" },
+  { "DESKTOP_BAR_8", 15, "MultiBar7Button", "MULTIACTIONBAR7BUTTON", "MultiBar7" },
 }
 local RULES = {
   { "shift", "Shift", "[mod:shift]", "SHIFT-" },
   { "ctrl", "Ctrl", "[mod:ctrl]", "CTRL-" },
   { "alt", "Alt", "[mod:alt]", "ALT-" },
-  { "hoverFriend", "Союзник под курсором", "[@mouseover,help,nodead]" },
-  { "hoverEnemy", "Враг под курсором", "[@mouseover,harm,nodead]" },
-  { "friend", "Выбран союзник", "[@target,help,nodead]" },
-  { "enemy", "Выбран враг", "[@target,harm,nodead]" },
+  { "hoverFriend", "DESKTOP_RULE_HOVER_ALLY", "[@mouseover,help,nodead]" },
+  { "hoverEnemy", "DESKTOP_RULE_HOVER_ENEMY", "[@mouseover,harm,nodead]" },
+  { "friend", "DESKTOP_RULE_TARGET_ALLY", "[@target,help,nodead]" },
+  { "enemy", "DESKTOP_RULE_TARGET_ENEMY", "[@target,harm,nodead]" },
 }
 local SPECIAL_ACTIONS = "[vehicleui][overridebar][possessbar][shapeshift][petbattle] "
 local controller, ready, pending, available, editing, bindingSignature
@@ -165,7 +165,7 @@ function ns.ApplyDesktopBars()
   controller:SetAttribute("bind-count", 0)
   controller:Execute([[ self:RunAttribute("apply-bindings") ]])
   for index in pairs(pagers) do pcall(ApplyPaging, index) end
-  ns.Print("Правила страниц панелей ПК отключены из-за ошибки: " .. tostring(err))
+  ns.Print(ns.OptionsText("MSG_DESKTOP_RULES_FAILED"):format(tostring(err)))
 end
 
 local function RefreshEditMode()

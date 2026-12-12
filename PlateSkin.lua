@@ -164,7 +164,7 @@ local function CastCall(fn, ...)
   for _, overlay in pairs(overlays) do
     if overlay.cast then pcall(UnstyleCast, overlay.cast) end
   end
-  ns.Print("nameplate cast bar look stopped: " .. tostring(err))
+  ns.Print(ns.OptionsText("MSG_PLATE_CAST_STOPPED"):format(tostring(err)))
 end
 
 local function CastArtwork(cast)

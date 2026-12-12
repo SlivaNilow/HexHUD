@@ -21,7 +21,8 @@ local FORM_LAYERS = {
 }
 local SPECIAL_KEYS = { "interact", "menu", "cancel", "jump" }
 local SPECIAL_FACE = { interact = 5, menu = 6, cancel = 7, jump = 8 }
-local SPECIAL_LABEL = { interact = "Взаимод.", menu = "Меню цели", cancel = "Отмена", jump = "Прыжок" }
+local SPECIAL_LABEL = { interact = "BINDS_SPECIAL_INTERACT", menu = "BINDS_SPECIAL_MENU",
+  cancel = "BINDS_SPECIAL_CANCEL", jump = "BINDS_SPECIAL_JUMP" }
 local BASE_DEFAULT = { [5] = "interact", [6] = "menu", [7] = "cancel", [8] = "jump" }
 -- The keyboard "bar 8" (MultiBar7, page 15): one slot for each of the 4 base keys in the 3 sets (owner's
 -- decision). The pool used to be bars 6 and 7 (145-168); HexHUD's actions there are moved once.

@@ -49,7 +49,7 @@ local function Finish(sale)
   if not sale or currentSale ~= sale then return end
   currentSale = nil
   if sale.stacks > 0 then
-    ns.Print(("Продано серого хлама (стопок: %d) · %s"):format(sale.stacks, GetMoneyString(sale.total, true)))
+    ns.Print(ns.OptionsText("MSG_JUNK_SOLD"):format(sale.stacks, GetMoneyString(sale.total, true)))
   end
 end
 

@@ -13,6 +13,9 @@
 ## SavedVariables: HexHUDDB
 
 Core.lua
+OptionsLocale.lua
+Locale-enUS.lua
+Locale-ruRU.lua
 Layout.lua
 Hider.lua
 Buttons.lua
@@ -31,7 +34,6 @@ Minimap.lua
 CastBar.lua
 Config.lua
 Nav.lua
-OptionsLocale.lua
 Options.lua
 Binds.lua
 GlowOptions.lua

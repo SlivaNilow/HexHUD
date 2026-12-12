@@ -2,33 +2,34 @@ local _, ns = ...
 local T = ns.OptionsText
 
 local modules = {
-  units = { "Оформление игрока, цели и фокуса", "units" },
-  pet = { "Оформление питомца", "pet" },
-  partyFrames = { "Рамки группы в стиле HexHUD", "party" },
-  comboPoints = { "Очки серии приёмов", "combo" },
-  castBar = { "Оформление полосы каста игрока", "castbar" },
-  targetCast = { "Оформление каста цели и фокуса", "tcast" },
-  targetAuras = { "Эффекты цели", "auras" },
-  skinBuffs = { "Эффекты игрока в сотах", "buffskin" },
-  xpRing = { "Опыт вокруг миникарты", "xp" },
-  mapButtonTray = { "Панель значков аддонов", "mapbuttontray" },
-  skinBars = { "Соты на панелях без геймпада", "barskin" },
+  units = { "OPT_UNITS", "units" },
+  pet = { "OPT_PET", "pet" },
+  partyFrames = { "OPT_PARTY", "party" },
+  comboPoints = { "OPT_COMBO_POINTS", "combo" },
+  castBar = { "OPT_CAST_BAR", "castbar" },
+  targetCast = { "OPT_TARGET_CAST", "tcast" },
+  targetAuras = { "OPT_TARGET_AURAS", "auras" },
+  skinBuffs = { "OPT_BUFF_SKIN", "buffskin" },
+  xpRing = { "OPT_XP_RING", "xp" },
+  mapButtonTray = { "OPT_MAP_BUTTON_TRAY", "mapbuttontray" },
+  skinBars = { "OPT_BAR_SKIN", "barskin" },
 }
-if ns.isRetail then modules.coords = { "Координаты", "coords" } end
+if ns.isRetail then modules.coords = { "OPT_COORDS", "coords" } end
 
 local GAMEPAD_SETTINGS_TAB, BINDS_TAB, DESKTOP_TAB, GLOW_TAB = 3, 4, 5, 6
 
 local fadeParts = {
-  { "Портреты", "units" }, { "Миникарта", "minimap" },
-  { "Чат", "chat" }, { "Задания", "quests" },
-  { "Панели", "actionbars" },
-  { "Бафы", "buffs" }, { "Трекер", "cooldowns" },
+  { "FADE_PART_PORTRAITS", "units" }, { "FADE_PART_MINIMAP", "minimap" },
+  { "FADE_PART_CHAT", "chat" }, { "FADE_PART_QUESTS", "quests" },
+  { "FADE_PART_BARS", "actionbars" },
+  { "FADE_PART_BUFFS", "buffs" }, { "FADE_PART_TRACKER", "cooldowns" },
 }
 
 local fadeConditions = {
-  { "Всегда", "always" }, { "При наведении", "hover" }, { "Когда есть цель", "target" },
-  { "Во время каста", "casting" }, { "При новом сообщении", "messages" },
-  { "В бою", "combat" }, { "Вне боя", "outofcombat" }, { "В группе", "party" }, { "В рейде", "raid" },
+  { "FADE_ALWAYS", "always" }, { "FADE_HOVER", "hover" }, { "FADE_TARGET", "target" },
+  { "FADE_CASTING", "casting" }, { "FADE_MESSAGES", "messages" },
+  { "FADE_COMBAT", "combat" }, { "FADE_OUT_OF_COMBAT", "outofcombat" }, { "FADE_PARTY", "party" },
+  { "FADE_RAID", "raid" },
 }
 
 local panel, reload, status, profileDeletePrompt, holdButtonMenu
@@ -68,10 +69,10 @@ local function UpdateFooter()
   reload:SetEnabled(changed and not inCombat)
   if changed then
     if inCombat then
-      status:SetText(T("Перезагрузка доступна после боя."))
+      status:SetText(T("OPT_RELOAD_AFTER_COMBAT"))
     else
-      status:SetText(T(languageChanged and "Перезагрузите интерфейс, чтобы сменить язык."
-        or "Для применения изменений нужна перезагрузка интерфейса."))
+      status:SetText(T(languageChanged and "OPT_RELOAD_LANGUAGE"
+        or "OPT_RELOAD_TO_APPLY"))
     end
   else
     status:SetText("")
@@ -178,8 +179,8 @@ end
 local function BuildDesktop(page)
   local index = 1
   local _, bars, rules = ns.DesktopBarOptions(index)
-  local choices, sources = {}, { { 0, "Не переключать" } }
-  local consumableBars = { { 0, "Выключено" } }
+  local choices, sources = {}, { { 0, "DESKTOP_KEEP_PAGE" } }
+  local consumableBars = { { 0, "DESKTOP_CONSUMABLES_OFF" } }
   for i, bar in ipairs(bars) do
     choices[i] = { i, bar[1] }
     sources[#sources + 1] = choices[i]
@@ -187,10 +188,11 @@ local function BuildDesktop(page)
   end
   local function Config() return ns.DesktopBarOptions(index) end
   local function Apply() ns.ApplyDesktopBars(); ns.RefreshOptions() end
-  Dropdown(page, 0, -2, "Панель", choices, function() return index end, function(value) index = value; ns.RefreshOptions() end)
-  Check(page, 0, -56, "Привязка рамок к сетке", function() return ns.db.desktopBars.grid ~= false end,
+  Dropdown(page, 0, -2, "DESKTOP_BAR", choices, function() return index end,
+    function(value) index = value; ns.RefreshOptions() end)
+  Check(page, 0, -56, "DESKTOP_GRID", function() return ns.db.desktopBars.grid ~= false end,
     function(value) ns.db.desktopBars.grid = value end)
-  Dropdown(page, 0, -84, "Панель для расходников", consumableBars, function() return ns.db.consumableActionBar end,
+  Dropdown(page, 0, -84, "DESKTOP_CONSUMABLES_BAR", consumableBars, function() return ns.db.consumableActionBar end,
     function(value)
       ns.db.consumableActionBar = value
       ns.RefreshConsumablePlacement()
@@ -219,53 +221,53 @@ local function BuildGeneral(page)
     Slider(page, x, y, name, min, max, step, format, function() return ns.db[key] end,
       function(value) Command(command, value) end)
   end
-  Section(0, -5, "Рамки и цель")
+  Section(0, -5, "OPT_SECTION_FRAMES")
   ModuleRows(0, -24, { "units", "pet", "partyFrames" })
-  Toggle(page, 0, -105, "Показывать подсказку у цели", "targetInfo", "info")
-  Number(0, -137, "Масштаб информации о цели", "targetInfoScale", "infoscale", 0.6, 2, 0.05, "%.2f")
+  Toggle(page, 0, -105, "OPT_TARGET_INFO", "targetInfo", "info")
+  Number(0, -137, "OPT_TARGET_INFO_SCALE", "targetInfoScale", "infoscale", 0.6, 2, 0.05, "%.2f")
 
-  Section(0, -183, "Бой")
+  Section(0, -183, "OPT_SECTION_COMBAT")
   ModuleRows(0, -203, { "comboPoints", "castBar", "targetCast", "targetAuras", "skinBuffs" })
 
-  Section(0, -345, "Расходники и торговля")
-  Toggle(page, 0, -363, "Бинты на панели расходников", "consumBandages", "bandages")
-  Toggle(page, 0, -390, "Свитки на панели расходников", "consumScrolls", "scrolls")
-  Check(page, 0, -417, "Автопродажа серого хлама", function() return ns.db.autoSellJunk end,
+  Section(0, -345, "OPT_SECTION_CONSUMABLES")
+  Toggle(page, 0, -363, "OPT_BANDAGES", "consumBandages", "bandages")
+  Toggle(page, 0, -390, "OPT_SCROLLS", "consumScrolls", "scrolls")
+  Check(page, 0, -417, "OPT_SELL_JUNK", function() return ns.db.autoSellJunk end,
     function(checked) ns.db.autoSellJunk = checked end)
 
-  Section(right, -5, "Неймплейты")
-  Check(page, right, -24, "Оформление неймплейтов HexHUD", function() return ns.db.plateSkin end,
+  Section(right, -5, "OPT_SECTION_NAMEPLATES")
+  Check(page, right, -24, "OPT_PLATE_SKIN", function() return ns.db.plateSkin end,
     function(value) ns.db.plateSkin = value; ns.RefreshPlateSkin() end)
-  Check(page, right, -51, "Скрыть полоски над чужими\nпитомцами и спутниками",
+  Check(page, right, -51, "OPT_HIDE_OTHER_PETS",
     function() return ns.db.hideOtherPets end,
     function(checked) Command("otherpets", checked and "off" or "on") end)
-  Toggle(page, right, -78, "Сузить полоску над своим питомцем", "petPlate", "petplate")
-  Number(right, -112, "Ширина полоски питомца", "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
+  Toggle(page, right, -78, "OPT_PET_PLATE", "petPlate", "petplate")
+  Number(right, -112, "OPT_PET_PLATE_WIDTH", "petPlateWidth", "petwidth", 20, 200, 1, "%.0f")
 
-  Section(right, -157, "Миникарта")
+  Section(right, -157, "OPT_SECTION_MINIMAP")
   ModuleRows(right, -177, { "xpRing", "mapButtonTray" })
   if ns.isRetail then
     ModuleRows(right, -231, { "coords" })
   else
-    Toggle(page, right, -231, "Select открывает карту", "selectMap", "selectmap")
+    Toggle(page, right, -231, "OPT_SELECT_MAP", "selectMap", "selectmap")
   end
 
-  Section(right, -274, "Интерфейс")
+  Section(right, -274, "OPT_SECTION_INTERFACE")
   ModuleRows(right, -294, { "skinBars" })
-  Toggle(page, right, -321, "Фон чата", "hideChatBg", "chatbg", nil, true)
-  Toggle(page, right, -348, "Скрыть полосы опыта и репутации", "xpBar", "xpbar", "hide")
-  Check(page, right, -374, "Иконки трекера в сотах", function() return ns.db.skinCooldownIcons end,
+  Toggle(page, right, -321, "OPT_CHAT_BG", "hideChatBg", "chatbg", nil, true)
+  Toggle(page, right, -348, "OPT_HIDE_XP_BAR", "xpBar", "xpbar", "hide")
+  Check(page, right, -374, "OPT_COOLDOWN_ICONS", function() return ns.db.skinCooldownIcons end,
     function(value)
       ns.db.skinCooldownIcons = value
       ns.RefreshCooldownSkin()
     end)
-  Check(page, right, -401, "Стиль окна Esc, меню и сумок", function() return ns.db.styleDesktopChrome end,
+  Check(page, right, -401, "OPT_DESKTOP_CHROME", function() return ns.db.styleDesktopChrome end,
     function(value) ns.db.styleDesktopChrome = value; ns.RefreshDesktopChrome() end)
   if ns.PrintAuraCombat then
-    Section(right, -432, "Диагностика эффектов")
-    Check(page, right, -450, "Отчёт после боя", function() return ns.db.auraAutoReport end,
+    Section(right, -432, "OPT_AURA_DIAGNOSTICS")
+    Check(page, right, -450, "OPT_AURA_AUTO_REPORT", function() return ns.db.auraAutoReport end,
       function(checked) ns.db.auraAutoReport = checked end)
-    local report = Button(page, "Отчёт за последний бой", 205)
+    local report = Button(page, "OPT_AURA_LAST_REPORT", 205)
     report:SetPoint("TOPLEFT", right, -480)
     report:SetScript("OnClick", function() ns.PrintAuraCombat() end)
   end
@@ -276,12 +278,12 @@ local function CustomGamepadPanelsEnabled()
 end
 
 local function GamepadEngineToggle(page, y)
-  Check(page, 0, y, "Панели HexHUD по цели", CustomGamepadPanelsEnabled,
+  Check(page, 0, y, "BINDS_ENGINE", CustomGamepadPanelsEnabled,
     function(checked) Command("engine", checked and "on" or "off") end)
 end
 
 local function BuildBorderPalette(page, y)
-  Text(page, "Цвет рамок"):SetPoint("TOPLEFT", 0, y - 5)
+  Text(page, "PANEL_BORDER_COLOR"):SetPoint("TOPLEFT", 0, y - 5)
   for i, choice in ipairs(ns.GAMEPAD_BORDER_COLORS) do
     local id, caption = unpack(choice)
     local isClass = id == "class"
@@ -343,14 +345,14 @@ end
 
 local function BuildGamepadProfiles(page, SelectLayout)
   SettingsDivider(page, -224)
-  Text(page, "Свои профили", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, -239)
+  Text(page, "PROFILE_LIST", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, -239)
   local function EditLayout(profileID)
     if ns.BeginPanelPlacement(profileID) then panel:Hide() end
   end
-  local create = Button(page, "Новый профиль", 140)
+  local create = Button(page, "PROFILE_NEW", 140)
   create:SetPoint("TOPLEFT", 262, -232)
   create:SetScript("OnClick", function() EditLayout() end)
-  local edit = Button(page, "Редактировать", 140)
+  local edit = Button(page, "PROFILE_EDIT", 140)
   edit:SetPoint("LEFT", create, "RIGHT", 8, 0)
   edit:SetScript("OnClick", function()
     local id = ns.SelectedGamepadProfile()
@@ -386,10 +388,10 @@ local function BuildGamepadProfiles(page, SelectLayout)
   question:SetPoint("TOP", 0, -13)
   question:SetWidth(334)
   question:SetWordWrap(true)
-  local cancel = Button(dialog, "Отмена", 113)
+  local cancel = Button(dialog, "PROFILE_DELETE_CANCEL", 113)
   cancel:SetPoint("BOTTOM", -62, 12)
   cancel:SetScript("OnClick", function() prompt:Hide() end)
-  local confirm = Button(dialog, "Удалить", 113)
+  local confirm = Button(dialog, "PROFILE_DELETE", 113)
   confirm:SetPoint("BOTTOM", 62, 12)
   local pendingID, pendingProfile
   prompt:SetScript("OnHide", function() pendingID, pendingProfile = nil, nil end)
@@ -432,7 +434,7 @@ local function BuildGamepadProfiles(page, SelectLayout)
       local profile = ns.db.gamepadCustomProfiles[id]
       if not profile or InCombatLockdown() then return end
       pendingID, pendingProfile = id, profile
-      question:SetText(T("Удалить профиль «%s»?"):format(ns.GamepadProfileName(profile)))
+      question:SetText(T("PROFILE_DELETE_CONFIRM"):format(ns.GamepadProfileName(profile)))
       prompt:Show()
     end)
     button.remove = remove
@@ -447,8 +449,8 @@ local function BuildGamepadProfiles(page, SelectLayout)
     edit:SetEnabled(enabled and selected ~= nil)
     list:SetShown(#profiles > 0)
     empty:SetShown(#profiles == 0)
-    empty:SetText(T(enabled and "Выберите раскладку и нажмите «Новый профиль»."
-      or "Включите панели HexHUD во вкладке «Бинды»."))
+    empty:SetText(T(enabled and "PROFILE_EMPTY_HINT"
+      or "PROFILE_ENABLE_HINT"))
     for id, profile in ipairs(profiles) do
       local button = buttons[id] or ProfileButton(id)
       buttons[id] = button
@@ -474,7 +476,7 @@ end
 
 local function BuildGamepadSettings(page)
   if ns.isRetail then return end
-  Text(page, "Раскладка", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, 0)
+  Text(page, "PANEL_LAYOUT", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, 0)
   local function SelectLayout(layout, profileID)
     ns.db.gamepadPanelLayout = layout
     ns.db.gamepadCustomProfileID = profileID
@@ -494,14 +496,14 @@ local function BuildGamepadSettings(page)
     end
   end
   local function SelectedLayout() return ns.db.gamepadPanelLayout end
-  ChoiceRow("Сетка", -26, { { "single", "Одна панель" }, { "cross", "Крест" }, { "raised", "База сверху" } },
-    SelectedLayout, SelectLayout)
-  ChoiceRow("Матрица", -54, { { "matrix", "Столбец" }, { "matrixCross", "Крест" }, { "matrixRaised", "База сверху" },
-    { "matrixSides", "Боковые ряды" } }, SelectedLayout, SelectLayout)
+  ChoiceRow("PANEL_GRID", -26, { { "single", "PANEL_SINGLE" }, { "cross", "PANEL_CROSS" },
+    { "raised", "PANEL_RAISED" } }, SelectedLayout, SelectLayout)
+  ChoiceRow("PANEL_MATRIX", -54, { { "matrix", "PANEL_COLUMN" }, { "matrixCross", "PANEL_CROSS" },
+    { "matrixRaised", "PANEL_RAISED" }, { "matrixSides", "PANEL_SIDES" } }, SelectedLayout, SelectLayout)
 
   SettingsDivider(page, -94)
-  Text(page, "Оформление панели", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, -105)
-  Check(page, 266, -124, "Скрыть метки панелей",
+  Text(page, "PANEL_APPEARANCE", "GameFontNormalLarge"):SetPoint("TOPLEFT", 0, -105)
+  Check(page, 266, -124, "PANEL_HIDE_LABELS",
     function() return ns.db.hideGamepadPanelLabels end,
     function(checked)
       ns.db.hideGamepadPanelLabels = checked
@@ -512,9 +514,9 @@ local function BuildGamepadSettings(page)
   local function RefreshScaleHint()
     local actual = ns.GetAppliedGamepadScale()
     local limited = not InCombatLockdown() and actual + 0.005 < ns.GetGamepadScale()
-    scaleHint:SetText(limited and T("На экране %.0f%%"):format(actual * 100) or "")
+    scaleHint:SetText(limited and T("PANEL_SCALE_ON_SCREEN"):format(actual * 100) or "")
   end
-  Slider(page, 0, -130, "Масштаб панели геймпада", 75, 175, 5, "%.0f%%",
+  Slider(page, 0, -130, "PANEL_SCALE", 75, 175, 5, "%.0f%%",
     function() return ns.GetGamepadScale() * 100 end,
     function(percent)
       ns.db.gamepadScale = percent / 100
@@ -533,7 +535,7 @@ local function BuildGamepadBinds(page)
   binds:SetPoint("TOPLEFT", 0, -38)
   binds:SetPoint("BOTTOMRIGHT")
   if ns.BuildBindsPage then ns.BuildBindsPage(binds) end
-  local hint = Text(page, "Включите «Панели HexHUD по цели», чтобы менять бинды.")
+  local hint = Text(page, "BINDS_ENABLE_HINT")
   hint:SetPoint("TOPLEFT", 0, -43)
 
   refreshers[#refreshers + 1] = function()
@@ -575,7 +577,7 @@ local function BuildHoldButton(parent, partNames, usable)
       ns.UpdateFade()
     end)
   end
-  AddChoice(1, nil, "Не назначена")
+  AddChoice(1, nil, "FADE_BUTTON_NONE")
   for i, choice in ipairs(ns.FADE_BUTTONS) do AddChoice(i + 1, choice[1], choice[2]) end
   refreshers[#refreshers + 1] = function()
     menu:Hide()
@@ -584,8 +586,8 @@ local function BuildHoldButton(parent, partNames, usable)
     if ns.FADE_BUTTON_NAMES[cfg.holdButton] then buttons[#buttons + 1] = T(ns.FADE_BUTTON_NAMES[cfg.holdButton]) end
     if cfg.lb and cfg.holdButton ~= "PADLSHOULDER" then buttons[#buttons + 1] = "LB / L1" end
     if cfg.select and cfg.holdButton ~= "PADBACK" then buttons[#buttons + 1] = "Select" end
-    label:SetText(T("Кнопка показа (%s)"):format(partNames[fadeKey]))
-    picker:SetText(#buttons > 0 and table.concat(buttons, T(" или ")) or T("Не назначена"))
+    label:SetText(T("FADE_SHOW_BUTTON"):format(partNames[fadeKey]))
+    picker:SetText(#buttons > 0 and table.concat(buttons, T("FADE_BUTTON_OR")) or T("FADE_BUTTON_NONE"))
     local on = usable() and true or false
     picker:SetEnabled(on)
     label:SetAlpha(on and 1 or 0.5)
@@ -616,12 +618,12 @@ local function BuildVisibility(page)
     if key == "cooldowns" then trackerButton = button end
   end
   -- why they are greyed out: in the free place of the parts' second row, after the tracker's button
-  local trackerNote = Text(page, "Трекер скрыт галочкой на вкладке «Подсветка»", "GameFontHighlightSmall")
+  local trackerNote = Text(page, "FADE_TRACKER_HIDDEN", "GameFontHighlightSmall")
   trackerNote:SetPoint("LEFT", trackerButton, "RIGHT", 8, 0)
   trackerNote:SetPoint("RIGHT", page, "RIGHT")
   trackerNote:SetJustifyH("LEFT")
   refreshers[#refreshers + 1] = function() trackerNote:SetShown(not TrackerFadeUsable()) end
-  local title = Text(page, "Показывать при любом из выбранных условий", "GameFontNormal")
+  local title = Text(page, "FADE_ANY_CONDITION", "GameFontNormal")
   title:SetPoint("TOPLEFT", 0, -76)
   for i, condition in ipairs(fadeConditions) do
     local key = condition[2]
@@ -632,12 +634,12 @@ local function BuildVisibility(page)
       ns.UpdateFade()
     end, function() return key ~= "messages" or fadeKey == "chat" end, TrackerFadeUsable)
   end
-  Slider(page, 0, -235, "Непрозрачность при скрытии", 0, 1, 0.05, "%.2f",
+  Slider(page, 0, -235, "FADE_OPACITY", 0, 1, 0.05, "%.2f",
     function() return ns.db.fadeCfg[fadeKey].faded end, function(value)
       ns.db.fadeCfg[fadeKey].faded = value
       ns.UpdateFade()
     end, TrackerFadeUsable)
-  Slider(page, 266, -235, "Задержка скрытия (сек.)", 0, 60, 1, "%.0f",
+  Slider(page, 266, -235, "FADE_DELAY", 0, 60, 1, "%.0f",
     function() return ns.db.fadeCfg[fadeKey].delay end, function(value)
       ns.db.fadeCfg[fadeKey].delay = value
       ns.UpdateFade()
@@ -673,8 +675,10 @@ local function CreateOptions()
   close:SetPoint("TOPRIGHT", -3, -3)
   close:SetScript("OnClick", function() panel:Hide() end)
 
-  Text(header, "Язык"):SetPoint("TOPLEFT", 99, -16)
-  local languages = { { "auto", "Как в игре" }, { "ruRU", "Русский" }, { "enUS", "English" } }
+  Text(header, "LANG_LABEL"):SetPoint("TOPLEFT", 99, -16)
+  -- "auto" first, then every registered language by its own name (OptionsLocale.lua)
+  local languages = { { "auto" } }
+  for _, choice in ipairs(ns.OptionsLanguages()) do languages[#languages + 1] = choice end
   local languageButton = Button(header, "", 130)
   languageButton:SetPoint("TOPLEFT", 158, -8)
   local function LanguageIndex()
@@ -688,7 +692,7 @@ local function CreateOptions()
     ns.RefreshOptions()
   end)
   refreshers[#refreshers + 1] = function()
-    languageButton:SetText(T(languages[LanguageIndex()][2]))
+    languageButton:SetText(languages[LanguageIndex()][2] or T("LANG_AUTO"))
   end
 
   -- window size (db.optionsScale), applied when the slider is let go (the window would slide away under the
@@ -723,7 +727,7 @@ local function CreateOptions()
   slider:SetObeyStepOnDrag(true)
   local scaleLabel = Text(panel, "")
   scaleLabel:SetPoint("RIGHT", slider, "LEFT", -8, 0)
-  local function ShowScale(v) scaleLabel:SetText(T("Масштаб %d%%"):format(math.floor(v * 100 + 0.5))) end
+  local function ShowScale(v) scaleLabel:SetText(T("OPT_WINDOW_SCALE"):format(math.floor(v * 100 + 0.5))) end
   slider:SetValue(Scale())
   ShowScale(Scale())
   slider:SetScript("OnValueChanged", function(_, v) ShowScale(v) end)
@@ -779,12 +783,12 @@ local function CreateOptions()
     ns.RefreshOptions()
   end
   local entries = {
-    { "Оформление", BuildGeneral }, { "Видимость", BuildVisibility },
-    { "Настройки", BuildGamepadSettings }, { "Бинды", BuildGamepadBinds },
-    { "Панели ПК", BuildDesktop },
+    { "TAB_APPEARANCE", BuildGeneral }, { "TAB_VISIBILITY", BuildVisibility },
+    { "TAB_SETTINGS", BuildGamepadSettings }, { "TAB_BINDS", BuildGamepadBinds },
+    { "TAB_DESKTOP", BuildDesktop },
   }
   if ns.BuildGlowOptions then
-    entries[#entries + 1] = { "Подсветка", function(page) ns.BuildGlowOptions(page, Text, Button, Check) end }
+    entries[#entries + 1] = { "TAB_GLOW", function(page) ns.BuildGlowOptions(page, Text, Button, Check) end }
   end
   for i, entry in ipairs(entries) do
     local index = i
@@ -827,7 +831,7 @@ local function CreateOptions()
 
   status = Text(panel, "", "GameFontNormalSmall")
   status:SetPoint("BOTTOMLEFT", 20, 43)
-  reload = Button(panel, "Перезагрузить интерфейс", 192)
+  reload = Button(panel, "OPT_RELOAD_UI", 192)
   reload:SetPoint("BOTTOMRIGHT", -18, 12)
   reload:SetScript("OnClick", function()
     if not InCombatLockdown() then ReloadUI() end
@@ -973,7 +977,7 @@ function ns.InitOptions()
     if ns.IsLayoutEditing() then return end
     if mouseButton == "RightButton" then
       if InCombatLockdown() then
-        ns.Print(T("Перезагрузка доступна после боя."))
+        ns.Print(T("OPT_RELOAD_AFTER_COMBAT"))
       else
         ReloadUI()
       end
@@ -984,11 +988,11 @@ function ns.InitOptions()
   button:SetScript("OnEnter", function(self)
     if GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText(T("Настройки HexHUD"))
-    GameTooltip:AddLine(T("Перетащи ЛКМ, чтобы переместить кнопку"), 0.85, 0.88, 0.95)
+    GameTooltip:SetText(T("MINIMAP_SETTINGS"))
+    GameTooltip:AddLine(T("MINIMAP_DRAG_HINT"), 0.85, 0.88, 0.95)
     if not ns.IsLayoutEditing() then
-      GameTooltip:AddLine(T("ЛКМ — открыть настройки"), 0.85, 0.88, 0.95)
-      GameTooltip:AddLine(T("ПКМ — перезагрузить интерфейс"), 0.85, 0.88, 0.95)
+      GameTooltip:AddLine(T("MINIMAP_LEFT_CLICK"), 0.85, 0.88, 0.95)
+      GameTooltip:AddLine(T("MINIMAP_RIGHT_CLICK"), 0.85, 0.88, 0.95)
     end
     GameTooltip:Show()
   end)
