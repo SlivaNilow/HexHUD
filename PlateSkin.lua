@@ -8,6 +8,8 @@ local BAR_SHAPE = "hp_l"
 local CAST_GAP, CAST_ICON_GAP, CAST_TEXT_INSET, CAST_FONT_SIZE = 3, 2, 10, 9
 local CAST_SPARK_EXTRA = 8 -- the game's CAST_BAR_SPARK_EXTRA_HEIGHT (Blizzard_NamePlateUnitFrame.lua)
 local CAST_HIDDEN = { "Background", "Border" }
+-- "this cast is aimed at you": the game's outline in the bar's shape, its pink kept (owner's decision, Q29)
+local CAST_TARGET_ATLAS, CAST_TARGET_COLOR = "ui-hud-nameplates-targetedbyenemy", { 1, 0.35, 0.45 }
 local castFailed
 
 local function Active()
@@ -120,6 +122,12 @@ local function UnstyleCast(cast)
   end
   cast.track:Hide()
   cast.edge:Hide()
+  local outline = cast.bar.CastTargetIndicator
+  if outline and cast.outline then
+    outline:SetAtlas(CAST_TARGET_ATLAS)
+    outline:SetVertexColor(1, 1, 1, 1)
+    cast.outline = nil
+  end
   local text = cast.bar.Text
   if text and cast.font ~= nil then
     if cast.font then text:SetFontObject(cast.font) end
@@ -166,6 +174,14 @@ local function CastArtwork(cast)
   end
   cast.track:Show()
   cast.edge:Show()
+  -- the game still decides when the outline shows; only its look changes
+  local outline = bar.CastTargetIndicator
+  if outline and not cast.outline then
+    outline:SetTexture(ns.MEDIA .. "hp_border_l")
+    outline:SetTexCoord(0, 1, 0, 1)
+    outline:SetVertexColor(CAST_TARGET_COLOR[1], CAST_TARGET_COLOR[2], CAST_TARGET_COLOR[3], 1)
+    cast.outline = true
+  end
 end
 
 -- The game puts the bar at the plate's bottom, wider than the health bar by the level frame and not as tall. The
@@ -206,6 +222,10 @@ local function PlaceCast(cast)
   end
   -- the classic style keeps its bar height (its health bar is as tall) and its spark, a 32 px glow
   if spark and not bar.classicStyleCastBar then spark:SetHeight(height + CAST_SPARK_EXTRA) end
+  if bar.CastTargetIndicator then
+    bar.CastTargetIndicator:ClearAllPoints()
+    bar.CastTargetIndicator:SetAllPoints(bar)
+  end
 end
 
 local function ApplyCast(cast)
