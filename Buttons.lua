@@ -1192,6 +1192,8 @@ local function CreateHex(name, info, size, parent)
   h.cooldown:SetSwipeColor(0, 0, 0, 0.72)
   h.cooldown:SetDrawEdge(false)
   h.cooldown:SetDrawBling(false)
+  -- No countdown numbers (owner's decision): the game draws them far larger than a cell; the swipe shows the time.
+  h.cooldown:SetHideCountdownNumbers(true)
 
   local over = CreateFrame("Frame", nil, h)
   h.over = over
