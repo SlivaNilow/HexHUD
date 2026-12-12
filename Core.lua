@@ -79,9 +79,10 @@
 --     same; where it keeps the game's alpha to give back, it keeps none and leaves that part as it is (H47). Once
 --     one is kept, a secret read hides that part all the same and leaves the kept alpha as it is (H48)
 --   * a secret shown state of a game region is not tested: ns.ShownNotSecret counts it as hidden for that pass
---     (H48). SetShown takes none from addon code: HexHUD's part that follows such a region is shown and its alpha follows
---     the state (SetAlphaFromBoolean: Party.lua, Units.lua, Minimap.lua, DesktopChrome.lua); a part whose alpha is
---     the fades' is left as it is that pass, and the gamepad panel keeps the bar's last readable visibility (H49)
+--     (H48). SetShown takes none from addon code: HexHUD's part that follows such a region is shown and its alpha
+--     follows the state (SetAlphaFromBoolean: Party.lua, Units.lua, Minimap.lua, DesktopChrome.lua); a part whose
+--     alpha is the fades' is left as it is that pass, and the gamepad panel keeps the bar's last readable visibility
+--     (H49)
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
 --
