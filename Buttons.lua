@@ -463,6 +463,25 @@ local function HasResourceGlow(slot)
   return current >= rule.count
 end
 
+-- The glow from the settings' resource rules sits inside the button, over its icon: hex_glow is a soft ring,
+-- drawn 1.3 times the button so its bright part lies just inside the edge; a hex mask cuts what is outside.
+-- Two layers, added, for strength.
+local RESOURCE_GLOW_SCALE = 1.3
+local function ResourceGlow(parent, layer, mask)
+  local list = {}
+  for i = 1, 2 do
+    local t = ns.Tex(parent, layer, "hex_glow", 1, 1, 1, 0.82, 0.25, 1, "ADD")
+    t:AddMaskTexture(mask)
+    t:Hide()
+    list[i] = t
+  end
+  return list
+end
+
+local function ShowResourceGlow(list, on)
+  for _, t in ipairs(list) do t:SetShown(on and true or false) end
+end
+
 function ns.UpdateGamepadResourceGlow()
   local pu = PageUnit()
   local bar = not ns.EnginePanelVisible and pu and pu.activeBar
@@ -475,20 +494,30 @@ function ns.UpdateGamepadResourceGlow()
     end
     local previous = resourceGlows[info]
     if previous and (previous.button ~= button or not (ok and glow)) then
-      previous.texture:Hide()
+      ShowResourceGlow(previous.texture, false)
     end
     if ok and glow then
       local texture = resourceGlows[button]
       -- A texture is a region, not a protected frame: it can be created and anchored in combat too,
       -- when the resource is gathered.
       if not texture then
-        texture = ns.Tex(button, "OVERLAY", "hex_glow", 1, 1, 1, 0.82, 0.25, 0.9, "ADD")
-        texture:ClearAllPoints()
-        texture:SetPoint("TOPLEFT", button.SquareMask, "TOPLEFT", -6, 6)
-        texture:SetPoint("BOTTOMRIGHT", button.SquareMask, "BOTTOMRIGHT", 6, -6)
+        local mask = button:CreateMaskTexture()
+        mask:SetTexture(ns.MEDIA .. "hex", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetAllPoints(button.SquareMask)
+        texture = ResourceGlow(button, "OVERLAY", mask)
+        local width, height = button.SquareMask:GetSize()
+        local x, y = 0, 0
+        if not (issecretvalue and (issecretvalue(width) or issecretvalue(height))) and width and height then
+          x, y = width * (RESOURCE_GLOW_SCALE - 1) / 2, height * (RESOURCE_GLOW_SCALE - 1) / 2
+        end
+        for _, t in ipairs(texture) do
+          t:ClearAllPoints()
+          t:SetPoint("TOPLEFT", button.SquareMask, "TOPLEFT", -x, y)
+          t:SetPoint("BOTTOMRIGHT", button.SquareMask, "BOTTOMRIGHT", x, -y)
+        end
         resourceGlows[button] = texture
       end
-      texture:Show()
+      ShowResourceGlow(texture, true)
       if not previous or previous.button ~= button then resourceGlows[info] = { button = button, texture = texture } end
     end
   end
@@ -645,7 +674,8 @@ local function UpdateUsable(h, slot)
   end
 end
 
-local function SetProc(h, on)
+local function SetProc(h, on, resource)
+  ShowResourceGlow(h.resGlow, resource)
   if on then
     h.proc:Show()
     if not h.procAnim:IsPlaying() then h.procAnim:Play() end
@@ -655,13 +685,15 @@ local function SetProc(h, on)
   end
 end
 
+-- The game's proc glow is the halo around the cell; the settings' resource rules glow inside it.
 local function UpdateProc(h, slot)
-  local glow = false
+  local proc, resource = false, false
   pcall(function()
     local kind, id = GetActionInfo(slot)
-    glow = (kind == "spell" and id and IsSpellOverlayed and IsSpellOverlayed(id)) or HasResourceGlow(slot)
+    proc = kind == "spell" and id and IsSpellOverlayed and IsSpellOverlayed(id) and true or false
+    resource = HasResourceGlow(slot)
   end)
-  SetProc(h, glow)
+  SetProc(h, proc, resource)
 end
 
 local function CopyTexture(dst, src)
@@ -860,6 +892,11 @@ local function CreateHex(name, info, size, parent)
   over:SetFrameLevel(h.cooldown:GetFrameLevel() + 2)
   h.sheen = ns.Tex(over, "ARTWORK", "hex_sheen", size, size, 1, 1, 1, 0.16)
   h.inner = ns.Tex(over, "ARTWORK", "hex_inner", size, size, 1, 1, 1, 0.12)
+  h.resMask = over:CreateMaskTexture()
+  h.resMask:SetTexture(ns.MEDIA .. "hex", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  h.resMask:SetAllPoints(h)
+  h.resGlow = ResourceGlow(over, "ARTWORK", h.resMask)
+  for _, t in ipairs(h.resGlow) do t:SetSize(size * RESOURCE_GLOW_SCALE, size * RESOURCE_GLOW_SCALE) end
   h.active = ns.Tex(over, "ARTWORK", ns.HexBorder(size - 6), size - 6, size - 6, 1, 1, 1, 0.9, "ADD")
   h.active:Hide()
   h.pushed = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.14, "ADD")
@@ -911,6 +948,8 @@ local function SetFullCellShape(h, octagonal)
   h.border:SetTexture(ns.MEDIA .. border)
   h.active:SetTexture(ns.MEDIA .. border)
   h.proc:SetTexture(ns.MEDIA .. glow)
+  for _, t in ipairs(h.resGlow) do t:SetTexture(ns.MEDIA .. glow) end
+  h.resMask:SetTexture(ns.MEDIA .. shape, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
   h.pressRim:SetTexture(ns.MEDIA .. border)
   h.sheen:SetTexture(ns.MEDIA .. (octagonal and "minimap_8_sheen" or "hex_sheen"))
   h.inner:SetShown(not octagonal)
