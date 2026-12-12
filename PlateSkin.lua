@@ -131,11 +131,18 @@ end
 
 -- An error stops the cast bar look for the session and gives every bar the game's look back: run from the game's
 -- hooks it would repeat on every cast, and a burst of errors opens the game's popup, which blocked the gamepad (H29).
+-- Why the cast bar look is off, kept in the saved settings to be read after a /reload: the look stopping on an
+-- error, or a plate with no cast bar where the game's layout keeps it.
+local function NoteCast(reason)
+  if ns.db then ns.db.plateCastNote = { time = date("%Y-%m-%d %H:%M:%S"), reason = reason } end
+end
+
 local function CastCall(fn, ...)
   if castFailed then return end
   local ok, err = pcall(fn, ...)
   if ok then return end
   castFailed = true
+  NoteCast("stopped: " .. tostring(err))
   for _, overlay in pairs(overlays) do
     if overlay.cast then pcall(UnstyleCast, overlay.cast) end
   end
@@ -238,8 +245,12 @@ end
 
 local function AddCast(overlay, frame, health)
   local container = frame.CastBarsContainer
-  local bar = container and container.castBar
-  if not (bar and bar.GetStatusBarTexture) or (bar.IsForbidden and bar:IsForbidden()) then return end
+  local bar = (container and container.castBar) or frame.castBar
+  if not (bar and bar.GetStatusBarTexture) then
+    return NoteCast(("no cast bar: container %s, castBar %s"):format(tostring(container ~= nil),
+      tostring(frame.castBar ~= nil)))
+  end
+  if bar.IsForbidden and bar:IsForbidden() then return NoteCast("cast bar forbidden") end
   overlay.cast = overlay.cast or NewCast(frame, health, bar)
   overlay.cast.on = true
   ApplyCast(overlay.cast)
