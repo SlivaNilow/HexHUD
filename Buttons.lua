@@ -579,8 +579,12 @@ do
   -- One OnUpdate moves the points of every lit cell; it is shown only while some are lit. A hidden or fully
   -- faded cell is skipped: only what can be seen moves.
   local running, driver = {}, nil
+  -- A cell can be a game button (the resource glow), and this OnUpdate runs with no pcall: a secret visibility is
+  -- not tested (H29) and counts as seen, as a secret alpha does (H49).
   local function Seen(frame)
-    if not frame:IsVisible() then return false end
+    local visible = frame:IsVisible()
+    if ns.AnySecret(visible) then return true end
+    if not visible then return false end
     local alpha = frame:GetEffectiveAlpha()
     return (issecretvalue and issecretvalue(alpha)) or alpha > 0
   end
@@ -805,7 +809,10 @@ function ns.UpdateGamepadResourceGlow()
   for _, info in ipairs(SLOTS) do
     local button = GameButton(bar, info)
     local ok, glow = false, false
-    if enabled and nativeSkin[button] and button:IsVisible() then
+    -- a secret visibility of the game's button is not tested (H29): it counts as visible, a glow on a hidden
+    -- button is not seen (H49)
+    local visible = enabled and nativeSkin[button] and button:IsVisible()
+    if ns.AnySecret(visible) or visible then
       ok, glow = pcall(HasResourceGlow, ButtonSlot(button))
     end
     local previous = resourceGlows[info]
@@ -2016,6 +2023,8 @@ local lastBar, lastView, lastShown
 local wait = 0
 local hiddenPageUnit, pageAlpha
 local lootOpen
+-- the game's gamepad bar visible or not, as the last pass of Follow that could read it saw it (H49)
+local nativeWasShown
 
 -- Hide the native artwork together (buttons, class prompts and shoulder decorations).
 -- The game still owns the frame, page and bindings.
@@ -2122,10 +2131,14 @@ local function Follow(elapsed)
   local settingsPreview = ns.IsGamepadLayoutPreviewShown and ns.IsGamepadLayoutPreviewShown()
   local preview = editing or settingsPreview
   local placingLayout = placementEditor and placementEditor:IsShown()
-  local looting = lootOpen or (LootFrame and LootFrame:IsShown())
+  -- an error here stops the whole panel: a secret shown state of the loot window counts as closed (the loot events
+  -- still count), and a secret visibility of the game's bar keeps the last readable one, so the panel neither
+  -- blinks nor goes away; the next pass reads them again (H29, H49)
+  local looting = lootOpen or (LootFrame and ns.ShownNotSecret(LootFrame))
   local topBar = pu and pu.actionBars and pu.actionBars.topBar
   local bar = pu and (pu.activeBar or ((preview or placingLayout or looting) and topBar))
   local nativeShown = main and main:IsVisible()
+  if ns.AnySecret(nativeShown) then nativeShown = nativeWasShown else nativeWasShown = nativeShown end
   -- Edit Mode can show the native frame even when the gamepad UI is disabled.
   local useHoneycomb = CustomPanelsEnabled() and main and main == panelAnchor
     and (nativeShown or preview or placingLayout) and pu and ns.IsGamepadUIMode() ~= false

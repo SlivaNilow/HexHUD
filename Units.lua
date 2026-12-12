@@ -473,7 +473,14 @@ local function StyleCompactUnit(native, unit, artwork)
 
   if selfPreview then
     local preview = false
-    local function UpdateVisibility() f:SetShown(preview or native:IsShown()) end
+    -- SetShown takes no secret value from addon code, and f's alpha belongs to the fades (FadeRegister below), so a
+    -- secret shown state of the game's frame cannot reach f (H29): that pass leaves f as it is, the next one reads
+    -- it again (H49)
+    local function UpdateVisibility()
+      local shown = preview or native:IsShown()
+      if ns.AnySecret(shown) then return end
+      f:SetShown(shown)
+    end
     local function UpdateSelfPreview()
       local show = false
       if ns.IsLayoutEditing() and ns.ShowTargetOfTarget() then

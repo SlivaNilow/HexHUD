@@ -47,15 +47,22 @@ local function RaiseCycleArtwork(frame)
         cycleArt[texture] = art
       end
       art.copy:SetAtlas(atlas, false)
-      art.copy:SetShown(texture:IsShown())
       local alpha = texture:GetAlpha()
       -- a secret alpha cannot be tested and is not kept (H47); once one is kept, the stock texture goes to 0 all the
       -- same and its copy keeps the kept alpha (H48)
       local secret = issecretvalue and issecretvalue(alpha)
       if not secret and (alpha > 0 or art.alpha == nil) then art.alpha = alpha end
-      if art.alpha ~= nil then
-        art.copy:SetAlpha(art.alpha)
-        texture:SetAlpha(0)
+      if art.alpha ~= nil then texture:SetAlpha(0) end
+      -- The copy follows the stock texture's shown state. SetShown takes no secret value from addon code (H29): a
+      -- secret one shows the copy and picks its alpha, the kept one or 0; a readable one shows or hides it with the
+      -- kept alpha (1 while none is kept, as a new texture has) (H49)
+      local shown = texture:IsShown()
+      if ns.AnySecret(shown) then
+        art.copy:Show()
+        art.copy:SetAlphaFromBoolean(shown, art.alpha or 1, 0)
+      else
+        art.copy:SetShown(shown)
+        art.copy:SetAlpha(art.alpha or 1)
       end
       RaiseMapControl(art.layer)
     end

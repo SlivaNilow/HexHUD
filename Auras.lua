@@ -370,7 +370,10 @@ local function InitBuffSkin()
   C_Timer.NewTicker(0.2, ns.Guard("player buff art", function()
     SkinAll()
     for btn, s in pairs(skinned) do
-      if btn:IsVisible() then SyncBorder(btn, s) end
+      -- a secret visibility of the game's button is not tested (H29): its border keeps its colour until the next
+      -- pass, as for a secret border in SyncBorder (H49)
+      local visible = btn:IsVisible()
+      if not ns.AnySecret(visible) and visible then SyncBorder(btn, s) end
     end
   end))
 end

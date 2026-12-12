@@ -306,8 +306,19 @@ local function StyleDamageMeterHeader(original)
     damageMeterSkin[original] = parts
   end
 
+  -- The parts follow the header's shown state. SetShown takes no secret value from addon code (H29): a secret one
+  -- shows the parts and picks their alpha, 1 or 0; a readable one shows or hides them with their alpha at 1 (H49)
   local shown = original:IsShown()
-  for _, part in ipairs(parts) do part:SetShown(shown) end
+  local secret = ns.AnySecret(shown)
+  for _, part in ipairs(parts) do
+    if secret then
+      part:Show()
+      part:SetAlphaFromBoolean(shown, 1, 0)
+    else
+      part:SetAlpha(1)
+      part:SetShown(shown)
+    end
+  end
   SuppressArt(damageMeterArt, original)
 end
 

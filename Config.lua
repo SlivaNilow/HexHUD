@@ -312,6 +312,13 @@ local function AlphaText(frame)
   return ("%.2f"):format(alpha)
 end
 
+-- a game frame's shown state for the report: "true", "false", or "secret" for one that cannot be tested (H49)
+local function ShownText(frame)
+  local shown = frame:IsShown()
+  if ns.AnySecret(shown) then return "secret" end
+  return tostring(shown)
+end
+
 local function Dump()
   local lines = {}
   local function add(s) lines[#lines + 1] = s end
@@ -333,7 +340,7 @@ local function Dump()
   add("bindings: " .. table.concat(binds, ", "))
   local pu, main = ns.GamepadPageUnit()
   add(("GamepadMainActionBarFrame: %s, shown %s, alpha %s"):format(main and "yes" or "no",
-    tostring(main and main:IsShown()), main and AlphaText(main) or "0.00"))
+    main and ShownText(main) or "nil", main and AlphaText(main) or "0.00"))
   if pu then
     local bar = pu.activeBar
     local barName = "?"
@@ -344,8 +351,12 @@ local function Dump()
       local btn = ns.GameButton(bar, s)
       if btn then
         local special = btn.SpecialActionIcon
+        -- the special icon's texture while it is shown, "no" while hidden, "secret" when that cannot be told
+        local specialShown = special and ShownText(special) or "false"
+        local specialText = specialShown == "true" and TexInfo(special)
+          or (specialShown == "secret" and specialShown or "no")
         add(("  %d %s.%d: action %s, special %s, icon %s, state %s"):format(i, s.group, s.n, tostring(btn.action),
-          special and special:IsShown() and TexInfo(special) or "no", TexInfo(btn.icon),
+          specialText, TexInfo(btn.icon),
           tostring(btn.GetButtonState and btn:GetButtonState())))
       else
         add(("  %d %s.%d: no button"):format(i, s.group, s.n))
