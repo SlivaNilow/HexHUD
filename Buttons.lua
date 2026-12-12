@@ -947,7 +947,10 @@ local function LacksSpellPower(spellID)
       if cost.minCost and cost.minCost > 0 then
         required = math.min(required, cost.minCost)
       end
-      if UnitPower("player", powerType) < required then return true end
+      local have = UnitPower("player", powerType)
+      -- the game may keep these secret from addons: a test on one is an error, so the hex stays as it is
+      if issecretvalue and (issecretvalue(have) or issecretvalue(required)) then return false end
+      if have < required then return true end
     end
   end
   return false

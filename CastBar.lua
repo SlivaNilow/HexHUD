@@ -6,6 +6,8 @@ local CAST_COLOR = { 1, 0.77, 0.3 }
 local CHANNEL_COLOR = { 0.35, 1, 0.55 }
 local TARGET_COLOR = { 1, 0.45, 0.25 }
 local LOCKED_COLOR = { 0.62, 0.64, 0.70 }
+local TARGET_RGBA = CreateColor(TARGET_COLOR[1], TARGET_COLOR[2], TARGET_COLOR[3], 0.9)
+local LOCKED_RGBA = CreateColor(LOCKED_COLOR[1], LOCKED_COLOR[2], LOCKED_COLOR[3], 0.9)
 
 local function StyleCastBar(bar, target, boss)
   if not bar then return end
@@ -47,7 +49,20 @@ local function StyleCastBar(bar, target, boss)
     end
     local color = bar.channeling and CHANNEL_COLOR or CAST_COLOR
     if target then
-      color = bar.BorderShield and bar.BorderShield:IsShown() and LOCKED_COLOR or TARGET_COLOR
+      color = TARGET_COLOR
+      -- The shield follows the cast's interrupt status, which the game keeps secret from addons in combat. A test
+      -- on it is an error on every cast event; a burst of them opens the game's "too many errors" popup, and its
+      -- gamepad handling, run from this tainted path, was blocked (H29). The game picks the color from it instead.
+      local locked = bar.BorderShield and bar.BorderShield:IsShown()
+      if issecretvalue and issecretvalue(locked) then
+        if border.SetVertexColorFromBoolean then
+          border:SetVertexColorFromBoolean(locked, LOCKED_RGBA, TARGET_RGBA)
+          if bottomEdge then bottomEdge:SetVertexColorFromBoolean(locked, LOCKED_RGBA, TARGET_RGBA) end
+          return
+        end
+      elseif locked then
+        color = LOCKED_COLOR
+      end
     end
     border:SetVertexColor(color[1], color[2], color[3], 0.9)
     if bottomEdge then bottomEdge:SetVertexColor(color[1], color[2], color[3], 0.9) end
