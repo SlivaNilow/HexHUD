@@ -59,6 +59,28 @@ function ns.BuildGlowOptions(page, Text, Button)
   status:SetWidth(244)
   status:SetJustifyH("LEFT")
 
+  -- The look of every glow (Buttons.lua), a row of choices like the layouts on the settings tab; it applies at
+  -- once to the cells and the game's gamepad bar.
+  Text(page, "Вид подсветки"):SetPoint("TOPLEFT", 266, -320)
+  local styleButtons = {}
+  local function RefreshStyle()
+    local current = ns.GetGlowStyle()
+    for value, button in pairs(styleButtons) do
+      if value == current then button:LockHighlight() else button:UnlockHighlight() end
+    end
+  end
+  for i, choice in ipairs(ns.GLOW_STYLES) do
+    local value = choice[1]
+    local button = Button(page, choice[2], 76)
+    button:SetPoint("TOPLEFT", 266 + (i - 1) * 84, -338)
+    button:SetScript("OnClick", function()
+      ns.db.glowStyle = value
+      ns.ApplyGlowStyle()
+      RefreshStyle()
+    end)
+    styleButtons[value] = button
+  end
+
   local function SpellFor(id)
     if spells[id] then return spells[id] end
     local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(id)
@@ -195,6 +217,7 @@ function ns.BuildGlowOptions(page, Text, Button)
     UpdateSpells()
     SelectSpell(selected)
     RefreshList(true)
+    RefreshStyle()
   end)
   page:HookScript("OnHide", function()
     search:ClearFocus()

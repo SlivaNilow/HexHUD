@@ -482,6 +482,291 @@ local function ShowResourceGlow(list, on)
   for _, t in ipairs(list) do t:SetShown(on and true or false) end
 end
 
+-- ---------- glow styles ----------
+-- Both glows of a cell, the game's proc and the settings' resource rule, take the look chosen in the settings
+-- (db.glowStyle), the same look for both; so does the rule glow on the game's gamepad bar (owner's decision):
+--   retail  Blizzard's proc animation (Blizzard_ActionBar ActionButtonSpellAlerts): a burst once, then a loop,
+--           cut to the cell's shape by a mask the size of the animation (owner's decision)
+--   sparks  sparks running along the cell's rim around a soft pulsing light inside
+--   simple  the earlier look: the proc halo around the cell, the rule fill inside it
+-- Only plain textures and animations, made on first use: they may be made and shown in combat too.
+
+ns.GLOW_STYLES = { { "retail", "Ретейл" }, { "sparks", "Искры" }, { "simple", "Простая" } }
+
+function ns.GetGlowStyle()
+  local style = ns.db.glowStyle
+  if style == "sparks" or style == "simple" then return style end
+  return "retail"
+end
+
+local Glow = {}
+do
+  local PROC_START, PROC_LOOP = "UI-HUD-ActionBar-Proc-Start-Flipbook", "UI-HUD-ActionBar-Proc-Loop-Flipbook"
+  -- Blizzard's numbers: the alert is 1.4 times the button, the burst 150 on a 45 button (ActionButtonTemplate);
+  -- both flipbooks are 6 rows by 5 columns, 30 frames; the burst plays once in 0.7 s, the loop repeats each 1 s.
+  local ALERT_SCALE, BURST_SCALE = 1.4, 150 / 45
+  -- The spark of Blizzard's AnimatedShine (Blizzard_AnimatedShine): 13 px on its 37 px frame, four of them.
+  -- Here they run a whole lap of the rim in the time AnimatedShine's take for one side.
+  local SPARK_FILE = "Interface\\ItemSocketingFrame\\UI-ItemSockets"
+  local SPARK_COORDS = { 0.3984375, 0.4453125, 0.40234375, 0.44921875 }
+  local SPARK_SCALE, SPARK_COUNT, SPARK_LAP = 13 / 37, 4, 2.5
+  -- By shape (octagonal or not): the mask and the soft light inside. hex_glow's ring lies 0.59 of the way to its
+  -- edge, minimap_8_glow's on the edge: 0.79 puts the octagon's ring as deep inside the cell as 1.3 does the hex's.
+  local ART = {
+    [false] = { mask = "hex", glow = "hex_glow", light = RESOURCE_GLOW_SCALE },
+    [true] = { mask = "minimap_8_mask", glow = "minimap_8_glow", light = 0.79 },
+  }
+
+  -- The rims as Media/hex.tga and minimap_8_mask.tga draw them, in parts of the cell's size, clockwise from the
+  -- left: a flat-topped hexagon, corners 0.488 from the centre; a regular octagon, sides 0.484 from it
+  -- (scripts/generate_minimap_shapes.cjs).
+  local function Path(points)
+    local path, count = { length = 0 }, #points / 2
+    for i = 1, count do
+      local j = i % count + 1
+      local x, y = points[2 * i - 1], points[2 * i]
+      local dx, dy = points[2 * j - 1] - x, points[2 * j] - y
+      local length = math.sqrt(dx * dx + dy * dy)
+      path[i] = { x = x, y = y, dx = dx, dy = dy, length = length }
+      path.length = path.length + length
+    end
+    return path
+  end
+  local PATHS = {
+    [false] = Path({ -0.488, 0, -0.244, 0.423, 0.244, 0.423, 0.488, 0, 0.244, -0.423, -0.244, -0.423 }),
+    [true] = Path({ -0.484, 0.2, -0.2, 0.484, 0.2, 0.484, 0.484, 0.2, 0.484, -0.2, 0.2, -0.484, -0.2, -0.484,
+      -0.484, -0.2 }),
+  }
+
+  local function PathPoint(path, at)
+    local distance = at * path.length
+    for _, side in ipairs(path) do
+      if distance <= side.length then
+        local k = distance / side.length
+        return side.x + side.dx * k, side.y + side.dy * k
+      end
+      distance = distance - side.length
+    end
+    return path[1].x, path[1].y
+  end
+
+  local function PlaceSparks(fx)
+    local path, sparks = PATHS[fx.octagonal], fx.sparks
+    local lap = fx.clock / SPARK_LAP
+    for i, spark in ipairs(sparks) do
+      local x, y = PathPoint(path, (lap + (i - 1) / #sparks) % 1)
+      spark:SetPoint("CENTER", fx.anchor, "CENTER", x * fx.w, y * fx.h)
+    end
+  end
+
+  -- One OnUpdate moves the sparks of every lit cell; it is shown only while some are lit. A hidden or fully
+  -- faded cell is skipped: only what can be seen moves.
+  local running, driver = {}, nil
+  local function Seen(frame)
+    if not frame:IsVisible() then return false end
+    local alpha = frame:GetEffectiveAlpha()
+    return (issecretvalue and issecretvalue(alpha)) or alpha > 0
+  end
+  local function MoveSparks(_, elapsed)
+    for fx in pairs(running) do
+      fx.clock = (fx.clock + elapsed) % SPARK_LAP
+      if Seen(fx.frame) then PlaceSparks(fx) end
+    end
+  end
+  local function Track(fx, on)
+    running[fx] = on or nil
+    if on and not driver then
+      driver = CreateFrame("Frame")
+      driver:SetScript("OnUpdate", MoveSparks)
+    end
+    if driver then driver:SetShown(next(running) ~= nil) end
+  end
+
+  -- Blizzard's template is not used: its scripts belong to the game's action buttons.
+  local function Flipbook(texture, duration, looping)
+    local group = texture:CreateAnimationGroup()
+    local flip = group:CreateAnimation("FlipBook")
+    flip:SetDuration(duration)
+    flip:SetFlipBookRows(6)
+    flip:SetFlipBookColumns(5)
+    flip:SetFlipBookFrames(30)
+    flip:SetFlipBookFrameWidth(0)
+    flip:SetFlipBookFrameHeight(0)
+    if looping then
+      -- As Blizzard's loop: the texture is seen only through the animation, never as the whole sheet.
+      group:SetLooping("REPEAT")
+      texture:SetAlpha(0)
+      local seen = group:CreateAnimation("Alpha")
+      seen:SetFromAlpha(1)
+      seen:SetToAlpha(1)
+      seen:SetDuration(0.001)
+      seen:SetOrder(1)
+      flip:SetOrder(2)
+    end
+    return group
+  end
+
+  local function AlertTexture(fx, atlas)
+    local t = fx.frame:CreateTexture(nil, "OVERLAY", nil, 2)
+    t:SetAtlas(atlas)
+    t:SetPoint("CENTER", fx.anchor, "CENTER")
+    t:AddMaskTexture(fx.alertMask)
+    t:Hide()
+    return t
+  end
+
+  -- One mask the size of the alert cuts both flipbooks, so the bigger burst ends in the outline the loop keeps.
+  local function BuildRetail(fx)
+    fx.alertMask = fx.frame:CreateMaskTexture()
+    fx.alertMask:SetPoint("CENTER", fx.anchor, "CENTER")
+    fx.burst = AlertTexture(fx, PROC_START)
+    fx.loop = AlertTexture(fx, PROC_LOOP)
+    fx.burstAnim = Flipbook(fx.burst, 0.7)
+    fx.loopAnim = Flipbook(fx.loop, 1, true)
+    fx.burstAnim:SetScript("OnFinished", function()
+      fx.burst:Hide()
+      if fx.style == "retail" then
+        fx.loop:Show()
+        fx.loopAnim:Play()
+      end
+    end)
+  end
+
+  local function BuildSparks(fx)
+    fx.cellMask = fx.frame:CreateMaskTexture()
+    fx.cellMask:SetPoint("CENTER", fx.anchor, "CENTER")
+    fx.light = ns.Tex(fx.frame, fx.lightLayer, "hex_glow", 1, 1, 1, 0.82, 0.25, 1, "ADD")
+    fx.light:ClearAllPoints()
+    fx.light:SetPoint("CENTER", fx.anchor, "CENTER")
+    fx.light:AddMaskTexture(fx.cellMask)
+    fx.light:Hide()
+    fx.lightAnim = ns.AddPulse(fx.light)
+    fx.sparks = {}
+    for i = 1, SPARK_COUNT do
+      local spark = fx.frame:CreateTexture(nil, "OVERLAY", nil, 3)
+      spark:SetTexture(SPARK_FILE)
+      spark:SetTexCoord(unpack(SPARK_COORDS))
+      spark:SetBlendMode("ADD")
+      spark:Hide()
+      fx.sparks[i] = spark
+    end
+  end
+
+  -- Sizes and shape of whatever parts are made.
+  local function Place(fx)
+    local w, h, art = fx.w, fx.h, ART[fx.octagonal]
+    if fx.alertMask then
+      fx.alertMask:SetTexture(ns.MEDIA .. art.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+      fx.alertMask:SetSize(w * ALERT_SCALE, h * ALERT_SCALE)
+      fx.loop:SetSize(w * ALERT_SCALE, h * ALERT_SCALE)
+      fx.burst:SetSize(w * BURST_SCALE, h * BURST_SCALE)
+    end
+    if fx.cellMask then
+      fx.cellMask:SetTexture(ns.MEDIA .. art.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+      fx.cellMask:SetSize(w, h)
+      fx.light:SetTexture(ns.MEDIA .. art.glow)
+      fx.light:SetSize(w * art.light, h * art.light)
+      local size = math.min(w, h) * SPARK_SCALE
+      for _, spark in ipairs(fx.sparks) do spark:SetSize(size, size) end
+    end
+  end
+
+  local function Stop(fx)
+    local style = fx.style
+    fx.style = nil
+    if style == "retail" then
+      fx.burstAnim:Stop()
+      fx.loopAnim:Stop()
+      fx.burst:Hide()
+      fx.loop:Hide()
+    elseif style == "sparks" then
+      Track(fx, false)
+      fx.lightAnim:Stop()
+      fx.light:Hide()
+      for _, spark in ipairs(fx.sparks) do spark:Hide() end
+    end
+  end
+
+  -- The retail look needs the game's flipbook atlas: without it the glow stays simple rather than unseen.
+  local retailAtlas
+  function Glow.Style()
+    local style = ns.GetGlowStyle()
+    if style ~= "retail" then return style end
+    if retailAtlas == nil then
+      retailAtlas = not (C_Texture and C_Texture.GetAtlasInfo) or C_Texture.GetAtlasInfo(PROC_LOOP) ~= nil
+    end
+    return retailAtlas and "retail" or "simple"
+  end
+
+  -- frame owns the textures, anchor is the cell's outline; lightLayer: the draw layer of the light inside.
+  function Glow.New(frame, anchor, lightLayer)
+    return { frame = frame, anchor = anchor, lightLayer = lightLayer, w = 0, h = 0, octagonal = false }
+  end
+
+  function Glow.Fit(fx, w, h, octagonal)
+    octagonal = octagonal and true or false
+    if fx.w == w and fx.h == h and fx.octagonal == octagonal then return end
+    fx.w, fx.h, fx.octagonal = w, h, octagonal
+    Place(fx)
+  end
+
+  -- style: "retail" or "sparks" to light it, nil to put it out. The same style again changes nothing, so a lit
+  -- glow keeps running through the regular redraws.
+  function Glow.Show(fx, style)
+    if fx.style == style then return end
+    Stop(fx)
+    fx.style = style
+    if style == "retail" then
+      if not fx.loop then
+        BuildRetail(fx)
+        Place(fx)
+      end
+      fx.burst:Show()
+      fx.burstAnim:Play()
+    elseif style == "sparks" then
+      if not fx.sparks then
+        BuildSparks(fx)
+        Place(fx)
+      end
+      fx.clock = 0
+      PlaceSparks(fx)
+      fx.light:Show()
+      fx.lightAnim:Play()
+      for _, spark in ipairs(fx.sparks) do spark:Show() end
+      Track(fx, true)
+    end
+  end
+
+  -- A HexHUD cell's animated glow, over its icon and rim, under its glyph badge.
+  function Glow.Cell(h)
+    if not h.fx then
+      h.fx = Glow.New(h.over, h, "ARTWORK")
+      Glow.Fit(h.fx, h.size, h.size, h.octagonal)
+    end
+    return h.fx
+  end
+
+  -- The rule glow on a game button in the chosen look. glow = { list = the simple look's textures, on, fx }.
+  function Glow.ShowNative(button, glow, on)
+    glow.on = on
+    local style = on and Glow.Style() or nil
+    local w, h
+    if style and style ~= "simple" then
+      w, h = button.SquareMask:GetSize()
+      if (issecretvalue and (issecretvalue(w) or issecretvalue(h))) or not (w and h and w > 0 and h > 0) then
+        style = "simple" -- no size to draw the animation at
+      end
+    end
+    ShowResourceGlow(glow.list, style == "simple")
+    local animated = style ~= "simple" and style or nil
+    if animated then
+      glow.fx = glow.fx or Glow.New(button, button.SquareMask, "OVERLAY")
+      Glow.Fit(glow.fx, w, h, false)
+    end
+    if glow.fx then Glow.Show(glow.fx, animated) end
+  end
+end
+
 function ns.UpdateGamepadResourceGlow()
   local pu = PageUnit()
   local bar = not ns.EnginePanelVisible and pu and pu.activeBar
@@ -494,17 +779,18 @@ function ns.UpdateGamepadResourceGlow()
     end
     local previous = resourceGlows[info]
     if previous and (previous.button ~= button or not (ok and glow)) then
-      ShowResourceGlow(previous.texture, false)
+      Glow.ShowNative(previous.button, previous.glow, false)
     end
     if ok and glow then
-      local texture = resourceGlows[button]
+      local skin = nativeSkin[button]
+      local lit = skin.glow
       -- A texture is a region, not a protected frame: it can be created and anchored in combat too,
       -- when the resource is gathered.
-      if not texture then
+      if not lit then
         local mask = button:CreateMaskTexture()
         mask:SetTexture(ns.MEDIA .. "hex", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         mask:SetAllPoints(button.SquareMask)
-        texture = ResourceGlow(button, "OVERLAY", mask)
+        local texture = ResourceGlow(button, "OVERLAY", mask)
         local width, height = button.SquareMask:GetSize()
         local x, y = 0, 0
         if not (issecretvalue and (issecretvalue(width) or issecretvalue(height))) and width and height then
@@ -515,10 +801,11 @@ function ns.UpdateGamepadResourceGlow()
           t:SetPoint("TOPLEFT", button.SquareMask, "TOPLEFT", -x, y)
           t:SetPoint("BOTTOMRIGHT", button.SquareMask, "BOTTOMRIGHT", x, -y)
         end
-        resourceGlows[button] = texture
+        lit = { list = texture }
+        skin.glow = lit
       end
-      ShowResourceGlow(texture, true)
-      if not previous or previous.button ~= button then resourceGlows[info] = { button = button, texture = texture } end
+      Glow.ShowNative(button, lit, true)
+      if not previous or previous.button ~= button then resourceGlows[info] = { button = button, glow = lit } end
     end
   end
 end
@@ -674,14 +961,34 @@ local function UpdateUsable(h, slot)
   end
 end
 
+-- In the simple look the game's proc is the halo around the cell and the resource rule the fill inside it; the
+-- animated looks draw one glow for either (owner's decision). The state is kept for a change of look.
 local function SetProc(h, on, resource)
-  ShowResourceGlow(h.resGlow, resource)
-  if on then
+  h.glowProc, h.glowResource = on, resource
+  local style = Glow.Style()
+  local simple = style == "simple"
+  ShowResourceGlow(h.resGlow, simple and resource)
+  if simple and on then
     h.proc:Show()
     if not h.procAnim:IsPlaying() then h.procAnim:Play() end
   else
     h.procAnim:Stop()
     h.proc:Hide()
+  end
+  local animated = not simple and (on or resource) and style or nil
+  if animated or h.fx then Glow.Show(Glow.Cell(h), animated) end
+end
+
+-- A look chosen in the settings applies at once, also to the glows that are lit now.
+function ns.ApplyGlowStyle()
+  local function Restyle(buttons)
+    for _, h in ipairs(buttons) do SetProc(h, h.glowProc, h.glowResource) end
+  end
+  Restyle(hexes)
+  Restyle(classHexes)
+  for _, row in pairs(fullRows) do Restyle(row) end
+  for button, skin in pairs(nativeSkin) do
+    if skin.glow then Glow.ShowNative(button, skin.glow, skin.glow.on) end
   end
 end
 
@@ -950,6 +1257,7 @@ local function SetFullCellShape(h, octagonal)
   h.proc:SetTexture(ns.MEDIA .. glow)
   for _, t in ipairs(h.resGlow) do t:SetTexture(ns.MEDIA .. glow) end
   h.resMask:SetTexture(ns.MEDIA .. shape, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  if h.fx then Glow.Fit(h.fx, h.size, h.size, octagonal) end
   h.pressRim:SetTexture(ns.MEDIA .. border)
   h.sheen:SetTexture(ns.MEDIA .. (octagonal and "minimap_8_sheen" or "hex_sheen"))
   h.inner:SetShown(not octagonal)
@@ -1729,6 +2037,11 @@ local function ForgetHexes(buttons)
   end
 end
 
+-- Cells going out of sight put their glow out, so no animation runs unseen; the redraw lights it again.
+local function DimHexes(buttons)
+  for _, h in ipairs(buttons) do SetProc(h, false) end
+end
+
 local function ShowFullRows(view, topBar, activeLayer, formLayer)
   local set = view:match("^(%a+)%-")
   for layer, row in pairs(fullRows) do
@@ -1756,6 +2069,8 @@ local function Follow(elapsed)
     NativeArtwork(useHoneycomb and pu or nil)
     if lastShown ~= false then
       cluster:SetAlpha(0)
+      DimHexes(hexes)
+      for _, row in pairs(fullRows) do DimHexes(row) end
       ns.EnginePanelVisible, ns.EngineFullPanelVisible, lastShown, lastBar, lastView = nil, nil, false, nil, nil
       ns.SetLayersUnlocked(layersUnlocked)
     end
@@ -1789,8 +2104,10 @@ local function Follow(elapsed)
     fullFrame:SetAlpha(full and 1 or 0)
     if full then
       for _, row in pairs(fullRows) do ForgetHexes(row) end
+      DimHexes(hexes)
     else
       ForgetHexes(hexes)
+      for _, row in pairs(fullRows) do DimHexes(row) end
     end
     RefreshPlacementHandles()
     lastBar = nil

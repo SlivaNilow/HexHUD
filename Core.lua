@@ -74,6 +74,7 @@ ns.defaults = {
   styleDesktopChrome = true,
   skinCooldownIcons = true,
   resourceGlow = {},
+  glowStyle = "retail", -- look of the proc and resource rule glows: retail, sparks or simple (Buttons.lua)
   actionAuraKinds = {},
   actionAuraCombat = {},
   auraAutoReport = true,
