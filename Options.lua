@@ -81,7 +81,8 @@ end
 function ns.RefreshOptions()
   if not panel or not panel:IsShown() then return end
   refreshing = true
-  for _, refresh in ipairs(refreshers) do refresh() end
+  -- each refresher on its own: one that fails reports its error, the others and the footer still update
+  for _, refresh in ipairs(refreshers) do xpcall(refresh, geterrorhandler()) end
   refreshing = false
   UpdateFooter()
 end

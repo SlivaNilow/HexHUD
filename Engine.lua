@@ -22,7 +22,7 @@ local PLACE_ACTION = _G.PlaceAction or (C_ActionBar and C_ActionBar.PutActionInS
 ns.ENGINE_KEYS = KEYS
 ns.ENGINE_SPECIAL_KEYS, ns.ENGINE_SPECIAL_FACE, ns.ENGINE_SPECIAL_LABEL = SPECIAL_KEYS, SPECIAL_FACE, SPECIAL_LABEL
 
-local header, pending, yielding
+local header, pending, yielding, radialWatcher
 local slotRefreshQueued
 local slots, specials = {}, {}
 local mouseButtons = {}
@@ -417,6 +417,7 @@ local function Create()
     watcher:SetAttribute("_onshow", REFRESH)
     watcher:SetAttribute("_onhide", REFRESH)
     header:SetFrameRef("radial", watcher)
+    radialWatcher = watcher
   end
   RegisterStateDriver(header, "mode", CONDITION)
   return true
@@ -430,7 +431,10 @@ local function GameWantsInput()
   local mode = GamepadMode
   if mode and mode.IsTargetingModifierDown and mode.IsTargetingModifierDown() then return true end
   local manager = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
-  if manager and not manager:IsOnlyCoreBindingSetActive() then return true end
+  -- While the Start radial is open its watcher gives the keys back (UPDATE), so its binding set is not counted:
+  -- a yield taken from it would outlast the radial closed in combat, when Sync does not run (owner's decision).
+  local radialOpen = radialWatcher and radialWatcher:IsVisible()
+  if manager and not radialOpen and not manager:IsOnlyCoreBindingSetActive() then return true end
   for _, area in ipairs({ "left", "center", "right", "doublewide", "fullscreen" }) do
     local ok, frame = pcall(GetUIPanel, area)
     if ok and frame and frame:IsVisible() then return true end

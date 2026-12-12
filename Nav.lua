@@ -16,6 +16,7 @@ local KEYS = { PADDUP = "up", PADDDOWN = "down", PADDLEFT = "left", PADDRIGHT = 
 local owner = CreateFrame("Frame", "HexHUDNav", UIParent)
 local active, focus, highlight, pending
 local editing   -- a slider being changed (A starts / ends it)
+local menuShown, opener -- the window's open menu, and the control that had the focus when it appeared
 
 -- ---------- what can be focused ----------
 
@@ -37,11 +38,14 @@ local function Collect(frame, out)
   return out
 end
 
--- the window's open menu (if any) takes the controls over
-local function Root()
+local function OpenMenu()
   local menu = active and active.navMenu and active.navMenu()
   if menu and menu:IsShown() then return menu end
-  return active
+end
+
+-- the window's open menu (if any) takes the controls over
+local function Root()
+  return OpenMenu() or active
 end
 
 local function Center(f)
@@ -264,8 +268,16 @@ function ns.NavAttach(frame)
   if frame:IsShown() then Open(frame) end
 end
 
--- the gold frame hides when its control scrolls away; input capture asked for in a fight is set after it
+-- the gold frame hides when its control scrolls away; input capture asked for in a fight is set after it.
+-- A menu closed in any way (B, a choice, the mouse) gives the focus back to the control that had it when the
+-- menu appeared, if that control is still there; otherwise the next D-pad starts from the top as before.
 owner:SetScript("OnUpdate", function()
+  local menu = OpenMenu()
+  if menu ~= menuShown then
+    local back = not menu and active and opener
+    menuShown, opener = menu, menu and focus or nil
+    if back and back:IsVisible() and Usable(back) then SetFocus(back) end
+  end
   if active and highlight and highlight:IsShown() and focus and not focus:IsVisible() then highlight:Hide() end
 end)
 owner:RegisterEvent("PLAYER_REGEN_ENABLED")

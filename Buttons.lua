@@ -1742,6 +1742,8 @@ local function Follow(elapsed)
     fullFrame:SetAlpha(full and 1 or 0)
     if full then
       for _, row in pairs(fullRows) do ForgetHexes(row) end
+    else
+      ForgetHexes(hexes)
     end
     RefreshPlacementHandles()
     lastBar = nil
