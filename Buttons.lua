@@ -1091,7 +1091,9 @@ local function ShowCopy(h, btn, special, slot)
   end
   CopyTexture(h.icon, src)
   h.icon:SetVertexColor(1, 1, 1)
-  h.icon:SetDesaturated((src.IsDesaturated and src:IsDesaturated()) or btn:GetAlpha() < 0.9)
+  -- a secret alpha of the game's button cannot be compared (H29): then only the icon's own desaturation counts
+  local alpha = btn:GetAlpha()
+  h.icon:SetDesaturated((src.IsDesaturated and src:IsDesaturated()) or (not ns.AnySecret(alpha) and alpha < 0.9))
   h.icon:Show()
   if not special then
     local matchesOK, matches = pcall(function()

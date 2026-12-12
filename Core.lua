@@ -72,8 +72,11 @@
 --     SetPreferredGamepadInteractTarget). Code in hooks on game frames cannot error, or turns itself off after
 --     its first error (CastCall, PlateSkin.lua)
 --   * the other hooks on game frames that can fail, and the events and timers that change game frames, run through
---     ns.Guard (Core.lua): reason in HexHUDDB.hookFailures, listed by /hexhud dump
+--     ns.Guard (Core.lua): reason in HexHUDDB.hookFailures (the session before: hookFailuresBefore), listed by
+--     /hexhud dump
 --   * a secret size, place or scale of a game frame (ns.AnySecret) skips that layout pass: the next one tries again
+--   * a secret alpha of a game frame is not compared: where HexHUD only puts its own alpha back, it sets it all the
+--     same; where it keeps the game's alpha to give back, it keeps none and leaves that part as it is (H47)
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
 --
@@ -265,9 +268,11 @@ end
 -- A hook on a game frame runs on the game's events: an error there repeats on every one of them, and a burst of
 -- errors opens the game's "too many errors" popup, whose gamepad handling then runs on the tainted path (H29).
 -- ns.Guard(name, fn, onStop) returns the hook to install: it runs fn in a pcall. The first error turns off every
--- hook guarded under this name until /reload, keeps the reason in HexHUDDB.hookFailures[name] (read after a
--- /reload) and prints one line. onStop (optional) gives a game frame its own look back: each one given under the
--- name runs once when it stops, or at once when the name has already stopped.
+-- hook guarded under this name until /reload, keeps the reason in HexHUDDB.hookFailures[name] and prints one line.
+-- hookFailures holds this session's stops only: at the next load (/reload or login) they move to
+-- hookFailuresBefore, replacing the ones there (ADDON_LOADED below), and /hexhud dump lists both apart. onStop
+-- (optional) gives a game frame its own look back: each one given under the name runs once when it stops, or at
+-- once when the name has already stopped.
 local guardStopped, guardStops = {}, {}
 
 local function StopGuard(name, err)
@@ -632,12 +637,14 @@ local function Tick()
         if f.apply then f.apply(e.alpha) else f.frame:SetAlpha(e.alpha) end
       end
     elseif e.enforce then
-      -- the game sets these frames' alpha itself now and then (chat fading, the tracker): put ours back
+      -- the game sets these frames' alpha itself now and then (chat fading, the tracker): put ours back. A secret
+      -- alpha cannot be compared (H29): ours is set all the same
       for _, f in ipairs(e.frames) do
         if f.apply then
           f.apply(e.alpha)
-        elseif math.abs(f.frame:GetAlpha() - e.alpha) > 0.01 then
-          f.frame:SetAlpha(e.alpha)
+        else
+          local alpha = f.frame:GetAlpha()
+          if ns.AnySecret(alpha) or math.abs(alpha - e.alpha) > 0.01 then f.frame:SetAlpha(e.alpha) end
         end
       end
     end
@@ -680,6 +687,10 @@ ns.On("ADDON_LOADED", function(_, name)
   db.bindsScale = nil
   if type(db.fadeCfg) == "table" then db.fadeCfg.mapbuttons = nil end
   if db.visibilityPart == "mapbuttons" then db.visibilityPart = "minimap" end
+  -- the hooks ns.Guard stopped: one session back is kept. The last session's move to hookFailuresBefore (older ones
+  -- are dropped) and this one's start empty, before ns.db is set: StopGuard writes only through ns.db
+  db.hookFailuresBefore = type(db.hookFailures) == "table" and db.hookFailures or nil
+  db.hookFailures = {}
   merge(db, ns.defaults)
   _G[savedKey], ns.db = db, db
 end)

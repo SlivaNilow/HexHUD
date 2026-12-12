@@ -93,11 +93,16 @@ local function StyleHealth(bar, enabled)
     bar.sheen:ClearAllPoints()
     bar.sheen:SetAllPoints(fill)
   end
+  -- A secret alpha is not kept to give back (a stored secret is refused later, H29): that region stays as it is
+  -- until the plate is styled again; an alpha kept already is not written over.
   for _, key in ipairs({ "bgTexture", "selectedBorder", "deselectedOverlay" }) do
     local region = health[key]
     if region then
-      if bar.hidden[region] == nil then bar.hidden[region] = region:GetAlpha() end
-      region:SetAlpha(0)
+      if bar.hidden[region] == nil then
+        local alpha = region:GetAlpha()
+        if not ns.AnySecret(alpha) then bar.hidden[region] = alpha end
+      end
+      if bar.hidden[region] ~= nil then region:SetAlpha(0) end
     end
   end
   bar.track:Show()
@@ -165,11 +170,15 @@ local function CastArtwork(cast)
     cast.fill = fill
     fill:AddMaskTexture(cast.mask)
   end
+  -- as in StyleHealth: a secret alpha is not kept, that region stays as it is until the next pass (each cast)
   for _, key in ipairs(CAST_HIDDEN) do
     local region = bar[key]
     if region then
-      if cast.hidden[region] == nil then cast.hidden[region] = region:GetAlpha() end
-      region:SetAlpha(0)
+      if cast.hidden[region] == nil then
+        local alpha = region:GetAlpha()
+        if not ns.AnySecret(alpha) then cast.hidden[region] = alpha end
+      end
+      if cast.hidden[region] ~= nil then region:SetAlpha(0) end
     end
   end
   cast.track:Show()

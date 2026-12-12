@@ -543,7 +543,8 @@ local function BuildGamepadBinds(page)
   end
 end
 
-local function BuildHoldButton(parent, partNames)
+-- usable(): false greys the picker out, without input (Nav.lua skips it too), as for Check and Slider
+local function BuildHoldButton(parent, partNames, usable)
   local label = Text(parent, "")
   label:SetPoint("LEFT", parent, "TOPLEFT", 0, -288)
   local picker = Button(parent, "", 220)
@@ -585,6 +586,9 @@ local function BuildHoldButton(parent, partNames)
     if cfg.select and cfg.holdButton ~= "PADBACK" then buttons[#buttons + 1] = "Select" end
     label:SetText(T("Кнопка показа (%s)"):format(partNames[fadeKey]))
     picker:SetText(#buttons > 0 and table.concat(buttons, T(" или ")) or T("Не назначена"))
+    local on = usable() and true or false
+    picker:SetEnabled(on)
+    label:SetAlpha(on and 1 or 0.5)
   end
 end
 
@@ -595,7 +599,7 @@ local function BuildVisibility(page)
     fadeKey = partNames[savedPart] and savedPart or fadeParts[1][2]
   end
   -- The tracker hidden by the check box on the glow tab (GlowOptions.lua) stays at alpha 0 (Hider.lua): its show
-  -- conditions and its opacity when hidden do nothing then, and are greyed out.
+  -- conditions, its opacity when hidden, its hide delay and its show button do nothing then, and are greyed out.
   local function TrackerFadeUsable() return not (fadeKey == "cooldowns" and ns.db.hideCooldownTracker) end
   local trackerButton
   for i, part in ipairs(fadeParts) do
@@ -637,8 +641,8 @@ local function BuildVisibility(page)
     function() return ns.db.fadeCfg[fadeKey].delay end, function(value)
       ns.db.fadeCfg[fadeKey].delay = value
       ns.UpdateFade()
-    end)
-  BuildHoldButton(page, partNames)
+    end, TrackerFadeUsable)
+  BuildHoldButton(page, partNames, TrackerFadeUsable)
 end
 
 local function CreateOptions()

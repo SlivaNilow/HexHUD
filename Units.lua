@@ -345,7 +345,9 @@ local function HideNativeCompactPortrait(native, artwork)
   local function Suppress(region)
     if not region then return end
     artwork[region] = true
-    if region:GetAlpha() ~= 0 then region:SetAlpha(0) end
+    local alpha = region:GetAlpha()
+    -- a secret alpha cannot be compared (H29): 0 is set all the same
+    if ns.AnySecret(alpha) or alpha ~= 0 then region:SetAlpha(0) end
     if not InCombatLockdown() and region:IsShown() then region:Hide() end
   end
 

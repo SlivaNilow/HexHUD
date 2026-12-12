@@ -38,6 +38,7 @@ moved.
 - **Fading per part**: in the Visibility tab, choose when each part shows at full opacity. Conditions include
   in or out of combat, in a party or raid, mouse over, target, casting, holding a chosen controller button,
   and a new chat message for chat. Chat and the quest list use LB by default, including with EllesmereUI.
+- **Hide tracker** on the Glow tab makes the game's cooldown tracker invisible; it stays on for the button outlines.
 - **HexHUD control layouts** at the top, middle or bottom, adjusted to the position of the native minimap.
 - **Select opens the world map** while no other window is open (the game's own map command).
 - **Page rules for built-in keyboard and mouse action bars** when the Gamepad UI is off. Use `/hexhud bars`
@@ -70,6 +71,8 @@ Install, log in, done. `/hexhud` opens the settings window. To move things (with
 | `/hexhud unlock` · `lock` | move the HUD and the LB+LT / RB+RT buttons (needs HexHUD gamepad panels on) |
 | `/hexhud scale 0.5-2` | size |
 | `/hexhud tot on` · `off` | show or hide the game's target of target |
+| `/hexhud xpbar on` · `off` | make the game's XP bars at the bottom transparent (they keep working) |
+| `/hexhud cdm on` · `off` | hide the cooldown tracker, as **Hide tracker** on the Glow tab (stays on for outlines) |
 | `/hexhud unitposition top` · `middle` · `bottom` | HexHUD controls layout |
 | `/hexhud selectmap on` · `off` | Select opens the world map |
 | `/hexhud engine on` · `off` | HexHUD gamepad panels by target |
@@ -127,6 +130,7 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 - **Прозрачность по частям**: во вкладке «Видимость» для каждого элемента можно выбрать условия показа.
   Среди них нахождение в бою или вне боя, группа, рейд, наведение, цель, каст, удержание выбранной кнопки геймпада
   и новое сообщение для чата. Для чата и списка заданий по умолчанию назначена LB, в том числе с EllesmereUI.
+- **«Скрыть трекер»** на вкладке «Подсветка» делает трекер перезарядок невидимым; он остаётся включённым для обводок.
 - **Компоновки блоков HexHUD** сверху, посередине или снизу подстраиваются под положение штатной миникарты.
 - **Select открывает карту мира**, пока не открыто другое окно (командой самой игры).
 - **Правила смены страниц штатных панелей ПК** при выключенном геймпадном интерфейсе. `/hexhud bars`

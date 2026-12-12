@@ -161,7 +161,9 @@ local enforcer = CreateFrame("Frame")
 enforcer:SetScript("OnUpdate", ns.Guard(HIDER_GUARD, function()
   for i = 1, #active do
     local f = active[i]
-    if f:GetAlpha() > 0.001 then f:SetAlpha(0) end
+    local alpha = f:GetAlpha()
+    -- a secret alpha cannot be compared (H29): 0 is set all the same
+    if ns.AnySecret(alpha) or alpha > 0.001 then f:SetAlpha(0) end
   end
 end))
 
@@ -312,6 +314,8 @@ local function RegisterNativeFade(key, frame, hover, only)
     if math.abs(current - desired) > 0.002 then
       frame:SetAlpha(desired)
       current = frame:GetAlpha()
+      -- a secret read-back cannot be kept to compare with later (H29): the alpha just set stands for it
+      if ns.AnySecret(current) then current = desired end
     end
     -- Remember the alpha the frame actually stored, including any client rounding.
     appliedAlpha = alpha < 1 and current or nil

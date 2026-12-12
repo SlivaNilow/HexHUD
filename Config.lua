@@ -1,5 +1,6 @@
 -- /hexhud chat commands, and /hexhud dump: a report of what HexHUD sees of the game's gamepad bar and of the hooks
--- stopped on an error (also saved in the SavedVariables file as HexHUDDB.dump, so it can be read after logging out).
+-- stopped on an error, in this session and in the one before the last /reload or login (also saved in the
+-- SavedVariables file as HexHUDDB.dump, so it can be read after logging out).
 
 local ADDON, ns = ...
 
@@ -304,6 +305,13 @@ local function TexInfo(tex)
   return tostring(tex:GetTexture())
 end
 
+-- a game frame's alpha for the report: a secret one cannot be tested or formatted (H29)
+local function AlphaText(frame)
+  local alpha = frame:GetAlpha()
+  if ns.AnySecret(alpha) then return "secret" end
+  return ("%.2f"):format(alpha)
+end
+
 local function Dump()
   local lines = {}
   local function add(s) lines[#lines + 1] = s end
@@ -324,8 +332,8 @@ local function Dump()
   end
   add("bindings: " .. table.concat(binds, ", "))
   local pu, main = ns.GamepadPageUnit()
-  add(("GamepadMainActionBarFrame: %s, shown %s, alpha %.2f"):format(main and "yes" or "no",
-    tostring(main and main:IsShown()), main and main:GetAlpha() or 0))
+  add(("GamepadMainActionBarFrame: %s, shown %s, alpha %s"):format(main and "yes" or "no",
+    tostring(main and main:IsShown()), main and AlphaText(main) or "0.00"))
   if pu then
     local bar = pu.activeBar
     local barName = "?"
@@ -346,7 +354,7 @@ local function Dump()
   end
   for _, name in ipairs({ "PlayerFrame", "TargetFrame", "PlayerCastingBarFrame", "StatusTrackingBarManager", "MinimapCluster" }) do
     local f = _G[name]
-    add(("%s: alpha %s"):format(name, f and ("%.2f"):format(f:GetAlpha()) or "missing"))
+    add(("%s: alpha %s"):format(name, f and AlphaText(f) or "missing"))
   end
   add("Minimap parent: " .. Name(Minimap and Minimap:GetParent()))
   local failures = ns.db.gamepadFailures
@@ -355,18 +363,26 @@ local function Dump()
     add(("last gamepad failure: %s %s at %s (%d times); see HexHUDDB.gamepadFailures"):format(
       failure.event, failure.func, failure.time, failure.count))
   end
-  -- hooks, events and timers ns.Guard (Core.lua) stopped on an error, by name; a long reason is cut
-  local stopped = type(ns.db.hookFailures) == "table" and ns.db.hookFailures or {}
-  local names = {}
-  for name, stop in pairs(stopped) do
-    if type(stop) == "table" then names[#names + 1] = tostring(name) end
-  end
-  table.sort(names)
-  for _, name in ipairs(names) do
-    local stop = stopped[name]
-    local reason = tostring(stop.reason):gsub("%s+", " ")
-    if #reason > 160 then reason = reason:sub(1, 157) .. "..." end
-    add(("stopped hook: %s at %s: %s; see HexHUDDB.hookFailures"):format(name, tostring(stop.time), reason))
+  -- hooks, events and timers ns.Guard (Core.lua) stopped on an error, by name; a long reason is cut. This session's
+  -- first, then the last session's: Core.lua moves them to hookFailuresBefore at load
+  local generations = {
+    { "hookFailures", "stopped hook" },
+    { "hookFailuresBefore", "stopped hook before the last /reload or login" },
+  }
+  for _, generation in ipairs(generations) do
+    local key, label = generation[1], generation[2]
+    local stopped = type(ns.db[key]) == "table" and ns.db[key] or {}
+    local names = {}
+    for name, stop in pairs(stopped) do
+      if type(stop) == "table" then names[#names + 1] = tostring(name) end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local stop = stopped[name]
+      local reason = tostring(stop.reason):gsub("%s+", " ")
+      if #reason > 160 then reason = reason:sub(1, 157) .. "..." end
+      add(("%s: %s at %s: %s; see HexHUDDB.%s"):format(label, name, tostring(stop.time), reason, key))
+    end
   end
   for _, line in ipairs(lines) do print("  " .. line) end
   ns.db.dump = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
