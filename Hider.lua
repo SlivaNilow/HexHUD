@@ -1,10 +1,19 @@
--- Makes the game's own frames that HexHUD draws over transparent. Visual only:
---   * only SetAlpha: no SetParent, no Hide, no UnregisterAllEvents, no hooks, nothing written into their tables
---   * the frames keep working exactly as before (events, Edit Mode, the target menu on Y that anchors to
---     TargetFrame, ...); they are just not drawn
---   * the game sometimes sets their alpha back (fades, casts), so it is checked every frame; that only reads
---     GetAlpha() on a handful of frames
--- Turning an option off gives the frame its alpha back (only frames HexHUD made transparent itself).
+-- The game's frames HexHUD makes transparent (the XP bars, option "xpBar") or fades with its fade settings
+-- (Core.lua): the chat windows, their buttons and dock, the quest list, the action bars (keyboard, pet, stance and
+-- GamepadMainActionBarFrame), BuffFrame and the Cooldown Manager icons. What it does to them:
+--   * SetAlpha, in and out of combat. The XP bars are kept at alpha 0: the game sets their alpha back now and then,
+--     so it is checked every frame (that only reads GetAlpha() on a handful of frames). The chat and the quest list
+--     take the fade's alpha; the bars, BuffFrame and the icons keep their own alpha times the fade's. Core.lua's
+--     fade puts it back when the game changes it.
+--   * EnableMouse (or SetMouseClickEnabled / SetMouseMotionEnabled) off on the transparent XP bars, only out of
+--     combat: a change asked for in combat is made when it ends (H19). The mouse state is read first, to restore.
+--   * the chat background: vertex alpha of its textures (SetVertexColor), never the game's chat functions
+--   * two post-hooks on each Cooldown Manager viewer (hooksecurefunc Layout, HookScript OnShow): they only
+--     schedule a scan of its icons for the next frame
+--   * no SetParent, Hide, SetScript or UnregisterAllEvents, no fields written into the game's frames: they keep
+--     working as before (events, Edit Mode, bindings), only drawn differently
+-- With EllesmereUI its chat is faded through its own controller (Ellesmere.lua) and its quest tracker by alpha.
+-- Turning an option off gives the frames their alpha and mouse back (only what HexHUD changed itself).
 
 local _, ns = ...
 

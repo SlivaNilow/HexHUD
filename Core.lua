@@ -1,32 +1,104 @@
--- HexHUD: HexPad's honeycomb look as a pure skin over the game's own gamepad UI.
+-- HexHUD: HexPad's honeycomb look as a skin over the game's own gamepad UI and Blizzard's frames.
 --
--- Rules this addon keeps, so it can never break the game the way HexPad did:
---   * the optional Select binding (MapKey.lua) and gamepad panels (Engine.lua) use override bindings.
---     The panel engine uses its own state and releases the controls for native targeting and special bars.
---   * the HUD root moves out of combat; protected actions go through secure buttons and state handlers.
---   * no SetParent / UnregisterAllEvents / hooksecurefunc on the game's frames, no global functions replaced
---   * game frames we draw over are only made transparent (SetAlpha), see Hider.lua
---   * the only game frames that move are the Minimap (into the hexagon) and its tracking button; the minimap
---     also gets one post-hook (HookScript) for the right-click tracking menu. The pet's nameplate is narrowed
---     (Units.lua), and the standard action buttons get a hexagon look when the Gamepad UI is off (BarSkin.lua)
+-- Rules this addon keeps. HexHUD dresses Blizzard's frames (its textures and masks on them, their own art made
+-- transparent, some parts placed anew) and draws its HUD over them; the game keeps their logic, events, secure
+-- actions and Edit Mode places. The same with file:line references: HexHUD.md in the working notes (outside the
+-- addon), section "Rules the addon keeps".
 --
--- Files
---   Core.lua     settings, events, hex texture helpers, the root frame, moving, fading
---   Layout.lua   sizes and positions (same numbers as HexPad)
---   Hider.lua    makes the game's duplicate frames transparent (visual only)
---   Buttons.lua  the honeycomb: mirrors whatever the game's gamepad action bar shows right now
---   Units.lua    player and target: hexagon portrait, slanted health and power bars, target of target
---   Minimap.lua  the minimap as a hexagon, zone, coordinates, clock, XP ring
---   CastBar.lua  slim cast bar above the minimap
---   Party.lua    party frames in the same look (when the game's are not raid-style)
---   Auras.lua    target auras, target info tooltip, hexagon look for the player buffs
---   BarSkin.lua  hexagon look for the standard action bars without the Gamepad UI
---   Consumables.lua  place bag consumables on a native action bar
---   MapButtons.lua   addon minimap buttons collected next to the map
---   MapKey.lua   Select opens the world map
---   Ellesmere.lua    shows / hides EllesmereUI's chat with HexHUD's fade settings
---   JunkSale.lua sells grey junk at vendors
---   Config.lua   /hexhud commands and the diagnostic dump; Options.lua the settings window
+-- What it does to the game's frames, and where (anything else of the game is only read):
+--   Core.lua          the fades: SetAlpha on MinimapCluster and on Hider.lua's frames (put back if the game changes)
+--   Hider.lua         XP bars: alpha 0 and mouse off; chat, quest list, action bars, BuffFrame, Cooldown Manager
+--                     icons: fade alpha; chat background: vertex alpha; post-hooks Layout / OnShow on the viewers
+--   Buttons.lua       GamepadMainActionBarFrame: SetScale by HexHUD's size; its PageUnit: alpha 0 under HexHUD's
+--                     panel; its buttons: hex masks and art, post-hooks SetShapeToCircle / SetShapeToSquare
+--   Engine.lua        own secure header: override bindings to its own buttons, to the game's top bar buttons
+--                     (special keys) and stance bar buttons (forms); secure show / hide watchers (own child frames)
+--                     on the targeting, possess and shortcut bars and on GamepadRadial; action slots 169-180 (bar 8)
+--   Binds.lua         action slots written from the bindings tab: gamepad pages, stance bars, 169-180
+--   MapKey.lua        priority override binding Select (PADBACK) -> TOGGLEWORLDMAP
+--   DesktopBars.lua   keyboard bars: their buttons' "actionpage" attribute (secure state driver), Shift / Ctrl / Alt
+--                     override bindings to their buttons
+--   Consumables.lua   bag consumables into free slots of the chosen keyboard bar; post-hooks OnShow / OnHide on it
+--   BarSkin.lua       keyboard action buttons: hex mask and art, HotKey / Count / Name SetParent to an own frame on
+--                     the button, post-hooks Border:Show / Border:Hide
+--   ActionAuras.lua   own aura outline frames on the gamepad and keyboard action buttons
+--   Units.lua         player, target, focus, boss, target of target and pet frames: their art alpha 0 under HexHUD's,
+--                     boss name and level placed anew, ToT portrait art Hide; HookScript OnValueChanged, OnShow,
+--                     OnHide, OnSizeChanged; hooksecurefunc PlayerFrame_UpdateStatus (its status texture Hide);
+--                     CVar showTargetOfTarget; nameplates: your pet's narrowed, other players' pets alpha 0
+--   Party.lua         PartyFrame members: hex portrait, bar masks, name placed anew; hooksecurefunc
+--                     PartyFrame.UpdateMemberFrames and each member's UpdateAurasInternal
+--   Auras.lua         BuffFrame / DebuffFrame buttons: hex mask and border, their square borders alpha 0
+--   CastBar.lua       player, target, focus and boss cast bars: HexHUD art, text placed anew; HookScript OnShow and
+--                     OnEvent
+--   PlateSkin.lua     nameplate health bar: hex mask and art; nameplate cast bar: placed under it in HexHUD art;
+--                     hooksecurefunc on its ApplyStyleAndAnchoring and UpdateAnchors, HookScript OnShow
+--   DesktopChrome.lua micro menu and bag buttons (hooksecurefunc BagsBar.UpdateDividers), XP / swing / personal
+--                     resource bars, damage meter, Cooldown Manager icons, game menu buttons (hooksecurefunc
+--                     GameMenuFrame.Layout / InitButtons): hex masks and art, their own art alpha 0
+--   Options.lua       own HexHUD_GameMenuButton in GameMenuFrame: a Layout post-hook moves the buttons under it
+--                     down and makes the menu taller; the settings window added to UISpecialFrames
+--   Minimap.lua       Minimap: SetMaskTexture (octagon), HookScript OnSizeChanged; compass and day/night art alpha 0
+--   Layout.lua        hooksecurefunc on EditModeManagerFrame's layout rename / delete (read only)
+--   Ellesmere.lua     hooksecurefunc on EllesmereUI's chat fade API (SetChatAlpha, SetIdleFadeAlpha)
+--   MapButtons.lua    other addons' minimap buttons SetParent to HexHUD's tray (not protected ones, not Blizzard's)
+--
+-- Never, in or out of combat:
+--   * SetScript, UnregisterEvent / UnregisterAllEvents on game frames, game functions or methods replaced, fields
+--     written into game frames: hooks are post-hooks only (hooksecurefunc, HookScript)
+--   * the game's layout run from addon code (ApplyStyleAndAnchoring, UpdateAnchors): see secret values below
+--   * Blizzard's windows and menus opened or closed from addon code in the Gamepad UI: no MenuUtil menu, no
+--     spellbook (Binds.lua), the game menu is not closed (Options.lua), HexHUD's windows do not go through
+--     Blizzard's panel system (Nav.lua), the world map toggles by the game's own TOGGLEWORLDMAP binding (MapKey.lua)
+--   * the game's chat functions (FCF_SetWindowAlpha) called from addon code (Hider.lua)
+--
+-- In combat:
+--   * allowed on game frames: SetAlpha, colors, new textures and masks (the glows, the buffs, nameplates; on a
+--     nameplate also an own overlay frame), the PlayerFrame status texture's Hide, and placing nameplate parts
+--     that are not protected (PlateSkin.lua and Units.lua check IsProtected); the secure handlers (state drivers,
+--     snippets) work as always
+--   * the rest runs at load or waits for combat to end (InCombatLockdown checks): SetScale, SetPoint, SetSize,
+--     SetParent, Hide, EnableMouse and new frames on other game frames; bindings set from Lua, PlaceAction /
+--     PickupAction, SetCVar; moving or scaling the HUD root (its click areas are secure buttons)
+--
+-- Secret values and errors in hooks (H29):
+--   * the client keeps some data secret from addons: a cast's interrupt status, other units' spell data, at times
+--     UnitPower. A test on a secret value (if, and / or, a comparison) is an error: check it with issecretvalue
+--     first, and hand it only to API that takes secret values (SetVertexColorFromBoolean, SetAlphaFromBoolean)
+--   * an error repeated in a hook on a game frame (each event) opens the game's "too many errors" popup; its
+--     gamepad handling runs on the tainted path and the game blocks protected calls (ADDON_ACTION_FORBIDDEN:
+--     SetPreferredGamepadInteractTarget). Code in hooks on game frames cannot error, or turns itself off after
+--     its first error (CastCall, PlateSkin.lua)
+--   * the game's layout called from addon code writes fields that the game reads later with secret values
+--   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
+--
+-- Files (load order of HexHUD.toc)
+--   Core.lua          settings, events, the fades, hex texture helpers, the root frame, moving
+--   Layout.lua        sizes and positions (same numbers as HexPad), unit placement, Edit Mode layout copies
+--   Hider.lua         the game's frames made transparent or faded: XP bars, chat, quest list, bars, buffs, cooldowns
+--   Buttons.lua       the game's gamepad buttons in the hex look, and HexHUD's own gamepad panels over them
+--   Engine.lua        HexHUD's gamepad panels by target: secure override bindings, pages, forms, the slot pool
+--   Units.lua         HexHUD art on Blizzard's player, target, focus, boss, ToT and pet frames; pet nameplates
+--   Party.lua         the game's party frames (PartyFrame) in the same look
+--   Auras.lua         target auras, target info tooltip, hexagon look for the player buffs
+--   ActionAuras.lua   outline on action buttons: the action's buff or debuff up (with its time left) or missing
+--   DesktopBars.lua   page rules for the keyboard action bars (modifiers, mouse-over, target)
+--   BarSkin.lua       hexagon look for the standard action bars without the Gamepad UI
+--   DesktopChrome.lua HexHUD look for the micro menu, bags, game menu, status bars, damage meter, cooldown icons
+--   PlateSkin.lua     HexHUD look for the nameplates' health and cast bars, target and quest marks
+--   Consumables.lua   place bag consumables on a native keyboard bar
+--   JunkSale.lua      sells grey junk at vendors
+--   Minimap.lua       octagon look for the game's minimap, XP ring, dragging HexHUD's minimap buttons
+--   CastBar.lua       HexHUD look for Blizzard's player, target, focus and boss cast bars
+--   Config.lua        /hexhud commands, the diagnostic dump, reports of blocked actions (gamepadFailures)
+--   Nav.lua           gamepad navigation in HexHUD's windows
+--   OptionsLocale.lua English texts of the settings window
+--   Options.lua       the settings window, its game menu and minimap buttons
+--   Binds.lua         the bindings tab: spells and macros onto HexHUD's panels and the forms' slots
+--   GlowOptions.lua   the glow tab: resource glow rules per spell, the glow's look
+--   MapButtons.lua    addon minimap buttons collected next to the map
+--   MapKey.lua        Select opens the world map
+--   Ellesmere.lua     shows / hides EllesmereUI's chat with HexHUD's fade settings
 
 local ADDON, ns = ...
 _G[ADDON] = ns
