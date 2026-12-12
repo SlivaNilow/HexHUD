@@ -69,6 +69,7 @@
 --     gamepad handling runs on the tainted path and the game blocks protected calls (ADDON_ACTION_FORBIDDEN:
 --     SetPreferredGamepadInteractTarget). Code in hooks on game frames cannot error, or turns itself off after
 --     its first error (CastCall, PlateSkin.lua)
+--   * the other hooks on game frames that can fail run through ns.Guard (Core.lua): reason in HexHUDDB.hookFailures
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
 --
@@ -155,7 +156,7 @@ ns.defaults = {
   mapButtonAngles = {}, -- angles around the minimap rim, in radians
   xpRing = true,        -- XP as a ring around the minimap
   coords = true,        -- coordinates below the minimap
-  castBar = true,       -- own cast bar above the minimap
+  castBar = true,       -- HexHUD look for the game's own player cast bar (CastBar.lua)
   -- game frames made transparent while HexHUD draws the same thing (Hider.lua)
   hide = {
     xpBar = false,      -- the XP / reputation bars at the bottom
@@ -249,6 +250,44 @@ function ns.On(event, fn)
     if not pcall(eventFrame.RegisterEvent, eventFrame, event) then return end -- event missing on this client
   end
   table.insert(handlers[event], fn)
+end
+
+-- ---------- hooks on game frames ----------
+
+-- A hook on a game frame runs on the game's events: an error there repeats on every one of them, and a burst of
+-- errors opens the game's "too many errors" popup, whose gamepad handling then runs on the tainted path (H29).
+-- ns.Guard(name, fn, onStop) returns the hook to install: it runs fn in a pcall. The first error turns off every
+-- hook guarded under this name until /reload, keeps the reason in HexHUDDB.hookFailures[name] (read after a
+-- /reload) and prints one line. onStop (optional) gives a game frame its own look back: each one given under the
+-- name runs once when it stops, or at once when the name has already stopped.
+local guardStopped, guardStops = {}, {}
+
+local function StopGuard(name, err)
+  guardStopped[name] = true
+  local reason = tostring(err)
+  if ns.db then
+    if type(ns.db.hookFailures) ~= "table" then ns.db.hookFailures = {} end
+    ns.db.hookFailures[name] = { time = date("%Y-%m-%d %H:%M:%S"), reason = reason }
+  end
+  for _, onStop in ipairs(guardStops[name] or {}) do pcall(onStop) end
+  guardStops[name] = nil
+  ns.Print(name .. " stopped: " .. reason)
+end
+
+function ns.Guard(name, fn, onStop)
+  if onStop then
+    if guardStopped[name] then
+      pcall(onStop)
+    else
+      guardStops[name] = guardStops[name] or {}
+      table.insert(guardStops[name], onStop)
+    end
+  end
+  return function(...)
+    if guardStopped[name] then return end
+    local ok, err = pcall(fn, ...)
+    if not ok then StopGuard(name, err) end
+  end
 end
 
 -- ---------- hex textures ----------

@@ -146,7 +146,7 @@ local function CreateBlock(unit, side, native)
     local w, h = native:GetSize()
     if w > 0 and h > 0 then f:SetScale(math.min(w / width, h / height)) end
   end
-  native:HookScript("OnSizeChanged", FitArtwork)
+  native:HookScript("OnSizeChanged", ns.Guard("unit frame size", FitArtwork))
   ns.On("PLAYER_REGEN_ENABLED", FitArtwork)
   FitArtwork()
 
@@ -383,7 +383,7 @@ local function StyleCompactUnit(native, unit, artwork)
       f:SetScale(math.min(1, w / width, h / height) * relativeScale)
     end
   end
-  native:HookScript("OnSizeChanged", FitArtwork)
+  native:HookScript("OnSizeChanged", ns.Guard("unit frame size", FitArtwork))
   ns.On("PLAYER_REGEN_ENABLED", FitArtwork)
   FitArtwork()
 
@@ -435,9 +435,11 @@ local function StyleCompactUnit(native, unit, artwork)
     UpdatePower(f)
   end
 
-  f.stockHealth:HookScript("OnValueChanged", UpdateHealthAndName)
-  f.stockPower:HookScript("OnValueChanged", function() if UnitExists(f.unit) then UpdatePower(f) end end)
-  native:HookScript("OnShow", Refresh)
+  f.stockHealth:HookScript("OnValueChanged", ns.Guard("unit frame health", UpdateHealthAndName))
+  f.stockPower:HookScript("OnValueChanged", ns.Guard("unit frame power", function()
+    if UnitExists(f.unit) then UpdatePower(f) end
+  end))
+  native:HookScript("OnShow", ns.Guard("small unit frame look", Refresh))
   local events = CreateFrame("Frame")
   if pet then
     events:RegisterUnitEvent("UNIT_PET", "player")
@@ -475,8 +477,9 @@ local function StyleCompactUnit(native, unit, artwork)
       UpdateVisibility()
       Refresh()
     end
-    native:HookScript("OnShow", UpdateVisibility)
-    native:HookScript("OnHide", UpdateVisibility)
+    local visibilityHook = ns.Guard("target of target preview", UpdateVisibility)
+    native:HookScript("OnShow", visibilityHook)
+    native:HookScript("OnHide", visibilityHook)
     EventRegistry:RegisterCallback("EditMode.Enter", UpdateSelfPreview, f)
     EventRegistry:RegisterCallback("EditMode.Exit", UpdateSelfPreview, f)
     ns.On("PLAYER_TARGET_CHANGED", UpdateSelfPreview)
@@ -752,8 +755,12 @@ function ns.InitUnits()
     AddIndicators(block)
     local regions, health, power = StockArtwork(native, block.unit)
     block.stockHealth, block.stockPower = health, power
-    if health then health:HookScript("OnValueChanged", function() UpdateHealth(block) end) end
-    if power then power:HookScript("OnValueChanged", function() UpdatePower(block) end) end
+    if health then
+      health:HookScript("OnValueChanged", ns.Guard("unit frame health", function() UpdateHealth(block) end))
+    end
+    if power then
+      power:HookScript("OnValueChanged", ns.Guard("unit frame power", function() UpdatePower(block) end))
+    end
     for region in pairs(regions) do artwork[region] = true end
   end
   BindArtwork(player, PlayerFrame)
@@ -766,7 +773,9 @@ function ns.InitUnits()
         pulse:Hide()
       end
       -- Blizzard rewrites this texture's alpha every frame while it is shown.
-      if PlayerFrame_UpdateStatus then hooksecurefunc("PlayerFrame_UpdateStatus", HideStockPulse) end
+      if PlayerFrame_UpdateStatus then
+        hooksecurefunc("PlayerFrame_UpdateStatus", ns.Guard("player status texture", HideStockPulse))
+      end
       HideStockPulse()
     end
   end
@@ -775,17 +784,26 @@ function ns.InitUnits()
   StyleBossFrames(artwork, bossThreat)
   local function ReplaceArtwork()
     for region in pairs(artwork) do
-      if region:GetAlpha() ~= 0 then region:SetAlpha(0) end
+      local alpha = region:GetAlpha()
+      if (issecretvalue and issecretvalue(alpha)) or alpha ~= 0 then region:SetAlpha(0) end
     end
     for rim, indicator in pairs(bossThreat) do
-      rim:SetShown(indicator:IsShown())
-      if rim:IsShown() then
-        local r, g, b = indicator:GetVertexColor()
-        rim:SetVertexColor(r, g, b)
+      -- The boss's threat state can be secret from addons (UnitThreatSituation): no test on it, and SetShown takes
+      -- no secret from addon code; the rim's alpha follows it instead. Its color is taken as it is.
+      local shown = indicator:IsShown()
+      if issecretvalue and issecretvalue(shown) then
+        rim:Show()
+        rim:SetAlphaFromBoolean(shown, 1, 0)
+      else
+        rim:SetAlpha(1)
+        rim:SetShown(shown)
       end
+      local r, g, b = indicator:GetVertexColor()
+      rim:SetVertexColor(r, g, b)
     end
   end
-  C_Timer.NewTicker(0.2, ReplaceArtwork)
+  -- on a timer five times a second: an error here would repeat like one in a hook (H29)
+  C_Timer.NewTicker(0.2, ns.Guard("unit frame art", ReplaceArtwork))
 
   local function onUnit(handler)
     return function(unit)

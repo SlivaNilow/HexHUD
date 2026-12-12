@@ -2,14 +2,32 @@
 local _, ns = ...
 local members = {}
 
+-- The game shows the status and colors it by the member's debuffs: the client may keep that secret from addons.
+-- A secret alpha is set to 0 all the same; a secret shown state reaches the rim through its alpha (SetShown takes
+-- no secret value from addon code), a secret color through SetVertexColor, which takes it.
 local function RefreshDebuffRim(style)
-  if not style.status then return end
-  if style.status:GetAlpha() ~= 0 then style.status:SetAlpha(0) end
-  local shown = style.status:IsShown()
-  style.debuffRim:SetShown(shown)
+  local status, rim = style.status, style.debuffRim
+  if not status then return end
+  local alpha = status:GetAlpha()
+  if (issecretvalue and issecretvalue(alpha)) or alpha ~= 0 then status:SetAlpha(0) end
+  local shown = status:IsShown()
+  if issecretvalue and issecretvalue(shown) then
+    if not rim.SetAlphaFromBoolean then return end
+    rim:Show()
+    rim:SetAlphaFromBoolean(shown, 1, 0)
+    style.rimByAlpha = true
+    local r, g, b = status:GetVertexColor()
+    rim:SetVertexColor(r, g, b)
+    return
+  end
+  if style.rimByAlpha then
+    rim:SetAlpha(1)
+    style.rimByAlpha = nil
+  end
+  rim:SetShown(shown)
   if shown then
-    local r, g, b = style.status:GetVertexColor()
-    style.debuffRim:SetVertexColor(r, g, b)
+    local r, g, b = status:GetVertexColor()
+    rim:SetVertexColor(r, g, b)
   end
 end
 
@@ -53,9 +71,12 @@ local function StyleMember(frame)
     debuffRim:SetPoint("TOPLEFT", portrait, "TOPLEFT", -2, 2)
     debuffRim:SetPoint("BOTTOMRIGHT", portrait, "BOTTOMRIGHT", 2, -2)
     style.status, style.debuffRim = status, debuffRim
-    if frame.UpdateAurasInternal then
-      hooksecurefunc(frame, "UpdateAurasInternal", function() RefreshDebuffRim(style) end)
-    end
+    -- if the rim stops on an error (ns.Guard, Core.lua), the game's status shows again (alpha 1 in its template)
+    style.refreshRim = ns.Guard("party debuff rim", function() RefreshDebuffRim(style) end, function()
+      debuffRim:Hide()
+      status:SetAlpha(1)
+    end)
+    if frame.UpdateAurasInternal then hooksecurefunc(frame, "UpdateAurasInternal", style.refreshRim) end
   end
 
   members[frame] = style
@@ -74,7 +95,7 @@ local function RefreshMember(frame)
   if frame.Texture then frame.Texture:SetAlpha(0) end
   if frame.VehicleTexture then frame.VehicleTexture:SetAlpha(0) end
   if frame.Flash then frame.Flash:SetAlpha(0) end
-  RefreshDebuffRim(style)
+  if style.refreshRim then style.refreshRim() end
   local unit = frame.unit or frame:GetAttribute("unit")
   if not unit or not UnitExists(unit) then
     if not PartyFrame.isInEditMode then
@@ -103,7 +124,9 @@ function ns.InitParty()
   local function Refresh()
     for frame in PartyFrame.PartyMemberFramePool:EnumerateActive() do RefreshMember(frame) end
   end
-  if PartyFrame.UpdateMemberFrames then hooksecurefunc(PartyFrame, "UpdateMemberFrames", Refresh) end
+  if PartyFrame.UpdateMemberFrames then
+    hooksecurefunc(PartyFrame, "UpdateMemberFrames", ns.Guard("party frames", Refresh))
+  end
   ns.On("GROUP_ROSTER_UPDATE", Refresh)
   ns.On("PLAYER_ENTERING_WORLD", Refresh)
   ns.On("PLAYER_REGEN_ENABLED", Refresh)

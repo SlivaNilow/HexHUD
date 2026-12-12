@@ -279,6 +279,9 @@ local function RegisterCooldownItems(viewer)
 end
 
 local cooldownHooks = {}
+-- The hooks below only set a flag and a timer and cannot fail; the scan they schedule runs after each layout of a
+-- viewer, so it goes through ns.Guard (Core.lua): an error there stops it instead of repeating.
+local ScanCooldownItems = ns.Guard("cooldown icon fade", RegisterCooldownItems)
 local function RegisterAuraDisplays()
   RegisterNativeFade("buffs", _G.BuffFrame)
   for _, name in ipairs(ns.COOLDOWN_VIEWERS) do
@@ -293,7 +296,7 @@ local function RegisterAuraDisplays()
           pending = true
           C_Timer.After(0, function()
             pending = nil
-            RegisterCooldownItems(viewer)
+            ScanCooldownItems(viewer)
           end)
         end
         if viewer.Layout then hooksecurefunc(viewer, "Layout", Schedule) end

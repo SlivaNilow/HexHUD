@@ -220,10 +220,11 @@ function ns.InitGamepadLayoutCopies()
   if ns.isRetail or not (manager and manager.ShowRenameLayoutDialog and manager.RenameLayout
     and manager.DeleteLayout and EditModeLayoutDialog) then return end
   local originalName, layoutType, originalIndex
-  hooksecurefunc(manager, "ShowRenameLayoutDialog", function(_, index, layout)
+  local GUARD = "edit mode layout copies"
+  hooksecurefunc(manager, "ShowRenameLayoutDialog", ns.Guard(GUARD, function(_, index, layout)
     originalName, layoutType, originalIndex = layout.layoutName, layout.layoutType, index
-  end)
-  hooksecurefunc(manager, "RenameLayout", function(_, index, name)
+  end))
+  hooksecurefunc(manager, "RenameLayout", ns.Guard(GUARD, function(_, index, name)
     local layout = manager:GetLayouts()[index]
     if index ~= originalIndex or not (layout and layout.layoutName == name) then return end
     local copies = ns.db.gamepadLayoutCopies
@@ -233,15 +234,15 @@ function ns.InitGamepadLayoutCopies()
     end
     originalName, layoutType, originalIndex = nil, nil, nil
     RefreshGamepadLayoutCopy()
-  end)
-  hooksecurefunc(manager, "DeleteLayout", function(_, index)
+  end))
+  hooksecurefunc(manager, "DeleteLayout", ns.Guard(GUARD, function(_, index)
     local dialog = EditModeLayoutDialog
     if not dialog:IsShown() or dialog:GetLayoutIndex() ~= index then return end
     local layout = dialog:GetLayoutInfo()
     if layout and layout.layoutType ~= Enum.EditModeLayoutType.Preset and layout.layoutName then
       ns.db.gamepadLayoutCopies[LayoutCopyKey(layout.layoutType, layout.layoutName)] = nil
     end
-  end)
+  end))
   local function RefreshAfterLayoutChange() C_Timer.After(0, RefreshGamepadLayoutCopy) end
   ns.On("EDIT_MODE_LAYOUTS_UPDATED", RefreshAfterLayoutChange)
   ns.On("PLAYER_SPECIALIZATION_CHANGED", RefreshAfterLayoutChange)

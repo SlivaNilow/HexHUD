@@ -35,6 +35,7 @@ local function StyleCastBar(bar, target, boss)
   end
 
   local previous
+  local hidden = {} -- the game's art made transparent -> its own alpha, given back if the look stops
   local function ApplyArtwork()
     local fill = bar:GetStatusBarTexture()
     if fill and fill ~= previous then
@@ -45,7 +46,14 @@ local function StyleCastBar(bar, target, boss)
     end
     for _, key in ipairs({ "Background", "Border", "TextBorder" }) do
       local region = bar[key]
-      if region and region:GetAlpha() ~= 0 then region:SetAlpha(0) end
+      if region then
+        local alpha = region:GetAlpha()
+        -- a secret alpha cannot be tested: the region is left as it is
+        if not (issecretvalue and issecretvalue(alpha)) and alpha ~= 0 then
+          if hidden[region] == nil then hidden[region] = alpha end
+          region:SetAlpha(0)
+        end
+      end
     end
     local color = bar.channeling and CHANNEL_COLOR or CAST_COLOR
     if target then
@@ -84,9 +92,20 @@ local function StyleCastBar(bar, target, boss)
     time:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
   end
 
-  bar:HookScript("OnShow", ApplyArtwork)
-  bar:HookScript("OnEvent", ApplyArtwork)
-  ApplyArtwork()
+  -- If the look stops on an error (ns.Guard, Core.lua), the bar gets the game's art back; its text keeps HexHUD's
+  -- font and place.
+  local function Unstyle()
+    if previous then previous:RemoveMaskTexture(mask) end
+    previous = nil
+    for region, alpha in pairs(hidden) do region:SetAlpha(alpha) end
+    bg:Hide()
+    border:Hide()
+    if bottomEdge then bottomEdge:Hide() end
+  end
+  local hook = ns.Guard("cast bar art", ApplyArtwork, Unstyle)
+  bar:HookScript("OnShow", hook)
+  bar:HookScript("OnEvent", hook)
+  hook()
 end
 
 function ns.InitCastBar()

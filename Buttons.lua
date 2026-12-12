@@ -420,8 +420,9 @@ local function SkinNativeGamepadButton(button)
   rim:SetAllPoints(button.SquareMask)
   nativeSkin[button] = { rim = rim, halo = halo }
   ApplyNativeHexStyle(button)
-  if button.SetShapeToCircle then hooksecurefunc(button, "SetShapeToCircle", ApplyNativeHexStyle) end
-  if button.SetShapeToSquare then hooksecurefunc(button, "SetShapeToSquare", ApplyNativeHexStyle) end
+  local styleHook = ns.Guard("gamepad button art", ApplyNativeHexStyle)
+  if button.SetShapeToCircle then hooksecurefunc(button, "SetShapeToCircle", styleHook) end
+  if button.SetShapeToSquare then hooksecurefunc(button, "SetShapeToSquare", styleHook) end
 end
 
 local function SkinNativeGamepadBar()

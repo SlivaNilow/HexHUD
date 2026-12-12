@@ -433,14 +433,15 @@ end
 
 function ns.InitDesktopChrome()
   if BagsBar and BagsBar.UpdateDividers then
-    hooksecurefunc(BagsBar, "UpdateDividers", SuppressBagDividers)
+    hooksecurefunc(BagsBar, "UpdateDividers", ns.Guard("bag bar dividers", SuppressBagDividers))
   end
   if GameMenuFrame and GameMenuFrame.buttonPool and GameMenuFrame.Layout then
     local function RefreshMenu(frame)
       if not InCombatLockdown() then UpdateMenu(frame) end
     end
-    hooksecurefunc(GameMenuFrame, "Layout", RefreshMenu)
-    if GameMenuFrame.InitButtons then hooksecurefunc(GameMenuFrame, "InitButtons", RefreshMenu) end
+    local menuHook = ns.Guard("game menu look", RefreshMenu)
+    hooksecurefunc(GameMenuFrame, "Layout", menuHook)
+    if GameMenuFrame.InitButtons then hooksecurefunc(GameMenuFrame, "InitButtons", menuHook) end
   end
   local function Apply()
     if InCombatLockdown() then return end

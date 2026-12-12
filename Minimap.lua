@@ -214,7 +214,7 @@ function ns.InitMinimap()
   holder.sheen:SetAllPoints(Minimap)
   ns.SetMapColor({ 0.89, 0.68, 0.34 })
   ns.FadeRegister("minimap", MinimapCluster, nil, Minimap)
-  Minimap:HookScript("OnSizeChanged", ns.RefreshMinimapButtonPositions)
+  Minimap:HookScript("OnSizeChanged", ns.Guard("minimap button places", ns.RefreshMinimapButtonPositions))
 
   local function RefreshMap()
     if InCombatLockdown() then return end

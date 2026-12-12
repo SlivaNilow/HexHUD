@@ -85,8 +85,8 @@ local function SkinButton(b)
       border:SetVertexColor(r, g, bl, 0.9)
     end
     local function Normal() border:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.9) end
-    hooksecurefunc(equipped, "Show", Equipped)
-    hooksecurefunc(equipped, "Hide", Normal)
+    hooksecurefunc(equipped, "Show", ns.Guard("action button border", Equipped))
+    hooksecurefunc(equipped, "Hide", ns.Guard("action button border", Normal))
     if equipped:IsShown() then Equipped() end
   end
   skinned[b] = true

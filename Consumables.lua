@@ -222,8 +222,9 @@ function ns.RefreshConsumablePlacement()
     local function RefreshVisibility()
       if ConsumableBar() == bar then ns.RefreshConsumablePlacement() end
     end
-    bar:HookScript("OnShow", RefreshVisibility)
-    bar:HookScript("OnHide", RefreshVisibility)
+    local visibilityHook = ns.Guard("consumable button", RefreshVisibility)
+    bar:HookScript("OnShow", visibilityHook)
+    bar:HookScript("OnHide", visibilityHook)
   end
   placementButton:Enable()
   placementButton:SetAlpha(1)

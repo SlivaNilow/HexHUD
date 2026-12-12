@@ -865,7 +865,9 @@ local function AddGameMenuButton()
     ns.ToggleOptions()
   end)
   local baseHeight
-  hooksecurefunc(gm, "Layout", function()
+  -- if this stops on an error (ns.Guard, Core.lua), the button hides: the game's next layout of the menu puts its
+  -- own buttons and height back
+  hooksecurefunc(gm, "Layout", ns.Guard("game menu button", function()
     if InCombatLockdown() then btn:Hide() return end
     -- the shop (or options) button: Blizzard's buttons after it move down
     local shop
@@ -904,7 +906,7 @@ local function AddGameMenuButton()
       baseHeight = baseHeight or gm:GetHeight()
       gm:SetHeight(baseHeight + 40)
     end
-  end)
+  end, function() btn:Hide() end))
 end
 
 function ns.InitOptions()
