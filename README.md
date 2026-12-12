@@ -58,13 +58,13 @@ moved.
 
 ## Getting started
 
-Install, log in, done. `/hexhud` opens the settings window. To move things: `/hexhud unlock`, drag, then
-`/hexhud lock` (or A / B on the gamepad). `/hexhud help` lists every command.
+Install, log in, done. `/hexhud` opens the settings window. To move things (with HexHUD gamepad panels on):
+`/hexhud unlock`, drag, then `/hexhud lock` (or A / B on the gamepad). `/hexhud help` lists every command.
 
 | Command | What it does |
 |---|---|
 | `/hexhud` | settings window |
-| `/hexhud unlock` · `lock` | move the HUD and the LB+LT / RB+RT buttons |
+| `/hexhud unlock` · `lock` | move the HUD and the LB+LT / RB+RT buttons (needs HexHUD gamepad panels on) |
 | `/hexhud scale 0.5-2` | size |
 | `/hexhud tot on` · `off` | show or hide the game's target of target |
 | `/hexhud unitposition top` · `middle` · `bottom` | HexHUD controls layout |
@@ -75,7 +75,6 @@ Install, log in, done. `/hexhud` opens the settings window. To move things: `/he
 | `/hexhud glow <spellID> <count\|off> [combo\|mana\|rage\|focus\|energy\|shards\|holy]` | highlight an action when its resource reaches the threshold |
 | `/hexhud layersreset` | default spots for this layout |
 | `/hexhud dump` | diagnostic report, saved to SavedVariables |
-| `/hexhud reset` | all defaults |
 
 ## Key bindings
 
@@ -145,8 +144,8 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 
 ## Начало
 
-Поставить, зайти, всё. `/hexhud` — окно настроек. Двигать: `/hexhud unlock`, перетащить, `/hexhud lock`
-(или A / B на геймпаде). `/hexhud help` — все команды (таблица выше).
+Поставить, зайти, всё. `/hexhud` — окно настроек. Двигать (при включённых панелях HexHUD): `/hexhud unlock`,
+перетащить, `/hexhud lock` (или A / B на геймпаде). `/hexhud help` — все команды (таблица выше).
 
 ## Бинды
 
