@@ -13,7 +13,9 @@ end
 local function RaiseMapControl(frame)
   frame:SetFrameStrata("HIGH")
   if frame.SetFixedFrameStrata then frame:SetFixedFrameStrata(true) end
-  frame:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+  -- a secret level of the minimap is not counted with (H29): the control keeps its level this pass (H52)
+  local level = Minimap:GetFrameLevel()
+  if not ns.AnySecret(level) then frame:SetFrameLevel(level + 8) end
   if frame.SetFixedFrameLevel then frame:SetFixedFrameLevel(true) end
 end
 
@@ -231,8 +233,12 @@ function ns.InitMinimap()
   local function RefreshMap()
     if InCombatLockdown() then return end
     Minimap:SetMaskTexture(ns.MEDIA .. "minimap_8_mask")
-    holder:SetFrameLevel(Minimap:GetFrameLevel() + 1)
-    holder.over:SetFrameLevel(holder:GetFrameLevel())
+    -- a secret level of the minimap is not counted with (H29): the frames over it keep their levels this pass (H52)
+    local mapLevel = Minimap:GetFrameLevel()
+    if not ns.AnySecret(mapLevel) then
+      holder:SetFrameLevel(mapLevel + 1)
+      holder.over:SetFrameLevel(holder:GetFrameLevel())
+    end
     for button in pairs(controls) do RaiseMapControl(button) end
     if not ns.isRetail then RaiseCycleArtwork(MinimapCluster) end
     if MinimapCompassTexture then MinimapCompassTexture:SetAlpha(0) end

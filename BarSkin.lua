@@ -36,8 +36,10 @@ local function SkinButton(b)
   if skinned[b] then return end
   local icon = b.icon or b.Icon
   if not icon then return end
-  local height = b:GetHeight()
-  if ns.AnySecret(height) then return end -- a secret size: the button is skinned on a later pass
+  -- the game's values are read before anything is made on the button: a secret size or level (H29) leaves it as it
+  -- is, and it is skinned on a later pass (H52)
+  local height, level = b:GetHeight(), b:GetFrameLevel()
+  if ns.AnySecret(height, level) then return end
   local size = math.floor((height or 0) + 0.5)
   if size < 10 then size = 36 end
 
@@ -68,7 +70,7 @@ local function SkinButton(b)
   -- the border, above the cooldown swipe (on its own frame: no mouse)
   local over = CreateFrame("Frame", nil, b)
   over:SetAllPoints()
-  over:SetFrameLevel(b:GetFrameLevel() + 3)
+  over:SetFrameLevel(level + 3)
   over:EnableMouse(false)
   ns.Tex(over, "ARTWORK", "hex_sheenv", size, size, 1, 1, 1, 0.14)
   local border = ns.Tex(over, "OVERLAY", size < 34 and "hex_border_sv" or "hex_borderv", size, size, GOLD[1], GOLD[2], GOLD[3], 0.9)

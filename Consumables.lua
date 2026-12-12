@@ -243,12 +243,12 @@ function ns.RefreshConsumablePlacement()
   -- next refresh
   local barScale, uiScale, uiWidth = bar:GetEffectiveScale(), UIParent:GetEffectiveScale(), UIParent:GetWidth()
   local barX, barY = bar:GetCenter()
+  -- its strata and level too: a secret one is not set (H29), the button keeps its own this pass (H51, H52)
+  local barStrata, barLevel = bar:GetFrameStrata(), bar:GetFrameLevel()
   local left, right, centerY, secret = ConsumableButtonBounds(bar)
   if secret or ns.AnySecret(barScale, uiScale, uiWidth, barX, barY) then return end
   placementButton:SetScale(barScale / uiScale)
-  placementButton:SetFrameStrata(bar:GetFrameStrata())
-  -- a secret level of the bar is not counted with (H29): the button keeps its level this pass (H51)
-  local barLevel = bar:GetFrameLevel()
+  if not ns.AnySecret(barStrata) then placementButton:SetFrameStrata(barStrata) end
   if not ns.AnySecret(barLevel) then placementButton:SetFrameLevel(barLevel + 10) end
   placementButton:ClearAllPoints()
   if not (barX and barY and left) then
