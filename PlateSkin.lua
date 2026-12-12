@@ -1,9 +1,14 @@
 -- Style Blizzard's health bar directly so its fill, threat colors and clicks
--- stay synchronized as the client reuses nameplates.
+-- stay synchronized as the client reuses nameplates. The cast bar goes under
+-- it in the same look.
 local _, ns = ...
 local visible, overlays = {}, setmetatable({}, { __mode = "k" })
 local pending = {}
 local BAR_SHAPE = "hp_l"
+local CAST_GAP, CAST_ICON_GAP, CAST_TEXT_INSET, CAST_FONT_SIZE = 3, 2, 10, 9
+local CAST_SPARK_EXTRA = 8 -- the game's CAST_BAR_SPARK_EXTRA_HEIGHT (Blizzard_NamePlateUnitFrame.lua)
+local CAST_HIDDEN = { "Background", "Border" }
+local castFailed
 
 local function Active()
   return ns.db.plateSkin
@@ -97,6 +102,149 @@ local function StyleHealth(bar, enabled)
   bar.sheen:Show()
 end
 
+-- ---------- cast bar: under the health bar, as wide and as tall, in its look (owner's decision) ----------
+-- The fill and its colors stay the game's: they tell a cast that cannot be interrupted, which the game keeps secret
+-- from addons. Nothing here reads the bar's state (shown, value, type, interrupt status), it is only placed and
+-- drawn around (H29).
+
+-- Gives the bar the game's look back. Its place and size stay HexHUD's until the game lays the plate out again for
+-- its next unit: the game's layout run from addon code would taint the fields it writes (classicStyleCastBar,
+-- HideIconWhenNotInterruptible), and the game's own tests on the secret interrupt status that read them would then
+-- fail on every cast.
+local function UnstyleCast(cast)
+  cast.on = nil
+  if cast.fill then cast.fill:RemoveMaskTexture(cast.mask); cast.fill = nil end
+  for region, alpha in pairs(cast.hidden) do
+    region:SetAlpha(alpha)
+    cast.hidden[region] = nil
+  end
+  cast.track:Hide()
+  cast.edge:Hide()
+  local text = cast.bar.Text
+  if text and cast.font ~= nil then
+    if cast.font then text:SetFontObject(cast.font) end
+    text:SetJustifyH(cast.justify)
+    text:SetWordWrap(cast.wrap)
+    cast.font = nil
+  end
+end
+
+-- An error stops the cast bar look for the session and gives every bar the game's look back: run from the game's
+-- hooks it would repeat on every cast, and a burst of errors opens the game's popup, which blocked the gamepad (H29).
+local function CastCall(fn, ...)
+  if castFailed then return end
+  local ok, err = pcall(fn, ...)
+  if ok then return end
+  castFailed = true
+  for _, overlay in pairs(overlays) do
+    if overlay.cast then pcall(UnstyleCast, overlay.cast) end
+  end
+  ns.Print("nameplate cast bar look stopped: " .. tostring(err))
+end
+
+local function CastArtwork(cast)
+  local bar = cast.bar
+  local fill = bar:GetStatusBarTexture()
+  if fill and fill ~= cast.fill then
+    if cast.fill then cast.fill:RemoveMaskTexture(cast.mask) end
+    cast.fill = fill
+    fill:AddMaskTexture(cast.mask)
+  end
+  for _, key in ipairs(CAST_HIDDEN) do
+    local region = bar[key]
+    if region then
+      if cast.hidden[region] == nil then cast.hidden[region] = region:GetAlpha() end
+      region:SetAlpha(0)
+    end
+  end
+  cast.track:Show()
+  cast.edge:Show()
+end
+
+-- The game puts the bar at the plate's bottom, wider than the health bar by the level frame and not as tall. The
+-- edges follow the health bar itself, as its outline does (in the classic style it sits inside its container).
+local function PlaceCast(cast)
+  local bar, health = cast.bar, cast.health
+  if InCombatLockdown() and bar:IsProtected() then return end
+  local height = health:GetHeight()
+  if not height or (issecretvalue and issecretvalue(height)) or height <= 0 then return end
+  bar:ClearAllPoints()
+  bar:SetPoint("TOPLEFT", health, "BOTTOMLEFT", 0, -CAST_GAP)
+  bar:SetPoint("TOPRIGHT", health, "BOTTOMRIGHT", 0, -CAST_GAP)
+  bar:SetHeight(height)
+  local icon, text, target, spark = bar.Icon, bar.Text, bar.CastTargetNameText, bar.Spark
+  if icon then
+    -- placed and sized only: the game decides when it shows
+    icon:ClearAllPoints()
+    icon:SetPoint("RIGHT", bar, "LEFT", -CAST_ICON_GAP, 0)
+    icon:SetSize(height, height)
+  end
+  if text then
+    if cast.font == nil then
+      cast.font, cast.justify, cast.wrap = text:GetFontObject() or false, text:GetJustifyH(), text:GetWordWrap()
+    end
+    text:ClearAllPoints()
+    text:SetPoint("LEFT", bar, "LEFT", CAST_TEXT_INSET, 0)
+    text:SetPoint("RIGHT", bar, "RIGHT", -CAST_TEXT_INSET, 0)
+    text:SetFont(STANDARD_TEXT_FONT, CAST_FONT_SIZE, "OUTLINE")
+    text:SetTextHeight(CAST_FONT_SIZE) -- the game sets its own text height on every layout
+    text:SetJustifyH("CENTER")
+    text:SetWordWrap(false)
+  end
+  if target then
+    -- the spell's name fills the bar: the cast's target goes under its right end, where the game's classic style
+    -- puts it
+    target:ClearAllPoints()
+    target:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, -1)
+  end
+  -- the classic style keeps its bar height (its health bar is as tall) and its spark, a 32 px glow
+  if spark and not bar.classicStyleCastBar then spark:SetHeight(height + CAST_SPARK_EXTRA) end
+end
+
+local function ApplyCast(cast)
+  CastArtwork(cast)
+  PlaceCast(cast)
+end
+
+local function NewCast(frame, health, bar)
+  local cast = { health = health, bar = bar, hidden = {} }
+  cast.track = ns.Tex(bar, "BACKGROUND", BAR_SHAPE, 1, 1, 0.07, 0.08, 0.12, 1)
+  cast.track:SetAllPoints(bar)
+  cast.track:Hide()
+  cast.mask = bar:CreateMaskTexture()
+  cast.mask:SetTexture(ns.MEDIA .. BAR_SHAPE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  cast.mask:SetAllPoints(bar)
+  -- the health bar's usual outline color, under the game's spark
+  cast.edge = ns.Tex(bar, "OVERLAY", "hp_border_l", 1, 1, 0.62, 0.49, 0.34, 0.9)
+  cast.edge:SetDrawLayer("OVERLAY", -1)
+  cast.edge:SetAllPoints(bar)
+  cast.edge:Hide()
+
+  -- The game lays the bar out again for every new unit and option change. Its methods are copied into each frame,
+  -- so the hooks go on this bar and its unit frame. The bar's layout runs inside the unit frame's, before the health
+  -- bar is placed: the unit frame's hook catches a new health bar size. One set of hooks per bar, idle while the
+  -- bar is not styled.
+  local function Relayout()
+    if cast.on and Active() then CastCall(ApplyCast, cast) end
+  end
+  if bar.ApplyStyleAndAnchoring then hooksecurefunc(bar, "ApplyStyleAndAnchoring", Relayout) end
+  if frame.UpdateAnchors then hooksecurefunc(frame, "UpdateAnchors", Relayout) end
+  -- the game sets the fill's texture on every cast: should it ever bring a new texture, it is masked before drawing
+  bar:HookScript("OnShow", function()
+    if cast.on and Active() then CastCall(CastArtwork, cast) end
+  end)
+  return cast
+end
+
+local function AddCast(overlay, frame, health)
+  local container = frame.CastBarsContainer
+  local bar = container and container.castBar
+  if not (bar and bar.GetStatusBarTexture) or (bar.IsForbidden and bar:IsForbidden()) then return end
+  overlay.cast = overlay.cast or NewCast(frame, health, bar)
+  overlay.cast.on = true
+  ApplyCast(overlay.cast)
+end
+
 local function QuestMob(unit)
   local lineType = Enum and Enum.TooltipDataLineType
   if C_TooltipInfo and C_TooltipInfo.GetUnit and lineType and lineType.QuestObjective then
@@ -137,6 +285,7 @@ local function Remove(unit)
   overlay.unit = nil
   overlay:Hide()
   StyleHealth(overlay.bar, false)
+  if overlay.cast then pcall(UnstyleCast, overlay.cast) end
 end
 
 local function Add(unit)
@@ -152,6 +301,7 @@ local function Add(unit)
   visible[unit] = overlay
   overlay.unit = unit
   StyleHealth(overlay.bar, true)
+  CastCall(AddCast, overlay, frame, health)
   RefreshTarget(unit, overlay)
   RefreshQuest(unit, overlay)
   overlay:Show()
