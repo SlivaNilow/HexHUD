@@ -76,10 +76,14 @@ local function SkinButton(b)
     if fs and fs.SetDrawLayer then fs:SetParent(over) end
   end
   -- The game's square Border marks an equipped item: it stays transparent, and our border takes the colour
-  -- the game gives it while it is shown (post-hooks only, the button's own update path is left alone).
+  -- the game gives it while it is shown (post-hooks only, the button's own update path is left alone). The
+  -- game's alpha (0.5) is not taken: our thin border keeps its own 0.9 (owner's decision).
   local equipped = b.Border
   if equipped and equipped.Show and equipped.Hide and equipped.GetVertexColor then
-    local function Equipped() border:SetVertexColor(equipped:GetVertexColor()) end
+    local function Equipped()
+      local r, g, bl = equipped:GetVertexColor()
+      border:SetVertexColor(r, g, bl, 0.9)
+    end
     local function Normal() border:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.9) end
     hooksecurefunc(equipped, "Show", Equipped)
     hooksecurefunc(equipped, "Hide", Normal)
