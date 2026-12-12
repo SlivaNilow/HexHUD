@@ -52,15 +52,14 @@ local function NewOverlay(unitFrame, health)
   target:Hide()
   overlay.target = target
 
-  local badge = ns.HexFrame(overlay, 16)
-  badge:SetPoint("TOPRIGHT", overlay, "BOTTOMRIGHT", 0, -4)
-  badge.glow:SetAlpha(0)
-  badge.border:SetVertexColor(1, 0.76, 0.25)
-  local text = badge.over:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  text:SetPoint("CENTER", 0, 1)
-  text:SetText("!")
-  badge:Hide()
-  overlay.quest = badge
+  -- The quest mark as EllesmereUI draws it (owner's decision): the game's quest icon, left of the name above the
+  -- bar (the game sets the name's left edge 4 px in from the bar's).
+  local quest = overlay:CreateTexture(nil, "OVERLAY")
+  quest:SetAtlas("Crosshair_Quest_64")
+  quest:SetSize(20, 20)
+  quest:SetPoint("BOTTOMRIGHT", overlay, "TOPLEFT", 3, 0)
+  quest:Hide()
+  overlay.quest = quest
   overlays[health] = overlay
   return overlay
 end
