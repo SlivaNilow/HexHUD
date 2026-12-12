@@ -16,7 +16,7 @@ local HIDE = { "SlotArt", "SlotBackground", "Border", "FloatingBG", "NormalTextu
 local skinned = {}
 
 local function GamepadUI()
-  local ok, on = pcall(function() return InputUtil.IsGamepadUIEnabled() end)
+  local ok, on = pcall(InputUtil and InputUtil.IsGamepadUIEnabled) -- no closure: the ticker asks every 2 s
   return ok and on and true or false
 end
 
@@ -96,15 +96,18 @@ local function SkinButton(b)
   skinned[b] = true
 end
 
-local function SkinAll()
+-- Through ns.Guard (Core.lua, H29, H54): an error stops the look, with its reason in hookFailures, instead of being
+-- swallowed and the half-made button made again over itself every 2 s. Nothing is given back: the look only draws
+-- (HexHUD's own textures, the square art at alpha 0) and the buttons keep working; the ones done keep it.
+local SkinAll = ns.Guard("action bar look", function()
   if InCombatLockdown() or GamepadUI() then return end
   for _, set in ipairs(BAR_BUTTONS) do
     for i = 1, set[2] do
       local b = _G[set[1] .. i]
-      if b then pcall(SkinButton, b) end
+      if b then SkinButton(b) end
     end
   end
-end
+end)
 
 function ns.InitBarSkin()
   if not ns.db.skinBars then return end

@@ -23,7 +23,7 @@
 --                     override bindings to their buttons
 --   Consumables.lua   bag consumables into free slots of the chosen keyboard bar; post-hooks OnShow / OnHide on it
 --   BarSkin.lua       keyboard action buttons: hex mask and art, HotKey / Count / Name SetParent to an own frame on
---                     the button, post-hooks Border:Show / Border:Hide
+--                     the button, post-hooks Border:Show / Border:Hide; its passes through ns.Guard (H54)
 --   ActionAuras.lua   own aura outline frames on the gamepad and keyboard action buttons
 --   Units.lua         player, target, focus, boss, target of target and pet frames: their art alpha 0 under HexHUD's,
 --                     boss name and level placed anew, ToT portrait art Hide; HookScript OnValueChanged, OnShow,
