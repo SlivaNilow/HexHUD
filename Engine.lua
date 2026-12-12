@@ -327,6 +327,25 @@ local REFRESH = [[
   owner:SetAttribute("state-refresh", (owner:GetAttribute("state-refresh") or 0) + 1)
 ]]
 
+-- A page with nothing of the player's on it (no action, no special key chosen in the bindings window) is used
+-- as the page before it, friend -> enemy -> none, as 1.1.3 did (owner's decision): an empty page left every
+-- row blank. The bindings window still shows and edits the page itself.
+local PAGE_ORDER = { "none", "enemy", "friend" }
+
+local function PageFilled(set)
+  local saved = Setting("special")
+  for layer in pairs(LAYERS) do
+    local key = Panel(set, layer)
+    local panel = saved and saved[key]
+    for i = 1, #KEYS do
+      local slot = slots[key] and slots[key][i]
+      if slot and slot > 0 and HAS_ACTION and HAS_ACTION(slot) then return true end
+      if type(panel) == "table" and panel[i] ~= nil then return true end
+    end
+  end
+  return false
+end
+
 local function Push()
   -- The full layouts are artwork. Keep the original mouse hitboxes from
   -- intercepting clicks while their cells are covered by the full layout.
@@ -335,7 +354,6 @@ local function Push()
     if button:GetAttribute("mouse-ready") ~= mouseReady then button:SetAttribute("mouse-ready", mouseReady) end
   end
   for set in pairs(PAGES) do
-    header:SetAttribute("use-" .. set, ns.GamepadPageInUse(set))
     for layer in pairs(LAYERS) do
       local key = Panel(set, layer)
       slots[key], specials[key] = slots[key] or {}, specials[key] or {}
@@ -347,6 +365,13 @@ local function Push()
         header:SetAttribute("special-" .. key .. "-" .. i, special)
       end
     end
+  end
+  local use = {}
+  for i, set in ipairs(PAGE_ORDER) do
+    local inUse = ns.GamepadPageInUse(set)
+    if i > 1 and inUse == set and not PageFilled(set) then inUse = use[PAGE_ORDER[i - 1]] end
+    use[set] = inUse
+    header:SetAttribute("use-" .. set, inUse)
   end
 end
 
