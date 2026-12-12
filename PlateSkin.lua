@@ -124,7 +124,7 @@ local function UnstyleCast(cast)
   if text and cast.font ~= nil then
     if cast.font then text:SetFontObject(cast.font) end
     text:SetJustifyH(cast.justify)
-    text:SetWordWrap(cast.wrap)
+    text:SetWordWrap(cast.wrap and true or false)
     cast.font = nil
   end
 end
@@ -188,7 +188,7 @@ local function PlaceCast(cast)
   end
   if text then
     if cast.font == nil then
-      cast.font, cast.justify, cast.wrap = text:GetFontObject() or false, text:GetJustifyH(), text:GetWordWrap()
+      cast.font, cast.justify, cast.wrap = text:GetFontObject() or false, text:GetJustifyH(), text:CanWordWrap()
     end
     text:ClearAllPoints()
     text:SetPoint("LEFT", bar, "LEFT", CAST_TEXT_INSET, 0)
