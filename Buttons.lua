@@ -2044,12 +2044,34 @@ local function DimHexes(buttons)
   for _, h in ipairs(buttons) do SetProc(h, false) end
 end
 
-local function ShowFullRows(view, topBar, activeLayer, formLayer)
+-- A row of cells copying what one of the game's bars draws (LB/RB's targeting bars, possess, ...).
+local function CopyBarRow(buttons, bar, layer)
+  for _, h in ipairs(buttons) do
+    if h.what then h.what, h.eslot, h.sbtn, h.btn = nil, nil, nil, nil end -- back from the engine: redraw
+    local btn = GameButton(bar, h.info)
+    local special = btn and btn.SpecialActionIcon
+    local slot = btn and ButtonSlot(btn)
+    local key = (special and special:IsShown()) and "special" or slot
+    if btn ~= h.btn or key ~= h.key or bar ~= h.bar then
+      h.btn, h.bar, h.layer, h.key = btn, bar, layer, key
+      UpdateHex(h)
+    elseif (layer == 1 and h.info.face) or key == "special" or not slot or not bar.supportsActionButtonPaging then
+      UpdateHex(h) -- copied icons change without events (interact target, party portraits, ...)
+    end
+  end
+end
+
+-- copyBar: the game's targeting bar while LB/RB is held; the base row shows it, the other rows stay.
+local function ShowFullRows(view, topBar, activeLayer, formLayer, copyBar, copyLayer)
   local set = view:match("^(%a+)%-")
   for layer, row in pairs(fullRows) do
     local key = set .. "-" .. layer
     row.frame:SetAlpha(layer == activeLayer and 1 or 0.67)
-    RenderEngineRow(row, key, topBar, formLayer)
+    if copyBar and layer == "base" then
+      CopyBarRow(row, copyBar, copyLayer)
+    else
+      RenderEngineRow(row, key, topBar, formLayer)
+    end
   end
 end
 
@@ -2097,7 +2119,10 @@ local function Follow(elapsed)
   if shownView and topBar then bar = topBar end
   -- A window can temporarily own the keys even though the player is still
   -- using the same normal action bar. Keep the selected artwork in place.
-  local showFull = panelLayout ~= "single" and (preview or placingLayout or looting or engineBar)
+  -- LB/RB hold the game's targeting bar: the full layout stays and its base row shows that bar, as the game's
+  -- own panel does (owner's decision).
+  local targeting = not preview and (layer == "friendly" or layer == "hostile")
+  local showFull = panelLayout ~= "single" and (preview or placingLayout or looting or engineBar or targeting)
   local fullView = showFull and (shownView or ns.EnginePreviewView()) or nil
   local full = fullView ~= nil
   if full ~= ns.EngineFullPanelVisible then
@@ -2122,6 +2147,7 @@ local function Follow(elapsed)
   local activeLayer
   if full then
     if not looting and view then activeLayer = view:match("%-(%a+)$") end
+    if targeting then activeLayer = "base" end
     for key, row in pairs(fullRows) do
       for i, h in ipairs(row) do SetPressed(h, key == activeLayer and ControllerDown(i) or false) end
     end
@@ -2141,26 +2167,14 @@ local function Follow(elapsed)
   lastBar, lastView = bar, displayView
   UpdateLayers(pu)
   if full then
-    ShowFullRows(fullView, topBar, activeLayer or (preview and "base"), formLayer)
+    ShowFullRows(fullView, topBar, activeLayer or (preview and "base"), formLayer, targeting and bar, layer)
     pageLabel:SetText("")
     return
   end
   if shownView then
     RenderEngineRow(hexes, shownView, topBar, formLayer)
   else
-    for _, h in ipairs(hexes) do
-      if h.what then h.what, h.eslot, h.sbtn, h.btn = nil, nil, nil, nil end -- back from the engine: redraw
-      local btn = GameButton(bar, h.info)
-      local special = btn and btn.SpecialActionIcon
-      local slot = btn and ButtonSlot(btn)
-      local key = (special and special:IsShown()) and "special" or slot
-      if btn ~= h.btn or key ~= h.key or bar ~= h.bar then
-        h.btn, h.bar, h.layer, h.key = btn, bar, layer, key
-        UpdateHex(h)
-      elseif (layer == 1 and h.info.face) or key == "special" or not slot or not bar.supportsActionButtonPaging then
-        UpdateHex(h) -- copied icons change without events (interact target, party portraits, ...)
-      end
-    end
+    CopyBarRow(hexes, bar, layer)
   end
 
   -- the game's page (LB + D-pad), shown when it is not page 1 or while the game's page tracker is open
