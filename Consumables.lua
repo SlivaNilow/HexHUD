@@ -187,14 +187,16 @@ local function PlaceConsumables()
   end
 end
 
--- The fourth value is true when a button's place or scale is secret: then nothing is placed this time.
+-- The fourth value is true when a button's shown state, place or scale is secret: then nothing is placed this time.
 local function ConsumableButtonBounds(bar)
   local buttons = bar.actionButtons or {}
   local count = math.min(bar.numButtonsShowable or #buttons, #buttons)
   local left, right, bottom, top
   for i = 1, count do
     local button = buttons[i]
-    if button:IsShown() then
+    local shown = button:IsShown()
+    if ns.AnySecret(shown) then return nil, nil, nil, true end
+    if shown then
       local x, y, width, height = button:GetRect()
       local scale = button:GetEffectiveScale()
       if ns.AnySecret(x, y, width, height, scale) then return nil, nil, nil, true end
@@ -307,7 +309,7 @@ function ns.DumpConsumables()
   end
   for _, line in ipairs(lines) do print("  " .. line) end
   ns.db.consumDump = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
-  ns.Print(#lines .. " bag items listed; saved as HexHUDDB.consumDump after you log out.")
+  ns.Print(("%d bag items listed; saved as %s.consumDump after you log out."):format(#lines, ns.SAVED_KEY))
 end
 
 function ns.InitConsumables()

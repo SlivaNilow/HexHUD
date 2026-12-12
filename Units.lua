@@ -346,9 +346,9 @@ local function HideNativeCompactPortrait(native, artwork)
     if not region then return end
     artwork[region] = true
     local alpha = region:GetAlpha()
-    -- a secret alpha cannot be compared (H29): 0 is set all the same
+    -- a secret alpha or shown state cannot be tested (H29): 0 is set, and out of combat Hide called, all the same
     if ns.AnySecret(alpha) or alpha ~= 0 then region:SetAlpha(0) end
-    if not InCombatLockdown() and region:IsShown() then region:Hide() end
+    if not InCombatLockdown() then region:Hide() end
   end
 
   Suppress(native.Portrait)

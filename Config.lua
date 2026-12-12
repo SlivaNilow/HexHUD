@@ -360,8 +360,8 @@ local function Dump()
   local failures = ns.db.gamepadFailures
   local failure = type(failures) == "table" and failures[#failures]
   if failure then
-    add(("last gamepad failure: %s %s at %s (%d times); see HexHUDDB.gamepadFailures"):format(
-      failure.event, failure.func, failure.time, failure.count))
+    add(("last gamepad failure: %s %s at %s (%d times); see %s.gamepadFailures"):format(
+      failure.event, failure.func, failure.time, failure.count, ns.SAVED_KEY))
   end
   -- hooks, events and timers ns.Guard (Core.lua) stopped on an error, by name; a long reason is cut. This session's
   -- first, then the last session's: Core.lua moves them to hookFailuresBefore at load
@@ -381,12 +381,12 @@ local function Dump()
       local stop = stopped[name]
       local reason = tostring(stop.reason):gsub("%s+", " ")
       if #reason > 160 then reason = reason:sub(1, 157) .. "..." end
-      add(("%s: %s at %s: %s; see HexHUDDB.%s"):format(label, name, tostring(stop.time), reason, key))
+      add(("%s: %s at %s: %s; see %s.%s"):format(label, name, tostring(stop.time), reason, ns.SAVED_KEY, key))
     end
   end
   for _, line in ipairs(lines) do print("  " .. line) end
   ns.db.dump = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
-  ns.Print("saved in the SavedVariables file too (HexHUDDB.dump) after you log out.")
+  ns.Print(("saved in the SavedVariables file too (%s.dump) after you log out."):format(ns.SAVED_KEY))
 end
 
 -- When the game blocks HexHUD, its popup does not say what was blocked: print the function and the HexHUD line

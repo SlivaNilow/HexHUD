@@ -335,7 +335,10 @@ end
 local function SyncBorder(btn, s)
   local r, g, b = 0.36, 0.39, 0.48 -- buff
   local debuff, enchant = btn.DebuffBorder, btn.TempEnchantBorder
-  if debuff and debuff:IsShown() then
+  local debuffShown, enchantShown = debuff and debuff:IsShown(), enchant and enchant:IsShown()
+  -- a secret shown state cannot be tested (H29): the hex border keeps its colour until the next pass
+  if ns.AnySecret(debuffShown, enchantShown) then return end
+  if debuffShown then
     -- Blizzard picks a border picture per debuff type: read the type from its name
     local kind
     pcall(function()
@@ -346,7 +349,7 @@ local function SyncBorder(btn, s)
       end
     end)
     r, g, b = TypeColor(kind)
-  elseif enchant and enchant:IsShown() then
+  elseif enchantShown then
     r, g, b = 0.7, 0.35, 1 -- weapon enchant
   end
   s.border:SetVertexColor(r, g, b)

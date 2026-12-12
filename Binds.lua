@@ -63,7 +63,7 @@ local function SpecialIcon(index)
   local pu = ns.GamepadPageUnit and ns.GamepadPageUnit()
   local bar = pu and pu.actionBars and pu.actionBars.topBar
   local btn = bar and ns.GameButton(bar, ns.SLOTS[index])
-  local src = btn and ((btn.SpecialActionIcon and btn.SpecialActionIcon:IsShown() and btn.SpecialActionIcon)
+  local src = btn and ((btn.SpecialActionIcon and ns.ShownNotSecret(btn.SpecialActionIcon) and btn.SpecialActionIcon)
     or btn.icon or btn.Icon)
   return src
 end

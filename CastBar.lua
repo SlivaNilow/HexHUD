@@ -48,11 +48,11 @@ local function StyleCastBar(bar, target, boss)
       local region = bar[key]
       if region then
         local alpha = region:GetAlpha()
-        -- a secret alpha cannot be tested: the region is left as it is
-        if not (issecretvalue and issecretvalue(alpha)) and alpha ~= 0 then
-          if hidden[region] == nil then hidden[region] = alpha end
-          region:SetAlpha(0)
-        end
+        -- a secret alpha cannot be tested and is not kept (a kept secret is refused when given back, H47): a region
+        -- with none kept is left as it is; one kept already, it goes to 0 all the same (H48)
+        local secret = issecretvalue and issecretvalue(alpha)
+        if not secret and alpha ~= 0 and hidden[region] == nil then hidden[region] = alpha end
+        if hidden[region] ~= nil and (secret or alpha ~= 0) then region:SetAlpha(0) end
       end
     end
     local color = bar.channeling and CHANNEL_COLOR or CAST_COLOR

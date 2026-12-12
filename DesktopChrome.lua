@@ -18,9 +18,11 @@ end
 local function SuppressArt(saved, region)
   if not region or not region.SetAlpha then return end
   local alpha = region:GetAlpha()
-  if issecretvalue and issecretvalue(alpha) then return end
-  if saved[region] == nil then saved[region] = alpha end
-  if alpha ~= 0 then region:SetAlpha(0) end
+  -- a secret alpha cannot be tested and is not kept (a kept secret is refused when given back, H47): a region with
+  -- none kept is left as it is; one kept already, it goes to 0 all the same (H48)
+  local secret = issecretvalue and issecretvalue(alpha)
+  if not secret and saved[region] == nil then saved[region] = alpha end
+  if saved[region] ~= nil and (secret or alpha ~= 0) then region:SetAlpha(0) end
 end
 
 local function RestoreArt(saved)

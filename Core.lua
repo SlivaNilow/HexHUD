@@ -76,7 +76,9 @@
 --     /hexhud dump
 --   * a secret size, place or scale of a game frame (ns.AnySecret) skips that layout pass: the next one tries again
 --   * a secret alpha of a game frame is not compared: where HexHUD only puts its own alpha back, it sets it all the
---     same; where it keeps the game's alpha to give back, it keeps none and leaves that part as it is (H47)
+--     same; where it keeps the game's alpha to give back, it keeps none and leaves that part as it is (H47). Once
+--     one is kept, a secret read hides that part all the same and leaves the kept alpha as it is (H48)
+--   * a secret shown state of a game region is not tested: ns.ShownNotSecret counts it as hidden for that pass (H48)
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
 --
@@ -111,7 +113,9 @@
 local ADDON, ns = ...
 _G[ADDON] = ns
 ns.isRetail = ADDON == "HexHUDRetail"
-local savedKey = ns.isRetail and "HexHUDRetailDB" or "HexHUDDB"
+-- the SavedVariables table of this build (its .toc); /hexhud dump names it in its lines
+ns.SAVED_KEY = ns.isRetail and "HexHUDRetailDB" or "HexHUDDB"
+local savedKey = ns.SAVED_KEY
 
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 
@@ -312,6 +316,15 @@ function ns.AnySecret(...)
     if issecretvalue((select(i, ...))) then return true end
   end
   return false
+end
+
+-- True when the game's region is shown and the client does not keep that secret. A secret shown state (an
+-- indicator the game shows by secret data) cannot be tested: it counts as hidden for that pass, the next one reads
+-- it again (H48).
+function ns.ShownNotSecret(region)
+  local shown = region:IsShown()
+  if ns.AnySecret(shown) then return false end
+  return shown
 end
 
 -- ---------- hex textures ----------

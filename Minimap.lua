@@ -49,8 +49,11 @@ local function RaiseCycleArtwork(frame)
       art.copy:SetAtlas(atlas, false)
       art.copy:SetShown(texture:IsShown())
       local alpha = texture:GetAlpha()
-      if not (issecretvalue and issecretvalue(alpha)) then
-        if alpha > 0 or art.alpha == nil then art.alpha = alpha end
+      -- a secret alpha cannot be tested and is not kept (H47); once one is kept, the stock texture goes to 0 all the
+      -- same and its copy keeps the kept alpha (H48)
+      local secret = issecretvalue and issecretvalue(alpha)
+      if not secret and (alpha > 0 or art.alpha == nil) then art.alpha = alpha end
+      if art.alpha ~= nil then
         art.copy:SetAlpha(art.alpha)
         texture:SetAlpha(0)
       end

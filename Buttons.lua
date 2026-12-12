@@ -966,7 +966,7 @@ end
 local function UpdateUsable(h, slot)
   local icon = h.icon
   local source = h.btn and (h.btn.icon or h.btn.Icon)
-  local copied = source and source:IsShown() and pcall(function()
+  local copied = source and ns.ShownNotSecret(source) and pcall(function()
     local r, g, b = source:GetVertexColor()
     icon:SetVertexColor(r, g, b)
     icon:SetDesaturated(source.IsDesaturated and source:IsDesaturated() or false)
@@ -1085,7 +1085,7 @@ local function ShowCopy(h, btn, special, slot)
   h.active:Hide()
   SetProc(h, false)
   local src = special or btn.icon or btn.Icon
-  if not (src and src:IsShown() and (src:GetTexture() or (src.GetAtlas and src:GetAtlas()))) then
+  if not (src and ns.ShownNotSecret(src) and (src:GetTexture() or (src.GetAtlas and src:GetAtlas()))) then
     ClearHex(h)
     return
   end
@@ -1146,7 +1146,7 @@ local function UpdateHex(h)
   if h.sbtn then -- an engine key set to one of the game's standard actions: that game button's look
     h.actionSlot = nil
     local icon = h.sbtn.SpecialActionIcon
-    ShowCopy(h, h.sbtn, icon and icon:IsShown() and icon or nil)
+    ShowCopy(h, h.sbtn, icon and ns.ShownNotSecret(icon) and icon or nil)
     return
   end
   local btn, layer, bar = h.btn, h.layer, h.bar
@@ -1155,7 +1155,7 @@ local function UpdateHex(h)
     ClearHex(h)
   else
     local special = btn.SpecialActionIcon
-    special = special and special:IsShown() and special or nil
+    special = special and ns.ShownNotSecret(special) and special or nil
     local slot = ButtonSlot(btn)
     if layer == 1 and h.info.face then
       ShowCopy(h, btn, special)
@@ -1578,9 +1578,9 @@ local function UpdateLayers(pu)
   for _, h in ipairs(classHexes) do
     local btn = pu[h.classKey]
     local alpha = ClassButtonsEditable() and 1 or 0
-    if btn and btn:IsShown() then
+    if btn and ns.ShownNotSecret(btn) then
       local special = btn.SpecialActionIcon
-      ShowCopy(h, btn, special and special:IsShown() and special or nil)
+      ShowCopy(h, btn, special and ns.ShownNotSecret(special) and special or nil)
       alpha = 1
     else
       ClearHex(h)
@@ -2019,17 +2019,22 @@ local lootOpen
 
 -- Hide the native artwork together (buttons, class prompts and shoulder decorations).
 -- The game still owns the frame, page and bindings.
+-- A secret alpha cannot be tested (H29) and is never kept: read before one is kept, the page unit is left as it is.
+-- Once one is kept, a secret read hides the unit all the same and keeps the kept alpha; giving it back cannot tell
+-- then whether the unit is still at HexHUD's 0, and gives the kept alpha back all the same (H48).
 local function NativeArtwork(pu)
   if hiddenPageUnit ~= pu then
     if hiddenPageUnit then
       local alpha = hiddenPageUnit:GetAlpha()
-      if not (issecretvalue and issecretvalue(alpha)) and alpha == 0 then hiddenPageUnit:SetAlpha(pageAlpha) end
+      if ns.AnySecret(alpha) or alpha == 0 then hiddenPageUnit:SetAlpha(pageAlpha) end
     end
     hiddenPageUnit, pageAlpha = nil, nil
   end
   if pu then
     local alpha = pu:GetAlpha()
-    if not (issecretvalue and issecretvalue(alpha)) and alpha > 0 then
+    if ns.AnySecret(alpha) then
+      if hiddenPageUnit then pu:SetAlpha(0) end
+    elseif alpha > 0 then
       hiddenPageUnit, pageAlpha = pu, alpha
       pu:SetAlpha(0)
     end
@@ -2087,7 +2092,7 @@ local function CopyBarRow(buttons, bar, layer)
     local btn = GameButton(bar, h.info)
     local special = btn and btn.SpecialActionIcon
     local slot = btn and ButtonSlot(btn)
-    local key = (special and special:IsShown()) and "special" or slot
+    local key = (special and ns.ShownNotSecret(special)) and "special" or slot
     if btn ~= h.btn or key ~= h.key or bar ~= h.bar then
       h.btn, h.bar, h.layer, h.key = btn, bar, layer, key
       UpdateHex(h)
@@ -2218,7 +2223,7 @@ local function Follow(elapsed)
   local page = tracker and tracker.currentPage
   if shownView then
     pageLabel:SetText("") -- the engine picks the page itself; the border colour shows the panel
-  elseif page and (page ~= 1 or tracker:IsShown()) then
+  elseif page and (page ~= 1 or ns.ShownNotSecret(tracker)) then
     pageLabel:SetText("PAGE " .. page)
   else
     pageLabel:SetText("")
