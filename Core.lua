@@ -71,7 +71,9 @@
 --     gamepad handling runs on the tainted path and the game blocks protected calls (ADDON_ACTION_FORBIDDEN:
 --     SetPreferredGamepadInteractTarget). Code in hooks on game frames cannot error, or turns itself off after
 --     its first error (CastCall, PlateSkin.lua)
---   * the other hooks on game frames that can fail run through ns.Guard (Core.lua): reason in HexHUDDB.hookFailures
+--   * the other hooks on game frames that can fail, and the events and timers that change game frames, run through
+--     ns.Guard (Core.lua): reason in HexHUDDB.hookFailures, listed by /hexhud dump
+--   * a secret size, place or scale of a game frame (ns.AnySecret) skips that layout pass: the next one tries again
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
 --
@@ -129,7 +131,8 @@ ns.defaults = {
   gamepadLayoutCopies = {}, -- native Edit Mode copies and their HexHUD button layout
   pet = true,           -- small pet portrait above the player (Blizzard's pet frame hides with the player frame)
   comboPoints = true,   -- combo points under the target's power bar
-  targetCast = true,    -- the target's cast bar above its name
+  targetCast = true,    -- HexHUD look for the game's target, focus and boss cast bars (CastBar.lua, with units on);
+                        -- the nameplate's cast bar goes with plateSkin (PlateSkin.lua)
   targetAuras = true,   -- the target's debuffs and buffs in a row above its name
   targetAuraFilter = "all",
   targetInfo = true,    -- the target's tooltip text (level, class, guild, quests) under its portrait
@@ -293,6 +296,17 @@ function ns.Guard(name, fn, onStop)
     local ok, err = pcall(fn, ...)
     if not ok then StopGuard(name, err) end
   end
+end
+
+-- True when one of the values is secret. The client may keep a game frame's size, place or scale secret from
+-- addons: such a value cannot be tested, compared or counted with, so the caller skips that pass and keeps its
+-- last layout; the next call tries again.
+function ns.AnySecret(...)
+  if not issecretvalue then return false end
+  for i = 1, select("#", ...) do
+    if issecretvalue((select(i, ...))) then return true end
+  end
+  return false
 end
 
 -- ---------- hex textures ----------
@@ -629,8 +643,20 @@ local function Tick()
     end
   end
 end
-C_Timer.NewTicker(0.05, Tick)
-function ns.UpdateFade() Tick() end
+-- The fades run 20 times a second on the game's frames: through ns.Guard, an error stops them instead of repeating
+-- (H29). Then every part is shown fully: the game's frames get their own alpha back (Hider.lua), a fade driver 1.
+local function ShowAllFaded()
+  for _, e in pairs(elements) do
+    e.alpha = 1
+    if e.drive then pcall(e.drive, 1) end
+    for _, f in ipairs(e.frames) do
+      if f.apply then pcall(f.apply, 1) else pcall(f.frame.SetAlpha, f.frame, 1) end
+    end
+  end
+end
+local GuardedTick = ns.Guard("fades", Tick, ShowAllFaded)
+C_Timer.NewTicker(0.05, GuardedTick)
+function ns.UpdateFade() GuardedTick() end
 
 -- ---------- startup ----------
 

@@ -374,10 +374,17 @@ end
 
 function ns.InitPlateSkin()
   if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return end
-  ns.On("NAME_PLATE_UNIT_ADDED", function(_, unit)
+  -- The events that style and unstyle the plates go through ns.Guard (Core.lua): an error stops them instead of
+  -- repeating on every plate (H29), and every plate gets the game's look back.
+  local GUARD = "nameplate look"
+  local function UnstyleAll()
+    wipe(pending) -- the plates queued to be styled are not
+    for unit in pairs(visible) do pcall(Remove, unit) end
+  end
+  ns.On("NAME_PLATE_UNIT_ADDED", ns.Guard(GUARD, function(_, unit)
     if Active() then QueueAdd(unit) end
-  end)
-  ns.On("NAME_PLATE_UNIT_REMOVED", function(_, unit) Remove(unit) end)
+  end, UnstyleAll))
+  ns.On("NAME_PLATE_UNIT_REMOVED", ns.Guard(GUARD, function(_, unit) Remove(unit) end))
   local function RefreshSelection()
     for unit, overlay in pairs(visible) do RefreshTarget(unit, overlay) end
   end
@@ -395,9 +402,10 @@ function ns.InitPlateSkin()
     questsQueued = true
     C_Timer.After(0.2, RefreshQuests)
   end)
-  ns.On("PLAYER_ENTERING_WORLD", ns.RefreshPlateSkin)
+  local refreshHook = ns.Guard(GUARD, ns.RefreshPlateSkin)
+  ns.On("PLAYER_ENTERING_WORLD", refreshHook)
   ns.On("ADDON_LOADED", function(_, name)
-    if name == "EllesmereUINameplates" then ns.RefreshPlateSkin() end
+    if name == "EllesmereUINameplates" then refreshHook() end
   end)
   ns.RefreshPlateSkin()
 end

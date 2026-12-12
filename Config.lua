@@ -1,5 +1,5 @@
--- /hexhud chat commands, and /hexhud dump: a report of what HexHUD sees of the game's gamepad bar (also saved
--- in the SavedVariables file as HexHUDDB.dump, so it can be read after logging out).
+-- /hexhud chat commands, and /hexhud dump: a report of what HexHUD sees of the game's gamepad bar and of the hooks
+-- stopped on an error (also saved in the SavedVariables file as HexHUDDB.dump, so it can be read after logging out).
 
 local ADDON, ns = ...
 
@@ -229,6 +229,8 @@ local function Help()
   print("    /hexhud otherpets on|off  - nameplates for other players' pets and companions (" .. onoff(not db.hideOtherPets) .. ")")
   print("  game frames made transparent (they keep working):")
   print("    /hexhud xpbar on|off  - the XP bars at the bottom (" .. onoff(db.hide.xpBar) .. ")")
+  print("    /hexhud cdm on|off  - the Cooldown Manager, as the check box on the glow tab ("
+    .. onoff(db.hideCooldownTracker) .. ")")
   print("  parts of the HUD (/reload after changing):")
   print("    units " .. onoff(db.units)
     .. ", xp " .. onoff(db.xpRing) .. (ns.isRetail and (", coords " .. onoff(db.coords)) or "")
@@ -246,7 +248,7 @@ local function Help()
   print("    /hexhud bandages on|off  - include bandages (" .. onoff(db.consumBandages) .. ")")
   print("    /hexhud scrolls on|off  - include scrolls (" .. onoff(db.consumScrolls) .. ")")
   print("    /hexhud consum  - list the bag items and which ones the strip shows")
-  print("  /hexhud dump  - report what HexHUD sees of the game's gamepad bar")
+  print("  /hexhud dump  - report what HexHUD sees of the game's gamepad bar, and the hooks stopped on an error")
 end
 
 -- ---------- when each part shows ----------
@@ -353,6 +355,19 @@ local function Dump()
     add(("last gamepad failure: %s %s at %s (%d times); see HexHUDDB.gamepadFailures"):format(
       failure.event, failure.func, failure.time, failure.count))
   end
+  -- hooks, events and timers ns.Guard (Core.lua) stopped on an error, by name; a long reason is cut
+  local stopped = type(ns.db.hookFailures) == "table" and ns.db.hookFailures or {}
+  local names = {}
+  for name, stop in pairs(stopped) do
+    if type(stop) == "table" then names[#names + 1] = tostring(name) end
+  end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local stop = stopped[name]
+    local reason = tostring(stop.reason):gsub("%s+", " ")
+    if #reason > 160 then reason = reason:sub(1, 157) .. "..." end
+    add(("stopped hook: %s at %s: %s; see HexHUDDB.hookFailures"):format(name, tostring(stop.time), reason))
+  end
   for _, line in ipairs(lines) do print("  " .. line) end
   ns.db.dump = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
   ns.Print("saved in the SavedVariables file too (HexHUDDB.dump) after you log out.")
@@ -446,6 +461,11 @@ function ns.RunConfigCommand(msg, quiet)
   elseif HIDE_TOGGLES[cmd] and (a == "on" or a == "off") then
     db.hide[HIDE_TOGGLES[cmd]] = (a == "on")
     ns.ApplyHider()
+  elseif cmd == "cdm" and (a == "on" or a == "off") then
+    -- the hidden Cooldown Manager: its own key, not in db.hide; the same calls as its check box (GlowOptions.lua)
+    db.hideCooldownTracker = (a == "on")
+    ns.ApplyHider()
+    ns.UpdateFade()
   elseif cmd == "enginedebug" then
     local pu = ns.GamepadPageUnit and ns.GamepadPageUnit()
     if pu and pu.GetCurrentPage then

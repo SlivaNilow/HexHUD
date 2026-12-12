@@ -101,6 +101,7 @@ local english = {
   ["В рейде"] = "In a raid",
   ["Показывать при любом из выбранных условий"] = "Show when any selected condition is met",
   ["Непрозрачность при скрытии"] = "Opacity when hidden",
+  ["Трекер скрыт галочкой на вкладке «Подсветка»"] = "The tracker is hidden by the check box on the ‘Glow’ tab",
   ["Задержка скрытия (сек.)"] = "Hide delay (sec.)",
   ["Кнопка показа (%s)"] = "Show button (%s)",
   ["Не назначена"] = "Unassigned",

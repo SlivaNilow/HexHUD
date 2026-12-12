@@ -124,13 +124,15 @@ function ns.InitParty()
   local function Refresh()
     for frame in PartyFrame.PartyMemberFramePool:EnumerateActive() do RefreshMember(frame) end
   end
+  -- the hook and the events style the same frames: one guard (ns.Guard, Core.lua)
+  local refreshHook = ns.Guard("party frames", Refresh)
   if PartyFrame.UpdateMemberFrames then
-    hooksecurefunc(PartyFrame, "UpdateMemberFrames", ns.Guard("party frames", Refresh))
+    hooksecurefunc(PartyFrame, "UpdateMemberFrames", refreshHook)
   end
-  ns.On("GROUP_ROSTER_UPDATE", Refresh)
-  ns.On("PLAYER_ENTERING_WORLD", Refresh)
-  ns.On("PLAYER_REGEN_ENABLED", Refresh)
-  ns.On("UNIT_LEVEL", Refresh)
-  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, Refresh) end)
+  ns.On("GROUP_ROSTER_UPDATE", refreshHook)
+  ns.On("PLAYER_ENTERING_WORLD", refreshHook)
+  ns.On("PLAYER_REGEN_ENABLED", refreshHook)
+  ns.On("UNIT_LEVEL", refreshHook)
+  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, refreshHook) end)
   Refresh()
 end

@@ -87,7 +87,9 @@ function ns.RefreshOptions()
   UpdateFooter()
 end
 
-local function Check(parent, x, y, name, read, write, available)
+-- available (optional): false hides the control; usable (optional, Check and Slider): false shows it greyed out,
+-- without input (Nav.lua skips it too)
+local function Check(parent, x, y, name, read, write, available, usable)
   local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
   check:SetSize(26, 26)
   check:SetPoint("TOPLEFT", x, y)
@@ -102,6 +104,11 @@ local function Check(parent, x, y, name, read, write, available)
     local enabled = not available or available()
     check:SetShown(enabled)
     if enabled then check:SetChecked(read()) end
+    if usable then
+      local on = usable() and true or false
+      check:SetEnabled(on)
+      label:SetAlpha(on and 1 or 0.5)
+    end
   end
 end
 
@@ -115,7 +122,7 @@ local function Toggle(parent, x, y, name, key, command, group, inverted)
   end)
 end
 
-local function Slider(parent, x, y, name, min, max, step, format, read, write)
+local function Slider(parent, x, y, name, min, max, step, format, read, write, usable)
   local label = Text(parent, name)
   label:SetPoint("TOPLEFT", x, y)
   local value = Text(parent, "", "GameFontNormal")
@@ -145,6 +152,11 @@ local function Slider(parent, x, y, name, min, max, step, format, read, write)
     local amount = read()
     slider:SetValue(amount)
     value:SetFormattedText(format, amount)
+    if usable then
+      local on = usable() and true or false
+      slider:SetEnabled(on)
+      for _, part in ipairs({ slider, label, value }) do part:SetAlpha(on and 1 or 0.5) end
+    end
   end
 end
 
@@ -582,6 +594,10 @@ local function BuildVisibility(page)
     local savedPart = ns.db.visibilityPart
     fadeKey = partNames[savedPart] and savedPart or fadeParts[1][2]
   end
+  -- The tracker hidden by the check box on the glow tab (GlowOptions.lua) stays at alpha 0 (Hider.lua): its show
+  -- conditions and its opacity when hidden do nothing then, and are greyed out.
+  local function TrackerFadeUsable() return not (fadeKey == "cooldowns" and ns.db.hideCooldownTracker) end
+  local trackerButton
   for i, part in ipairs(fadeParts) do
     local key = part[2]
     partNames[key] = T(part[1])
@@ -593,7 +609,14 @@ local function BuildVisibility(page)
       ns.RefreshOptions()
     end)
     refreshers[#refreshers + 1] = function() button:SetEnabled(key ~= fadeKey) end
+    if key == "cooldowns" then trackerButton = button end
   end
+  -- why they are greyed out: in the free place of the parts' second row, after the tracker's button
+  local trackerNote = Text(page, "Трекер скрыт галочкой на вкладке «Подсветка»", "GameFontHighlightSmall")
+  trackerNote:SetPoint("LEFT", trackerButton, "RIGHT", 8, 0)
+  trackerNote:SetPoint("RIGHT", page, "RIGHT")
+  trackerNote:SetJustifyH("LEFT")
+  refreshers[#refreshers + 1] = function() trackerNote:SetShown(not TrackerFadeUsable()) end
   local title = Text(page, "Показывать при любом из выбранных условий", "GameFontNormal")
   title:SetPoint("TOPLEFT", 0, -76)
   for i, condition in ipairs(fadeConditions) do
@@ -603,13 +626,13 @@ local function BuildVisibility(page)
     Check(page, x, y, condition[1], function() return ns.db.fadeCfg[fadeKey][key] end, function(checked)
       ns.db.fadeCfg[fadeKey][key] = checked
       ns.UpdateFade()
-    end, function() return key ~= "messages" or fadeKey == "chat" end)
+    end, function() return key ~= "messages" or fadeKey == "chat" end, TrackerFadeUsable)
   end
   Slider(page, 0, -235, "Непрозрачность при скрытии", 0, 1, 0.05, "%.2f",
     function() return ns.db.fadeCfg[fadeKey].faded end, function(value)
       ns.db.fadeCfg[fadeKey].faded = value
       ns.UpdateFade()
-    end)
+    end, TrackerFadeUsable)
   Slider(page, 266, -235, "Задержка скрытия (сек.)", 0, 60, 1, "%.0f",
     function() return ns.db.fadeCfg[fadeKey].delay end, function(value)
       ns.db.fadeCfg[fadeKey].delay = value
@@ -670,8 +693,9 @@ local function CreateOptions()
   -- the scale on screen is kept down so the current tab fits the screen's height with a small margin; the saved
   -- size stays as the player chose it
   local function ApplyScale()
-    local height = panel:GetHeight()
-    local fit = height > 0 and UIParent:GetHeight() * 0.95 / height or Scale()
+    local height, screenHeight = panel:GetHeight(), UIParent:GetHeight()
+    if ns.AnySecret(height, screenHeight) then return end
+    local fit = height > 0 and screenHeight * 0.95 / height or Scale()
     panel:SetScale(math.min(Scale(), fit))
   end
   ApplyScale()
@@ -882,29 +906,36 @@ local function AddGameMenuButton()
       local b = _G[name]
       if b and b:IsShown() then above = b break end
     end
+    -- the sizes and places are read before anything moves: if one is secret, this layout of the menu stays the
+    -- game's (the button hides) and the next one tries again
     local w, h = shop:GetWidth(), shop:GetHeight()
-    if w and w > 0 then btn:SetSize(w, h or 35) end
-    btn:ClearAllPoints()
-    btn:SetPoint("TOP", above, "BOTTOM", 0, above == shop and -12 or -4)
-    btn:Show()
+    local menuHeight = gm:GetHeight()
+    if ns.AnySecret(w, h, menuHeight) then btn:Hide() return end
+    local moves = {}
     local shopIndex = shop.layoutIndex
     if shopIndex then
       for menuBtn in gm.buttonPool:EnumerateActive() do
         local idx = menuBtn.layoutIndex
         if idx and idx > shopIndex then
           local p, rel, rp, x, y = menuBtn:GetPoint(1)
-          if p then
-            menuBtn:ClearAllPoints()
-            menuBtn:SetPoint(p, rel, rp, x, (y or 0) - 40)
-          end
+          if ns.AnySecret(p, rel, rp, x, y) then btn:Hide() return end
+          if p then moves[menuBtn] = { p, rel, rp, x, (y or 0) - 40 } end
         end
       end
     end
+    if w and w > 0 then btn:SetSize(w, h or 35) end
+    btn:ClearAllPoints()
+    btn:SetPoint("TOP", above, "BOTTOM", 0, above == shop and -12 or -4)
+    btn:Show()
+    for menuBtn, point in pairs(moves) do
+      menuBtn:ClearAllPoints()
+      menuBtn:SetPoint(unpack(point, 1, 5))
+    end
     -- EllesmereUI sets the height again on every layout; without it, keep our own base
     if _G.EllesmereUI_GameMenuButton then
-      gm:SetHeight(gm:GetHeight() + 40)
+      gm:SetHeight(menuHeight + 40)
     else
-      baseHeight = baseHeight or gm:GetHeight()
+      baseHeight = baseHeight or menuHeight
       gm:SetHeight(baseHeight + 40)
     end
   end, function() btn:Hide() end))

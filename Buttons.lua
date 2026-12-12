@@ -290,7 +290,10 @@ local function ApplyFullRowsScale()
   if not fullFrame then return end
   local scale = 1
   if panelLayout ~= "single" then
-    local available = (UIParent:GetWidth() - 24) * UIParent:GetEffectiveScale() / cluster:GetEffectiveScale()
+    local screenWidth, screenScale = UIParent:GetWidth(), UIParent:GetEffectiveScale()
+    local clusterScale = cluster:GetEffectiveScale()
+    if ns.AnySecret(screenWidth, screenScale, clusterScale) then return end
+    local available = (screenWidth - 24) * screenScale / clusterScale
     scale = math.min(FULL_BUTTON_SCALE, available / FullRowsWidth())
   end
   if scale > 0 and fullFrame:GetScale() ~= scale then
@@ -2321,8 +2324,13 @@ function ns.InitNativeGamepadSkin()
   end)
 
   SkinNativeGamepadBar()
-  ns.On("PLAYER_ENTERING_WORLD", SkinNativeGamepadBar)
-  ns.On("PLAYER_REGEN_ENABLED", SkinNativeGamepadBar)
-  C_Timer.NewTicker(1, SkinNativeGamepadBar)
-  C_Timer.NewTicker(0.2, ns.UpdateGamepadResourceGlow)
+  -- on the game's gamepad bar, through ns.Guard (Core.lua): an error stops it instead of repeating (H29); the rule
+  -- glows on the game's buttons then go out
+  local skinHook = ns.Guard("gamepad bar look", SkinNativeGamepadBar)
+  ns.On("PLAYER_ENTERING_WORLD", skinHook)
+  ns.On("PLAYER_REGEN_ENABLED", skinHook)
+  C_Timer.NewTicker(1, skinHook)
+  C_Timer.NewTicker(0.2, ns.Guard("resource glow", ns.UpdateGamepadResourceGlow, function()
+    for _, lit in pairs(resourceGlows) do Glow.ShowNative(lit.button, lit.glow, false) end
+  end))
 end

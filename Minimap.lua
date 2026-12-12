@@ -131,10 +131,12 @@ function ns.RefreshMinimapLayout()
   if InCombatLockdown() or not holder then return end
   local mx, my = Minimap:GetCenter()
   local hx, hy = ns.root:GetCenter()
-  if not (mx and my and hx and hy) then return end
   local mapScale, hudScale = Minimap:GetEffectiveScale(), ns.root:GetEffectiveScale()
-  local outsideHUD = math.abs(mx * mapScale - hx * hudScale) > Minimap:GetWidth() * mapScale / 2
-    or math.abs(my * mapScale - hy * hudScale) > Minimap:GetHeight() * mapScale / 2
+  local mapWidth, mapHeight = Minimap:GetSize()
+  if ns.AnySecret(mx, my, hx, hy, mapScale, hudScale, mapWidth, mapHeight) then return end
+  if not (mx and my and hx and hy) then return end
+  local outsideHUD = math.abs(mx * mapScale - hx * hudScale) > mapWidth * mapScale / 2
+    or math.abs(my * mapScale - hy * hudScale) > mapHeight * mapScale / 2
   if ns.mapInCorner == outsideHUD then return end
   ns.mapInCorner = outsideHUD
   ns.ApplyUnitPlacement(true)
@@ -165,7 +167,7 @@ function ns.RegisterMinimapButtonDrag(button, key, defaultAngle)
 
   local function Place()
     local width, height = Minimap:GetSize()
-    if width <= 0 or height <= 0 then return end
+    if ns.AnySecret(width, height) or width <= 0 or height <= 0 then return end
     local angle = SavedAngle(width, height)
     local x, y = math.cos(angle), math.sin(angle)
     local distance = MapEdgeDistance(x, y, width, height) + button:GetWidth() / 2 + 4
@@ -183,9 +185,9 @@ function ns.RegisterMinimapButtonDrag(button, key, defaultAngle)
   button:SetScript("OnDragStart", function()
     button:SetScript("OnUpdate", function()
       local mapX, mapY = Minimap:GetCenter()
-      if not (mapX and mapY) then return end
-      local cursorX, cursorY = GetCursorPosition()
       local scale = Minimap:GetEffectiveScale()
+      if ns.AnySecret(mapX, mapY, scale) or not (mapX and mapY) then return end
+      local cursorX, cursorY = GetCursorPosition()
       local dx, dy = cursorX / scale - mapX, cursorY / scale - mapY
       if dx == 0 and dy == 0 then return end
       ns.db.mapButtonAngles[key] = math.atan2(dy, dx)
@@ -229,13 +231,16 @@ function ns.InitMinimap()
   end
   if ns.db.xpRing then CreateXPRing() end
   if ns.isRetail and ns.db.coords then CreateCoordinates() end
-  ns.On("PLAYER_ENTERING_WORLD", RefreshMap)
-  ns.On("PLAYER_REGEN_ENABLED", RefreshMap)
-  ns.On("UI_SCALE_CHANGED", function() C_Timer.After(0, RefreshMap) end)
-  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, RefreshMap) end)
+  -- events and timers through ns.Guard (Core.lua): an error stops the minimap look instead of repeating
+  local refreshHook = ns.Guard("minimap look", RefreshMap)
+  ns.On("PLAYER_ENTERING_WORLD", refreshHook)
+  ns.On("PLAYER_REGEN_ENABLED", refreshHook)
+  ns.On("UI_SCALE_CHANGED", function() C_Timer.After(0, refreshHook) end)
+  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, refreshHook) end)
   if not ns.isRetail then
+    local cycleHook = ns.Guard("minimap look", function() RaiseCycleArtwork(MinimapCluster) end)
     ns.On("DIEL_CYCLE_CHANGED", function()
-      C_Timer.After(0, function() RaiseCycleArtwork(MinimapCluster) end)
+      C_Timer.After(0, cycleHook)
     end)
   end
   RefreshMap()

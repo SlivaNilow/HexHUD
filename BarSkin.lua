@@ -36,7 +36,9 @@ local function SkinButton(b)
   if skinned[b] then return end
   local icon = b.icon or b.Icon
   if not icon then return end
-  local size = math.floor((b:GetHeight() or 0) + 0.5)
+  local height = b:GetHeight()
+  if ns.AnySecret(height) then return end -- a secret size: the button is skinned on a later pass
+  local size = math.floor((height or 0) + 0.5)
   if size < 10 then size = 36 end
 
   -- the game's square art: transparent (alpha only, the regions stay)

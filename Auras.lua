@@ -235,9 +235,11 @@ local function InitTargetInfo()
     -- the fade only sets alpha when it changes; the tooltip widget may reset it when it is filled and shown
     tip:SetAlpha(fadeAlpha)
     local right, width, screenRight = anchor:GetRight(), tip:GetWidth(), UIParent:GetRight()
-    if not (issecretvalue and (issecretvalue(right) or issecretvalue(width) or issecretvalue(screenRight)))
+    local anchorScale, tipScale, screenScale = anchor:GetEffectiveScale(), tip:GetEffectiveScale(),
+      UIParent:GetEffectiveScale()
+    if not ns.AnySecret(right, width, screenRight, anchorScale, tipScale, screenScale)
       and right and width and screenRight
-      and right * anchor:GetEffectiveScale() + (width + gap) * tip:GetEffectiveScale() > screenRight * UIParent:GetEffectiveScale() then
+      and right * anchorScale + (width + gap) * tipScale > screenRight * screenScale then
       tip:ClearAllPoints()
       tip:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, gap)
     end
@@ -359,13 +361,15 @@ local function InitBuffSkin()
     end
   end
   SkinAll()
-  ns.On("PLAYER_ENTERING_WORLD", SkinAll)
-  C_Timer.NewTicker(0.2, function()
+  -- on the game's buff frames five times a second: through ns.Guard (Core.lua), an error stops the look instead of
+  -- repeating (H29)
+  ns.On("PLAYER_ENTERING_WORLD", ns.Guard("player buff art", SkinAll))
+  C_Timer.NewTicker(0.2, ns.Guard("player buff art", function()
     SkinAll()
     for btn, s in pairs(skinned) do
       if btn:IsVisible() then SyncBorder(btn, s) end
     end
-  end)
+  end))
 end
 
 function ns.InitAuras()

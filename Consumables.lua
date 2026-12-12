@@ -187,6 +187,7 @@ local function PlaceConsumables()
   end
 end
 
+-- The fourth value is true when a button's place or scale is secret: then nothing is placed this time.
 local function ConsumableButtonBounds(bar)
   local buttons = bar.actionButtons or {}
   local count = math.min(bar.numButtonsShowable or #buttons, #buttons)
@@ -195,8 +196,9 @@ local function ConsumableButtonBounds(bar)
     local button = buttons[i]
     if button:IsShown() then
       local x, y, width, height = button:GetRect()
+      local scale = button:GetEffectiveScale()
+      if ns.AnySecret(x, y, width, height, scale) then return nil, nil, nil, true end
       if x and y then
-        local scale = button:GetEffectiveScale()
         left = math.min(left or math.huge, x * scale)
         right = math.max(right or -math.huge, (x + width) * scale)
         bottom = math.min(bottom or math.huge, y * scale)
@@ -228,20 +230,23 @@ function ns.RefreshConsumablePlacement()
   end
   placementButton:Enable()
   placementButton:SetAlpha(1)
-  local barScale = bar:GetEffectiveScale()
-  placementButton:SetScale(barScale / UIParent:GetEffectiveScale())
+  -- the bar's place and scale are read before the button moves: if one is secret, it stays where it was until the
+  -- next refresh
+  local barScale, uiScale, uiWidth = bar:GetEffectiveScale(), UIParent:GetEffectiveScale(), UIParent:GetWidth()
+  local barX, barY = bar:GetCenter()
+  local left, right, centerY, secret = ConsumableButtonBounds(bar)
+  if secret or ns.AnySecret(barScale, uiScale, uiWidth, barX, barY) then return end
+  placementButton:SetScale(barScale / uiScale)
   placementButton:SetFrameStrata(bar:GetFrameStrata())
   placementButton:SetFrameLevel(bar:GetFrameLevel() + 10)
   placementButton:ClearAllPoints()
-  local barX, barY = bar:GetCenter()
-  local left, right, centerY = ConsumableButtonBounds(bar)
   if not (barX and barY and left) then
     placementButton:SetPoint("LEFT", bar, "RIGHT", 6, 0)
     return
   end
   local scale = placementButton:GetEffectiveScale()
   local y = (centerY - barY * barScale) / scale
-  if right + (placementButton:GetWidth() + 6) * scale > UIParent:GetWidth() * UIParent:GetEffectiveScale() then
+  if right + (placementButton:GetWidth() + 6) * scale > uiWidth * uiScale then
     placementButton:SetPoint("RIGHT", bar, "CENTER", (left - barX * barScale) / scale - 6, y)
   else
     placementButton:SetPoint("LEFT", bar, "CENTER", (right - barX * barScale) / scale + 6, y)
@@ -271,13 +276,15 @@ local function InitPlacement()
   placementButton:SetScript("OnLeave", function()
     if not GameTooltip:IsForbidden() then GameTooltip:Hide() end
   end)
+  -- the events and the timer read the game's bar and hook it: the same guard as those hooks (ns.Guard, Core.lua)
+  local refreshHook = ns.Guard("consumable button", ns.RefreshConsumablePlacement)
   for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
     "UI_SCALE_CHANGED", "GAME_PAD_ACTIVE_CHANGED", "CVAR_UPDATE" }) do
-    ns.On(event, ns.RefreshConsumablePlacement)
+    ns.On(event, refreshHook)
   end
-  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, ns.RefreshConsumablePlacement) end)
+  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, refreshHook) end)
   ns.On("ADDON_LOADED", function(_, addon)
-    if addon == "EllesmereUIActionBars" then ns.RefreshConsumablePlacement() end
+    if addon == "EllesmereUIActionBars" then refreshHook() end
   end)
   ns.RefreshConsumablePlacement()
 end

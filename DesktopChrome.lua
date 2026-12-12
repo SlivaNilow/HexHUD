@@ -211,7 +211,9 @@ local function StyleControl(button, bag)
     RestoreArt(style.hidden)
     return
   end
-  local size = math.min(button:GetWidth(), button:GetHeight())
+  local width, height = button:GetWidth(), button:GetHeight()
+  if ns.AnySecret(width, height) then return end -- a secret size: the button keeps its last look this pass
+  local size = math.min(width, height)
   if size ~= style.size then
     style.size = size
     style.hex:SetSize(size, size)
@@ -451,8 +453,10 @@ function ns.InitDesktopChrome()
     ns.RefreshDesktopChrome()
     ns.RefreshCooldownSkin()
   end
-  ns.On("PLAYER_REGEN_ENABLED", Apply)
-  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, Apply) end)
-  C_Timer.NewTicker(1, Apply)
+  -- once a second and on events, through ns.Guard (Core.lua): an error stops the look instead of repeating
+  local applyHook = ns.Guard("desktop chrome look", Apply)
+  ns.On("PLAYER_REGEN_ENABLED", applyHook)
+  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, applyHook) end)
+  C_Timer.NewTicker(1, applyHook)
   Apply()
 end

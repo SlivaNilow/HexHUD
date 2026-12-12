@@ -829,7 +829,11 @@ function ns.InitActionAuras()
     if ns.db.auraAutoReport then PrintDebuffTrace(trace, true) end
     trace = nil
   end)
-  C_Timer.NewTicker(0.2, Update)
+  -- five times a second, with outline frames on the game's action buttons: through ns.Guard (Core.lua) an error
+  -- stops it instead of repeating (H29), and the outlines go
+  C_Timer.NewTicker(0.2, ns.Guard("action aura outlines", Update, function()
+    for _, art in pairs(aurasOnButton) do art:Hide() end
+  end))
   Update()
 end
 

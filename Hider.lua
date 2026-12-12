@@ -146,13 +146,24 @@ function ns.ApplyHider()
   ApplyMouse(mouse)
 end
 
+-- Every frame, and on events and timers below: through ns.Guard (Core.lua), an error stops it instead of repeating
+-- (H29). Then the XP bars get their alpha back; the mouse stays as it is until /reload.
+local HIDER_GUARD = "frame hiding"
+local function ShowHiddenFrames()
+  wipe(active)
+  for f in pairs(touched) do
+    if not Forbidden(f) then f:SetAlpha(1) end
+  end
+end
+local ApplyHiderHook = ns.Guard(HIDER_GUARD, ns.ApplyHider, ShowHiddenFrames)
+
 local enforcer = CreateFrame("Frame")
-enforcer:SetScript("OnUpdate", function()
+enforcer:SetScript("OnUpdate", ns.Guard(HIDER_GUARD, function()
   for i = 1, #active do
     local f = active[i]
     if f:GetAlpha() > 0.001 then f:SetAlpha(0) end
   end
-end)
+end))
 
 -- ---------- chat and quest list: shown on conditions ----------
 -- The game's chat windows and quest list fade with the "chat" and "quests" settings (Core.lua): hidden,
@@ -248,14 +259,17 @@ end
 
 local function InitChatAndQuests()
   RegisterChatAndQuests()
-  C_Timer.After(0, RegisterChatAndQuests)
-  ns.On("PLAYER_ENTERING_WORLD", RegisterChatAndQuests)
+  -- the events and timers below go through ns.Guard (Core.lua): an error stops them instead of repeating
+  local registerHook = ns.Guard("chat and quest fade", RegisterChatAndQuests)
+  local chatBgHook = ns.Guard("chat background", ns.ApplyChatBg)
+  C_Timer.After(0, registerHook)
+  ns.On("PLAYER_ENTERING_WORLD", registerHook)
   ns.On("ADDON_LOADED", function(_, name)
     if name == "EllesmereUIChat" or name == "EllesmereUIQuestTracker" or name == "Blizzard_ObjectiveTracker" then
-      C_Timer.After(0, RegisterChatAndQuests)
+      C_Timer.After(0, registerHook)
     end
   end)
-  C_Timer.After(5, RegisterChatAndQuests)
+  C_Timer.After(5, registerHook)
   ns.FadeForce("chat", function()
     for i = 1, NUM_CHAT_WINDOWS or 10 do
       local box = _G["ChatFrame" .. i .. "EditBox"]
@@ -271,8 +285,8 @@ local function InitChatAndQuests()
     end)
   end
   ns.ApplyChatBg()
-  ns.On("PLAYER_ENTERING_WORLD", ns.ApplyChatBg)
-  C_Timer.After(3, ns.ApplyChatBg)
+  ns.On("PLAYER_ENTERING_WORLD", chatBgHook)
+  C_Timer.After(3, chatBgHook)
 end
 
 local nativeFadeFrames = {}
@@ -360,10 +374,10 @@ end
 function ns.InitHider()
   ns.ApplyHider()
   -- some of these frames are created later (load-on-demand UI, connecting a controller)
-  ns.On("PLAYER_ENTERING_WORLD", ns.ApplyHider)
-  C_Timer.After(3, ns.ApplyHider)
+  ns.On("PLAYER_ENTERING_WORLD", ApplyHiderHook)
+  C_Timer.After(3, ApplyHiderHook)
   ns.On("PLAYER_REGEN_ENABLED", function()
-    if mousePending then ns.ApplyHider() end
+    if mousePending then ApplyHiderHook() end
   end)
   InitChatAndQuests()
   ns.FadeForce("actionbars", ns.IsLayoutEditing)
@@ -373,17 +387,20 @@ function ns.InitHider()
   -- the hidden tracker's icons get their mouse back in Edit Mode and lose it again after
   if EventRegistry and EventRegistry.RegisterCallback then
     local function OnEditModeChanged()
-      C_Timer.After(0, function() if TrackerHidden() then ns.ApplyHider() end end)
+      C_Timer.After(0, function() if TrackerHidden() then ApplyHiderHook() end end)
     end
     EventRegistry:RegisterCallback("EditMode.Enter", OnEditModeChanged, enforcer)
     EventRegistry:RegisterCallback("EditMode.Exit", OnEditModeChanged, enforcer)
   end
   RegisterActionBars()
   RegisterAuraDisplays()
-  ns.On("PLAYER_ENTERING_WORLD", RegisterActionBars)
-  ns.On("PLAYER_ENTERING_WORLD", RegisterAuraDisplays)
+  -- later registrations through ns.Guard (Core.lua): they set the fade's alpha on the game's frames and hook them
+  local actionBarsHook = ns.Guard("action bar fade", RegisterActionBars)
+  local aurasHook = ns.Guard("buff and cooldown fade", RegisterAuraDisplays)
+  ns.On("PLAYER_ENTERING_WORLD", actionBarsHook)
+  ns.On("PLAYER_ENTERING_WORLD", aurasHook)
   ns.On("ADDON_LOADED", function(_, name)
-    if name == "Blizzard_GamepadActionBars" or name == "Blizzard_ActionBar" then RegisterActionBars() end
-    if name == "Blizzard_CooldownViewer" then RegisterAuraDisplays() end
+    if name == "Blizzard_GamepadActionBars" or name == "Blizzard_ActionBar" then actionBarsHook() end
+    if name == "Blizzard_CooldownViewer" then aurasHook() end
   end)
 end

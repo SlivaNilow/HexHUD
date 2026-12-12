@@ -144,10 +144,12 @@ local function CreateBlock(unit, side, native)
   local function FitArtwork()
     if InCombatLockdown() then return end
     local w, h = native:GetSize()
+    if ns.AnySecret(w, h) then return end
     if w > 0 and h > 0 then f:SetScale(math.min(w / width, h / height)) end
   end
-  native:HookScript("OnSizeChanged", ns.Guard("unit frame size", FitArtwork))
-  ns.On("PLAYER_REGEN_ENABLED", FitArtwork)
+  local fitHook = ns.Guard("unit frame size", FitArtwork)
+  native:HookScript("OnSizeChanged", fitHook)
+  ns.On("PLAYER_REGEN_ENABLED", fitHook)
   FitArtwork()
 
   blocks[unit] = f
@@ -378,13 +380,16 @@ local function StyleCompactUnit(native, unit, artwork)
   local function FitArtwork()
     if InCombatLockdown() then return end
     local w, h = native:GetSize()
+    local nativeScale, parentScale = native:GetEffectiveScale(), f:GetParent():GetEffectiveScale()
+    if ns.AnySecret(w, h, nativeScale, parentScale) then return end
     if w > 0 and h > 0 then
-      local relativeScale = native:GetEffectiveScale() / f:GetParent():GetEffectiveScale()
+      local relativeScale = nativeScale / parentScale
       f:SetScale(math.min(1, w / width, h / height) * relativeScale)
     end
   end
-  native:HookScript("OnSizeChanged", ns.Guard("unit frame size", FitArtwork))
-  ns.On("PLAYER_REGEN_ENABLED", FitArtwork)
+  local fitHook = ns.Guard("unit frame size", FitArtwork)
+  native:HookScript("OnSizeChanged", fitHook)
+  ns.On("PLAYER_REGEN_ENABLED", fitHook)
   FitArtwork()
 
   local hp = CreateStatusBar(f, 92, 14, f.side, "hp")
@@ -439,7 +444,9 @@ local function StyleCompactUnit(native, unit, artwork)
   f.stockPower:HookScript("OnValueChanged", ns.Guard("unit frame power", function()
     if UnitExists(f.unit) then UpdatePower(f) end
   end))
-  native:HookScript("OnShow", ns.Guard("small unit frame look", Refresh))
+  -- the hook, the events and the preview below make the game's portrait art transparent: one guard for them all
+  local refreshHook = ns.Guard("small unit frame look", Refresh)
+  native:HookScript("OnShow", refreshHook)
   local events = CreateFrame("Frame")
   if pet then
     events:RegisterUnitEvent("UNIT_PET", "player")
@@ -452,13 +459,15 @@ local function StyleCompactUnit(native, unit, artwork)
       events:RegisterUnitEvent("UNIT_TARGET", "target")
       events:RegisterEvent("PLAYER_TARGET_CHANGED")
     end
-    ns.On("PLAYER_REGEN_ENABLED", function() HideNativeCompactPortrait(native, artwork) end)
+    ns.On("PLAYER_REGEN_ENABLED", ns.Guard("small unit frame look", function()
+      HideNativeCompactPortrait(native, artwork)
+    end))
   end
   for _, event in ipairs({ "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED", "UNIT_FACTION", "UNIT_NAME_UPDATE", "UNIT_DISPLAYPOWER" }) do
     pcall(events.RegisterUnitEvent, events, event, unit)
   end
-  events:SetScript("OnEvent", Refresh)
-  ns.On("PLAYER_ENTERING_WORLD", Refresh)
+  events:SetScript("OnEvent", refreshHook)
+  ns.On("PLAYER_ENTERING_WORLD", refreshHook)
 
   if selfPreview then
     local preview = false
@@ -475,19 +484,20 @@ local function StyleCompactUnit(native, unit, artwork)
       f.unit, f.stockHealth, f.stockPower = unit, health, mana
       if show then f.unit, f.stockHealth, f.stockPower = "player", nil, nil end
       UpdateVisibility()
-      Refresh()
+      refreshHook()
     end
     local visibilityHook = ns.Guard("target of target preview", UpdateVisibility)
     native:HookScript("OnShow", visibilityHook)
     native:HookScript("OnHide", visibilityHook)
-    EventRegistry:RegisterCallback("EditMode.Enter", UpdateSelfPreview, f)
-    EventRegistry:RegisterCallback("EditMode.Exit", UpdateSelfPreview, f)
-    ns.On("PLAYER_TARGET_CHANGED", UpdateSelfPreview)
-    ns.On("PLAYER_REGEN_DISABLED", UpdateSelfPreview)
-    ns.On("PLAYER_REGEN_ENABLED", UpdateSelfPreview)
-    ns.On("CVAR_UPDATE", function(_, name)
+    local previewHook = ns.Guard("target of target preview", UpdateSelfPreview)
+    EventRegistry:RegisterCallback("EditMode.Enter", previewHook, f)
+    EventRegistry:RegisterCallback("EditMode.Exit", previewHook, f)
+    ns.On("PLAYER_TARGET_CHANGED", previewHook)
+    ns.On("PLAYER_REGEN_DISABLED", previewHook)
+    ns.On("PLAYER_REGEN_ENABLED", previewHook)
+    ns.On("CVAR_UPDATE", ns.Guard("target of target preview", function(_, name)
       if name == TARGET_OF_TARGET_CVAR then UpdateSelfPreview() end
-    end)
+    end))
     UpdateVisibility()
     UpdateSelfPreview()
   end
@@ -707,10 +717,20 @@ local function SetupNameplates()
     end
   end
 
+  local function RestoreAll()
+    for plate in pairs(narrowed) do Restore(plate) end
+    for plate in pairs(hidden) do Restore(plate) end
+  end
+
+  -- The events and the timer go through ns.Guard (Core.lua). If they stop on an error, every plate HexHUD changed
+  -- is put back; a protected one in combat keeps its width until the game lays it out again.
+  local GUARD = "pet nameplates"
+  local applyLater = ns.Guard(GUARD, Apply, RestoreAll)
+
   local function OnAdded(unit)
     Apply(unit)
     -- the game lays the plate out on the same event; make sure HexHUD's change comes after it
-    C_Timer.After(0, function() Apply(unit) end)
+    C_Timer.After(0, function() applyLater(unit) end)
   end
 
   local function OnRemoved(unit)
@@ -720,8 +740,7 @@ local function SetupNameplates()
 
   -- every plate on screen again (after a setting changed)
   function ns.RefreshNameplates()
-    for plate in pairs(narrowed) do Restore(plate) end
-    for plate in pairs(hidden) do Restore(plate) end
+    RestoreAll()
     local ok, plates = pcall(C_NamePlate.GetNamePlates)
     if not ok or type(plates) ~= "table" then return end
     for _, plate in pairs(plates) do
@@ -730,14 +749,14 @@ local function SetupNameplates()
     end
   end
 
-  ns.On("NAME_PLATE_UNIT_ADDED", function(_, unit) OnAdded(unit) end)
-  ns.On("NAME_PLATE_UNIT_REMOVED", function(_, unit) OnRemoved(unit) end)
-  ns.On("UNIT_PET", function(_, owner) if owner == "player" then ns.RefreshNameplates() end end)
-  ns.On("PLAYER_REGEN_ENABLED", function()
+  ns.On("NAME_PLATE_UNIT_ADDED", ns.Guard(GUARD, function(_, unit) OnAdded(unit) end))
+  ns.On("NAME_PLATE_UNIT_REMOVED", ns.Guard(GUARD, function(_, unit) OnRemoved(unit) end))
+  ns.On("UNIT_PET", ns.Guard(GUARD, function(_, owner) if owner == "player" then ns.RefreshNameplates() end end))
+  ns.On("PLAYER_REGEN_ENABLED", ns.Guard(GUARD, function()
     if not retry then return end
     retry = nil
     ns.RefreshNameplates()
-  end)
+  end))
   ns.RefreshNameplates()
 end
 
@@ -802,8 +821,10 @@ function ns.InitUnits()
       rim:SetVertexColor(r, g, b)
     end
   end
-  -- on a timer five times a second: an error here would repeat like one in a hook (H29)
-  C_Timer.NewTicker(0.2, ns.Guard("unit frame art", ReplaceArtwork))
+  -- on a timer five times a second: an error here would repeat like one in a hook (H29); the events below use the
+  -- same guard
+  local replaceHook = ns.Guard("unit frame art", ReplaceArtwork)
+  C_Timer.NewTicker(0.2, replaceHook)
 
   local function onUnit(handler)
     return function(unit)
@@ -839,19 +860,19 @@ function ns.InitUnits()
   ns.On("PLAYER_TARGET_CHANGED", function()
     RefreshUnit("target")
     UpdateIndicators(target)
-    ReplaceArtwork()
+    replaceHook()
   end)
   ns.On("PLAYER_FOCUS_CHANGED", function()
     RefreshUnit("focus")
     UpdateIndicators(focus)
-    ReplaceArtwork()
+    replaceHook()
   end)
   ns.On("PLAYER_ENTERING_WORLD", function()
     RefreshUnit("player")
     RefreshUnit("target")
     RefreshUnit("focus")
     Indicators()
-    ReplaceArtwork()
+    replaceHook()
   end)
   for _, e in ipairs({ "RAID_TARGET_UPDATE", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PLAYER_UPDATE_RESTING",
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
