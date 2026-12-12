@@ -50,9 +50,10 @@ local function StyleCastBar(bar, target, boss)
     local color = bar.channeling and CHANNEL_COLOR or CAST_COLOR
     if target then
       color = TARGET_COLOR
-      -- The shield follows the cast's interrupt status, which the game keeps secret from addons in combat. A test
-      -- on it is an error on every cast event; a burst of them opens the game's "too many errors" popup, and its
-      -- gamepad handling, run from this tainted path, was blocked (H29). The game picks the color from it instead.
+      -- The shield follows the cast's interrupt status, which the game keeps secret from addons, in combat or not
+      -- (a city NPC's cast did it too). A test on it is an error on every cast event; a burst of them opens the
+      -- game's "too many errors" popup, and its gamepad handling, run from this tainted path, was blocked (H29).
+      -- The game picks the color from it instead.
       local locked = bar.BorderShield and bar.BorderShield:IsShown()
       if issecretvalue and issecretvalue(locked) then
         if border.SetVertexColorFromBoolean then
