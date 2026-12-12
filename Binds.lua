@@ -128,11 +128,13 @@ local function PlaceOn(b)
   local set, layer = TABS[currentTab].set, b.row.layer
   local slot, allocated = ns.EngineSlotForSpell(set, layer, b.index)
   if not slot then return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3) end
+  ns.EngineOwnSlotChanging(slot)
   if not pcall(PlaceAction, slot) or not HasAction(slot) then
     if allocated then ns.EngineReleaseSlot(set, layer, b.index, slot) end
     return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3)
   end
   ClearCursor()
+  ns.EngineOwnSlotChanged(slot)
   ns.EngineSetSpecial(set, layer, b.index, nil)
   ns.EngineChanged()
   Say(T("Назначена кнопка %s (%s)."):format(b.key, T(b.row.title)))
@@ -333,9 +335,11 @@ local function UpgradeRanks()
     if ActionSpell(upgrade.slot) == upgrade.original then
       local picked = pcall(upgrade.spell.pickup)
       if picked and GetCursorInfo() == "spell" then
+        ns.EngineOwnSlotChanging(upgrade.slot)
         pcall(PlaceAction, upgrade.slot)
       end
       ClearCursor()
+      ns.EngineOwnSlotChanged(upgrade.slot)
       if ActionSpell(upgrade.slot) == upgrade.spell.spellID then updated = updated + 1 end
     end
   end
@@ -510,11 +514,15 @@ local function WriteSlot(slot, action)
   if InCombatLockdown() then return false end
   -- PickupAction removes a binding, so filled source slots are recreated from their original action.
   if action then
-    if PickUpCopy(action) then pcall(PlaceAction, slot) end
+    if PickUpCopy(action) then
+      ns.EngineOwnSlotChanging(slot)
+      pcall(PlaceAction, slot)
+    end
   else
     pcall(PickupAction, slot)
   end
   ClearCursor()
+  ns.EngineOwnSlotChanged(slot)
   return SameAction(ReadSlot(slot), action)
 end
 

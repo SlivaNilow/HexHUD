@@ -10,8 +10,14 @@ local SPECIAL_KEYS = { "interact", "menu", "cancel", "jump" }
 local SPECIAL_FACE = { interact = 5, menu = 6, cancel = 7, jump = 8 }
 local SPECIAL_LABEL = { interact = "Взаимод.", menu = "Меню цели", cancel = "Отмена", jump = "Прыжок" }
 local BASE_DEFAULT = { [5] = "interact", [6] = "menu", [7] = "cancel", [8] = "jump" }
-local POOL_FIRST, POOL_LAST = 145, 168
+-- The keyboard "bar 8" (MultiBar7, page 15): one slot for each of the 4 base keys in the 3 sets (owner's
+-- decision). The pool used to be bars 6 and 7 (145-168); HexHUD's actions there are moved once.
+local POOL_FIRST, POOL_LAST = 169, 180
+local OLD_FIRST, OLD_LAST = 145, 168
 local HAS_ACTION = _G.HasAction or (C_ActionBar and C_ActionBar.HasAction)
+local GET_ACTION_INFO = _G.GetActionInfo or (C_ActionBar and C_ActionBar.GetActionInfo)
+local PICKUP_ACTION = _G.PickupAction or (C_ActionBar and C_ActionBar.PickupAction)
+local PLACE_ACTION = _G.PlaceAction or (C_ActionBar and C_ActionBar.PutActionInSlot)
 
 ns.ENGINE_KEYS = KEYS
 ns.ENGINE_SPECIAL_KEYS, ns.ENGINE_SPECIAL_FACE, ns.ENGINE_SPECIAL_LABEL = SPECIAL_KEYS, SPECIAL_FACE, SPECIAL_LABEL
@@ -66,6 +72,83 @@ local function Panel(set, layer)
   return set .. "-" .. layer
 end
 
+-- An entry of db.engine.own is { slot = n, kind = k, id = i }: the pool slot and what HexHUD put there
+-- (GetActionInfo). Entries saved before the contents were remembered are the bare slot number.
+local function OwnSlot(entry)
+  if type(entry) == "table" then return tonumber(entry.slot) end
+  return tonumber(entry)
+end
+
+local function InPool(slot, first, last)
+  return slot ~= nil and slot >= first and slot <= last
+end
+
+-- What a slot holds; nil when it is empty or cannot be read now.
+local function ReadAction(slot)
+  if not GET_ACTION_INFO then return end
+  local kind, id = GET_ACTION_INFO(slot)
+  if issecretvalue and (issecretvalue(kind) or issecretvalue(id)) then return end
+  return kind, id
+end
+
+-- The slot of an own entry, if it still holds what HexHUD put there. Something else there means the player
+-- used the slot: the entry goes and the slot is left alone. An empty slot holds nothing of the player's. An
+-- entry with no remembered contents (saved by an older HexHUD, or just being filled) takes what the slot holds
+-- now. A macro is compared by kind only: its id follows the spell the macro casts right now.
+local function OwnPoolSlot(panel, index)
+  local entry = panel[index]
+  local slot = OwnSlot(entry)
+  if not (InPool(slot, POOL_FIRST, POOL_LAST) or InPool(slot, OLD_FIRST, OLD_LAST)) then return end
+  local kind, id = ReadAction(slot)
+  if not kind then return slot end
+  if type(entry) ~= "table" or entry.kind == nil then
+    panel[index] = { slot = slot, kind = kind, id = id }
+  elseif kind ~= entry.kind or (kind ~= "macro" and id ~= entry.id) then
+    panel[index] = nil
+    return
+  end
+  return slot
+end
+
+local function FreePoolSlot(own)
+  local used = {}
+  for _, panel in pairs(own) do
+    if type(panel) == "table" then
+      for _, entry in pairs(panel) do
+        local slot = OwnSlot(entry)
+        if slot then used[slot] = true end
+      end
+    end
+  end
+  for candidate = POOL_FIRST, POOL_LAST do
+    if not used[candidate] and not HAS_ACTION(candidate) then return candidate end
+  end
+end
+
+local function SetOwnContent(slot, kind, id)
+  local own = Setting("own")
+  if not own then return end
+  for _, panel in pairs(own) do
+    if type(panel) == "table" then
+      for index, entry in pairs(panel) do
+        if OwnSlot(entry) == slot then panel[index] = { slot = slot, kind = kind, id = id } end
+      end
+    end
+  end
+end
+
+-- HexHUD puts another action into slot. Before PlaceAction the own entry that uses the slot forgets what it
+-- held (PlaceAction's ACTIONBAR_SLOT_CHANGED can reach GamepadPageSlot before it returns); after it, the entry
+-- remembers what the slot holds now.
+function ns.EngineOwnSlotChanging(slot)
+  SetOwnContent(slot)
+end
+
+function ns.EngineOwnSlotChanged(slot)
+  local kind, id = ReadAction(slot)
+  if kind then SetOwnContent(slot, kind, id) end
+end
+
 -- The ordinary slots are stored on the game's three pages. The four reserved
 -- base keys use separate slots only if the player assigns a spell there.
 function ns.GamepadPageSlot(set, layer, index)
@@ -75,8 +158,7 @@ function ns.GamepadPageSlot(set, layer, index)
   if layer == "base" and BASE_DEFAULT[index] then
     local own = Setting("own")
     local map = own and own[Panel(set, layer)]
-    local slot = type(map) == "table" and tonumber(map[index])
-    if slot and slot >= POOL_FIRST and slot <= POOL_LAST then return slot end
+    if type(map) == "table" then return OwnPoolSlot(map, index) end
     return
   end
 
@@ -103,31 +185,70 @@ function ns.EngineSlotForSpell(set, layer, index)
   local slot = ns.GamepadPageSlot(set, layer, index)
   if slot or layer ~= "base" or not BASE_DEFAULT[index] or not HAS_ACTION or InCombatLockdown() then return slot end
   local own = Setting("own", true)
-  local used = {}
-  for _, panel in pairs(own) do
-    if type(panel) == "table" then
-      for _, value in pairs(panel) do
-        local existing = tonumber(value)
-        if existing then used[existing] = true end
-      end
-    end
-  end
-  for candidate = POOL_FIRST, POOL_LAST do
-    if not used[candidate] and not HAS_ACTION(candidate) then
-      local key = Panel(set, layer)
-      own[key] = type(own[key]) == "table" and own[key] or {}
-      own[key][index] = candidate
-      return candidate, true
-    end
+  local candidate = FreePoolSlot(own)
+  if candidate then
+    local key = Panel(set, layer)
+    own[key] = type(own[key]) == "table" and own[key] or {}
+    own[key][index] = { slot = candidate }
+    return candidate, true
   end
 end
 
 function ns.EngineReleaseSlot(set, layer, index, slot)
   local own = Setting("own")
   local panel = own and own[Panel(set, layer)]
-  if type(panel) == "table" and panel[index] == slot and HAS_ACTION and not HAS_ACTION(slot) then
+  if type(panel) == "table" and OwnSlot(panel[index]) == slot and HAS_ACTION and not HAS_ACTION(slot) then
     panel[index] = nil
   end
+end
+
+-- Moves HexHUD's actions from the old pool to bar 8, once: out of combat and with an empty cursor (Pickup and
+-- Place go through it). Only own entries are moved. An entry with no free slot left on bar 8 stays where it is.
+-- An empty old slot (it may only look empty while the action bars load) and a move that did not take are tried
+-- again after the next loading screen.
+local poolMovePending
+local function MoveOldPool()
+  if not poolMovePending or InCombatLockdown() then return end
+  local engine = ns.db.engine
+  if type(engine) ~= "table" or engine.poolMoved then
+    poolMovePending = nil
+    return
+  end
+  if GetCursorInfo() ~= nil or not (HAS_ACTION and PICKUP_ACTION and PLACE_ACTION) then return end
+  poolMovePending = nil
+  local waiting
+  local own = Setting("own")
+  if own then
+    for _, panel in pairs(own) do
+      if type(panel) == "table" then
+        for index in pairs(panel) do
+          local old = OwnPoolSlot(panel, index)
+          if InPool(old, OLD_FIRST, OLD_LAST) then
+            if not HAS_ACTION(old) then
+              waiting = true
+            else
+              local new = FreePoolSlot(own)
+              if new then
+                pcall(PICKUP_ACTION, old)
+                pcall(PLACE_ACTION, new)
+                -- bar 8 did not take it: back where it was
+                if not HAS_ACTION(new) and GetCursorInfo() ~= nil then pcall(PLACE_ACTION, old) end
+                ClearCursor()
+                if HAS_ACTION(new) then
+                  local kind, id = ReadAction(new)
+                  panel[index] = { slot = new, kind = kind, id = id }
+                else
+                  waiting = true
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  if not waiting then engine.poolMoved = true end
+  ns.EngineChanged()
 end
 
 function ns.EngineSetSpecial(set, layer, index, special)
@@ -146,6 +267,8 @@ local UPDATE = [[
     local bar = self:GetFrameRef("gamebar" .. i)
     if bar and bar:IsShown() then gameBar = true end
   end
+  local radial = self:GetFrameRef("radial")
+  if radial and radial:IsVisible() then gameBar = true end
   self:ClearBindings()
   if not self:GetAttribute("enabled") or self:GetAttribute("yield") or mode == "game" or gameBar then
     if self:GetAttribute("triggers-bound") then
@@ -283,6 +406,18 @@ local function Create()
     end
   end
   header:SetAttribute("gamebar-count", count)
+  -- The Start radial menu takes the D-pad, B, the shoulders and the right stick, not A/X/Y, and Sync does not
+  -- run in combat: its own watcher gives all the keys back to the game while it is open. The watcher is
+  -- referenced instead of the radial: it is protected, so its handle can be read in combat.
+  local radial = _G.GamepadRadial
+  if radial then
+    local watcher = CreateFrame("Frame", nil, radial, "SecureHandlerShowHideTemplate")
+    watcher:SetSize(1, 1)
+    watcher:SetFrameRef("header", header)
+    watcher:SetAttribute("_onshow", REFRESH)
+    watcher:SetAttribute("_onhide", REFRESH)
+    header:SetFrameRef("radial", watcher)
+  end
   RegisterStateDriver(header, "mode", CONDITION)
   return true
 end
@@ -345,6 +480,7 @@ end
 
 local function Sync()
   if InCombatLockdown() then return end
+  MoveOldPool()
   if pending then return ns.ApplyEngine() end
   if not header or not header:GetAttribute("enabled") then return end
   local want = GameWantsInput()
@@ -359,6 +495,11 @@ function ns.InitEngine()
   if ns.isRetail then return end
   ns.ApplyEngine()
   C_Timer.NewTicker(0.1, Sync)
+  -- the action bars are loaded by now; in combat or with something on the cursor Sync tries again
+  ns.On("PLAYER_ENTERING_WORLD", function()
+    poolMovePending = true
+    MoveOldPool()
+  end)
   ns.On("PLAYER_ENTERING_WORLD", ns.ApplyEngine)
   ns.On("PLAYER_REGEN_ENABLED", Sync)
   ns.On("ACTIONBAR_SLOT_CHANGED", function()

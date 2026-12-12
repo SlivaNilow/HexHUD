@@ -1,9 +1,10 @@
 -- Select (PADBACK) opens and closes the world map. In the Gamepad UI the game's own gamepad bindings win over
 -- the key bindings from the settings, so a plain binding of Select to the map does nothing there. HexHUD sets a
 -- priority override binding instead: Select -> the game's own TOGGLEWORLDMAP command (run by the game, so it
--- also works in combat and taints nothing). Only while no other window is open: with a window open the binding
--- is dropped and Select switches windows as before. Bindings can only change out of combat, so in combat it
--- stays as it was when the fight began. A press opens, the next press closes (bindings cannot act on release).
+-- also works in combat and taints nothing). Only in the Gamepad UI (owner's decision) and only while no other
+-- window is open: with a window open the binding is dropped and Select switches windows as before. Bindings can
+-- only change out of combat, so in combat it stays as it was when the fight began. A press opens, the next press
+-- closes (bindings cannot act on release).
 -- /hexhud selectmap on|off.
 
 local _, ns = ...
@@ -12,6 +13,25 @@ local owner = CreateFrame("Frame", "HexHUDSelectMap", UIParent)
 local bound
 
 local PANELS = { "left", "center", "right", "doublewide", "fullscreen" }
+
+-- Windows the Gamepad UI tracks itself, as Blizzard asks it (RaidTargetDPAD.lua): bags, loot and popups are not
+-- UI panels there. The open map is one of those windows and puts its own bindings on the stack, so with the map
+-- open only the other windows count.
+local function GamepadWindowOpen(map)
+  local ok, open = pcall(function()
+    local frames = GamepadMode and GamepadMode.FrameControlsManager
+    local manager = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
+    local count = frames and frames.GetShownFrameCount and frames:GetShownFrameCount() or 0
+    if map and map:IsShown() then
+      local shown = frames and frames.shownFrames
+      if count > 0 and (type(shown) ~= "table" or tContains(shown, map)) then count = count - 1 end
+      return count > 0
+    end
+    if count > 0 then return true end
+    return manager and manager.IsOnlyCoreBindingSetActive and not manager:IsOnlyCoreBindingSetActive()
+  end)
+  return ok and open == true
+end
 
 -- another window open (the map itself does not count: Select closes it)
 local function OtherWindowOpen()
@@ -24,12 +44,12 @@ local function OtherWindowOpen()
     local f = _G[name]
     if f and f.IsShown and f:IsShown() then return true end
   end
-  return false
+  return GamepadWindowOpen(map)
 end
 
 local function Sync()
   if InCombatLockdown() then return end
-  local want = ns.db and ns.db.selectMap and not OtherWindowOpen() or false
+  local want = ns.db and ns.db.selectMap and ns.IsGamepadUIMode() == true and not OtherWindowOpen() or false
   if want == bound then return end
   bound = want
   if want then

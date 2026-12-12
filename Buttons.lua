@@ -312,7 +312,19 @@ function ns.ApplyGamepadScale()
     cluster:SetPoint("CENTER", main, "CENTER")
     panelAnchor = main
   end
-  if CustomPanelsEnabled() then return end
+  if CustomPanelsEnabled() then
+    -- HexHUD's panels follow this frame and its Edit Mode scale: give back the scale it had before HexHUD's
+    -- size was applied, unless the game has set another one since.
+    if scaleFrame then
+      local current = scaleFrame:GetScale()
+      if type(current) == "number" and not (issecretvalue and issecretvalue(current))
+        and math.abs(current - appliedScale) <= 0.001 and math.abs(current - nativeScale) > 0.001 then
+        scaleFrame:SetScale(nativeScale)
+      end
+      scaleFrame, nativeScale, appliedScale = nil, nil, nil
+    end
+    return
+  end
   local scale = main:GetScale()
   if type(scale) ~= "number" or (issecretvalue and issecretvalue(scale)) then return end
   if main ~= scaleFrame or not appliedScale or math.abs(scale - appliedScale) > 0.001 then
@@ -437,7 +449,17 @@ local function HasResourceGlow(slot)
   if kind ~= "spell" or not spell then return false end
   local rule = ns.db.resourceGlow[spell]
   if not rule then return false end
-  local current = rule.power == 4 and GetComboPoints and GetComboPoints() or UnitPower("player", rule.power)
+  local current
+  if rule.power == 4 then
+    -- combo points sit on the target (as Units.lua reads them)
+    if GetComboPoints then
+      current = GetComboPoints("player", "target")
+    else
+      current = UnitPower("player", Enum.PowerType.ComboPoints)
+    end
+  else
+    current = UnitPower("player", rule.power)
+  end
   return current >= rule.count
 end
 
@@ -457,17 +479,17 @@ function ns.UpdateGamepadResourceGlow()
     end
     if ok and glow then
       local texture = resourceGlows[button]
-      if not texture and not InCombatLockdown() then
+      -- A texture is a region, not a protected frame: it can be created and anchored in combat too,
+      -- when the resource is gathered.
+      if not texture then
         texture = ns.Tex(button, "OVERLAY", "hex_glow", 1, 1, 1, 0.82, 0.25, 0.9, "ADD")
         texture:ClearAllPoints()
         texture:SetPoint("TOPLEFT", button.SquareMask, "TOPLEFT", -6, 6)
         texture:SetPoint("BOTTOMRIGHT", button.SquareMask, "BOTTOMRIGHT", 6, -6)
         resourceGlows[button] = texture
       end
-      if texture then
-        texture:Show()
-        if not previous or previous.button ~= button then resourceGlows[info] = { button = button, texture = texture } end
-      end
+      texture:Show()
+      if not previous or previous.button ~= button then resourceGlows[info] = { button = button, texture = texture } end
     end
   end
 end
@@ -1656,6 +1678,14 @@ local function ControllerDown(i)
   return ok and not (issecretvalue and issecretvalue(down)) and down == true
 end
 
+-- UpdateAll draws only the cells on screen: hidden ones forget what they show and are redrawn when shown again.
+local function ForgetHexes(buttons)
+  for _, h in ipairs(buttons) do
+    h.what, h.key, h.bar = nil, nil, nil
+    h.eslot, h.sbtn, h.btn = nil, nil, nil
+  end
+end
+
 local function ShowFullRows(view, topBar, activeLayer)
   local set = view:match("^(%a+)%-")
   for layer, row in pairs(fullRows) do
@@ -1692,10 +1722,8 @@ local function Follow(elapsed)
     wait = 0
     ns.EnginePanelVisible, lastShown = true, true
     ns.SetLayersUnlocked(layersUnlocked)
-    for _, h in ipairs(hexes) do
-      h.what, h.key, h.bar = nil, nil, nil
-      h.eslot, h.sbtn, h.btn = nil, nil, nil
-    end
+    ForgetHexes(hexes)
+    for _, row in pairs(fullRows) do ForgetHexes(row) end
   end
   -- LB/RB and the class wheels give input back to the game. The honeycomb
   -- mirrors that active bar even if the secure engine still reports its old view.
@@ -1712,6 +1740,9 @@ local function Follow(elapsed)
     ns.EngineFullPanelVisible = full
     singleFrame:SetAlpha(full and 0 or 1)
     fullFrame:SetAlpha(full and 1 or 0)
+    if full then
+      for _, row in pairs(fullRows) do ForgetHexes(row) end
+    end
     RefreshPlacementHandles()
     lastBar = nil
   end
