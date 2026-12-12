@@ -393,7 +393,10 @@ local function CreateAuraArt(button, mask, outline)
   local art = CreateFrame("Frame", nil, button)
   art.outline = outline
   art:SetAllPoints(mask or button)
-  art:SetFrameLevel(button:GetFrameLevel() + 10)
+  -- a secret level of the game's button is not counted with (H29): the new frame keeps the level it was made with,
+  -- above the button (H51)
+  local level = button:GetFrameLevel()
+  if not ns.AnySecret(level) then art:SetFrameLevel(level + 10) end
   art:EnableMouse(false)
 
   -- Timed buffs and debuffs share this outline texture and progress widget.

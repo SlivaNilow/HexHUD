@@ -40,7 +40,7 @@ local function OtherWindowOpen()
     local ok, frame = pcall(GetUIPanel, area)
     if ok and frame and frame ~= map then return true end
   end
-  -- Sync reads these 10 times a second, with no guard: a secret shown state is not tested (H29) and counts as open,
+  -- Sync reads these 10 times a second (ns.Guard): a secret shown state is not tested (H29) and counts as open,
   -- so Select is left to the game, as with a window open (H50)
   for _, name in ipairs({ "GameMenuFrame", "SettingsPanel", "HexHUDOptions" }) do
     local f = _G[name]
@@ -61,9 +61,29 @@ local function Sync()
     ClearOverrideBindings(owner)
   end
 end
-ns.ApplySelectMap = Sync
+
+-- Sync's onStop (ns.Guard below): Select goes back to the game, as Sync gives it when a window opens. Bindings
+-- change only out of combat, as in Sync: a stop in combat waits for its end (H51)
+local releasePending
+local function ReleaseSelect()
+  if InCombatLockdown() then
+    releasePending = true
+    return
+  end
+  releasePending = nil
+  bound = false
+  ClearOverrideBindings(owner)
+end
+
+-- 10 times a second and from /hexhud selectmap, through ns.Guard (Core.lua): an error stops it instead of repeating
+-- (H29), and ReleaseSelect gives Select back to the game
+local syncHook = ns.Guard("select map key", Sync, ReleaseSelect)
+ns.ApplySelectMap = syncHook
 
 function ns.InitSelectMap()
-  Sync()
-  C_Timer.NewTicker(0.1, Sync)
+  ns.On("PLAYER_REGEN_ENABLED", function()
+    if releasePending then ReleaseSelect() end
+  end)
+  syncHook()
+  C_Timer.NewTicker(0.1, syncHook)
 end

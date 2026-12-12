@@ -144,7 +144,10 @@ end
 local function PlaceConsumables()
   if InCombatLockdown() then return end
   local bar = ConsumableBar()
-  if not bar or not bar:IsVisible() then return end
+  -- a secret visibility of the game's bar is not tested (H29): it counts as hidden, and the click places nothing, as
+  -- on a hidden bar (H51)
+  local visible = bar and bar:IsVisible()
+  if not bar or ns.AnySecret(visible) or not visible then return end
   if SecureCmdOptionParse("[vehicleui][overridebar][possessbar][shapeshift][petbattle] special") then
     return ns.Print("Размещение недоступно на временной панели.")
   end
@@ -244,7 +247,9 @@ function ns.RefreshConsumablePlacement()
   if secret or ns.AnySecret(barScale, uiScale, uiWidth, barX, barY) then return end
   placementButton:SetScale(barScale / uiScale)
   placementButton:SetFrameStrata(bar:GetFrameStrata())
-  placementButton:SetFrameLevel(bar:GetFrameLevel() + 10)
+  -- a secret level of the bar is not counted with (H29): the button keeps its level this pass (H51)
+  local barLevel = bar:GetFrameLevel()
+  if not ns.AnySecret(barLevel) then placementButton:SetFrameLevel(barLevel + 10) end
   placementButton:ClearAllPoints()
   if not (barX and barY and left) then
     placementButton:SetPoint("LEFT", bar, "RIGHT", 6, 0)

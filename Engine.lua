@@ -1,4 +1,6 @@
 -- HexHUD selects its own gamepad panel. The native page tracker is read only.
+-- Sync, 10 times a second out of combat, gives the gamepad's keys to the game while it wants them (GameWantsInput).
+-- An error stops it (ns.Guard): the game then keeps the keys until /reload, out of combat (GiveKeysBack, H51).
 local _, ns = ...
 
 local KEYS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }
@@ -501,15 +503,19 @@ local function Create()
   return true
 end
 
--- A game window's visibility for the yield, read 10 times a second by Sync, which has no guard. A secret one is not
+-- A game window's visibility for the yield, read 10 times a second by Sync (ns.Guard). A secret one is not
 -- tested (H29): it counts as shown, so a window that may be open keeps the gamepad's keys, as an open one does (H50)
 local function WindowShown(frame)
   local visible = frame:IsVisible()
   return ns.AnySecret(visible) or visible
 end
 
+-- Set when Sync stops on an error (GiveKeysBack): no window could take the keys back from HexHUD any more, so the
+-- game keeps them until /reload, as when the panel's display fails (H51)
+local syncStopped
+
 local function GameWantsInput()
-  if ns.engineDisplayFailed then return true end
+  if ns.engineDisplayFailed or syncStopped then return true end
   if InputUtil and InputUtil.IsGamepadUIEnabled and not InputUtil.IsGamepadUIEnabled() then return true end
   if ns.IsLayoutEditing() then return true end
   if (GameMenuFrame and WindowShown(GameMenuFrame)) or (HexHUDOptions and HexHUDOptions:IsVisible()) then
@@ -671,17 +677,40 @@ local function Sync()
   end
 end
 
+-- Sync's onStop (ns.Guard, InitEngine): the game gets the gamepad's keys as Sync gives them when a window opens, and
+-- keeps them until /reload (syncStopped). The header changes only out of combat, as in Sync: a stop in combat waits
+-- for its end (H51)
+local giveBackPending
+local function GiveKeysBack()
+  syncStopped = true
+  if InCombatLockdown() then
+    giveBackPending = true
+    return
+  end
+  giveBackPending = nil
+  if not header then return end
+  yielding = true
+  header:SetAttribute("yield", true)
+  header:Execute([[ self:RunAttribute("update") ]])
+end
+
 function ns.InitEngine()
   if ns.isRetail then return end
   ns.ApplyEngine()
-  C_Timer.NewTicker(0.1, Sync)
+  -- 10 times a second and after combat, through ns.Guard (Core.lua): an error stops the yield instead of repeating
+  -- (H29), and GiveKeysBack gives the game its keys
+  local syncHook = ns.Guard("gamepad key yield", Sync, GiveKeysBack)
+  C_Timer.NewTicker(0.1, syncHook)
   -- the action bars are loaded by now; in combat or with something on the cursor Sync tries again
   ns.On("PLAYER_ENTERING_WORLD", function()
     poolMovePending = true
     MoveOldPool()
   end)
   ns.On("PLAYER_ENTERING_WORLD", ns.ApplyEngine)
-  ns.On("PLAYER_REGEN_ENABLED", Sync)
+  ns.On("PLAYER_REGEN_ENABLED", syncHook)
+  ns.On("PLAYER_REGEN_ENABLED", function()
+    if giveBackPending then GiveKeysBack() end
+  end)
   -- the stance bar setting changed: Push reads its layer again (in combat after it)
   ns.On("GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED", ns.EngineChanged)
   -- a form came or went: remembered once the game has settled on it. Entering and leaving Prowl changes the

@@ -59,7 +59,9 @@ local function CreateIcon(parent, size)
   b.cd.noCooldownCount = true -- OmniCC and the like: too small for numbers
   local over = CreateFrame("Frame", nil, b)
   over:SetAllPoints()
-  over:SetFrameLevel(b.cd:GetFrameLevel() + 2)
+  -- a secret level is not counted with (H29): the new frame keeps the level it was made with, above the icon (H51)
+  local cdLevel = b.cd:GetFrameLevel()
+  if not ns.AnySecret(cdLevel) then over:SetFrameLevel(cdLevel + 2) end
   b.border = ns.Tex(over, "OVERLAY", ns.HexBorder(size), size, size, 0.36, 0.39, 0.48, 1)
   b.count = over:CreateFontString(nil, "OVERLAY")
   b.count:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")

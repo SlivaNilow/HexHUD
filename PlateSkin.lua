@@ -28,7 +28,12 @@ end
 
 local function NewOverlay(unitFrame, health)
   local overlay = CreateFrame("Frame", nil, health)
-  overlay:SetFrameLevel(math.max(unitFrame:GetFrameLevel(), health:GetFrameLevel()) + 8)
+  -- a secret level of the plate is not counted with (H29): the new frame keeps the level it was made with, above
+  -- the health bar (H51)
+  local frameLevel, healthLevel = unitFrame:GetFrameLevel(), health:GetFrameLevel()
+  if not ns.AnySecret(frameLevel, healthLevel) then
+    overlay:SetFrameLevel(math.max(frameLevel, healthLevel) + 8)
+  end
   overlay:EnableMouse(false)
   overlay:SetAllPoints(health)
   overlay:Hide()

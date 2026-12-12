@@ -375,7 +375,12 @@ local function StyleCompactUnit(native, unit, artwork)
   f:SetSize(width, height)
   f:SetPoint("CENTER", native, "CENTER")
   f:EnableMouse(false)
-  if selfPreview then f:SetFrameLevel(native:GetFrameLevel() + 1) end
+  if selfPreview then
+    -- a secret level of the game's frame is not counted with (H29): the new frame keeps the level it was made with,
+    -- above TargetFrame (H51)
+    local level = native:GetFrameLevel()
+    if not ns.AnySecret(level) then f:SetFrameLevel(level + 1) end
+  end
   f.unit, f.side = unit, pet and -1 or 1
   f.stockHealth, f.stockPower = health, mana
 

@@ -75,6 +75,7 @@
 --     ns.Guard (Core.lua): reason in HexHUDDB.hookFailures (the session before: hookFailuresBefore), listed by
 --     /hexhud dump
 --   * a secret size, place or scale of a game frame (ns.AnySecret) skips that layout pass: the next one tries again
+--   * a stopped Sync (Engine, MapKey) gives the keys back to the game; no frame level is set from a secret one (H51)
 --   * a secret alpha of a game frame is not compared: where HexHUD only puts its own alpha back, it sets it all the
 --     same; where it keeps the game's alpha to give back, it keeps none and leaves that part as it is (H47). Once
 --     one is kept, a secret read hides that part all the same and leaves the kept alpha as it is (H48)
