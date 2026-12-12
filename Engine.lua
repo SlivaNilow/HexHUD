@@ -29,12 +29,20 @@ local HAS_ACTION = _G.HasAction or (C_ActionBar and C_ActionBar.HasAction)
 local GET_ACTION_INFO = _G.GetActionInfo or (C_ActionBar and C_ActionBar.GetActionInfo)
 local PICKUP_ACTION = _G.PickupAction or (C_ActionBar and C_ActionBar.PickupAction)
 local PLACE_ACTION = _G.PlaceAction or (C_ActionBar and C_ActionBar.PutActionInSlot)
+local GET_BONUS_BAR_OFFSET = _G.GetBonusBarOffset or (C_ActionBar and C_ActionBar.GetBonusBarOffset)
+local HAS_BONUS_BAR = _G.HasBonusActionBar or (C_ActionBar and C_ActionBar.HasBonusActionBar)
+-- The stance bars' storage: 8 slots for each bonus bar, bar N from 265 + (N - 1) * 8 (in game: stealth, bar 1,
+-- starts at 265; bear form, bar 3, at 281). The game gives the first slot only for the form the character is in.
+local GAMEPAD_BARS = Constants and Constants.GamepadActionBarConstants
+local STANCE_FIRST = 265
+local STANCE_SLOTS = GAMEPAD_BARS and GAMEPAD_BARS.NUM_SLOTS_PER_GAMEPAD_ACTION_BAR or 8
+local STANCE_BARS = GAMEPAD_BARS and GAMEPAD_BARS.NUM_GAMEPAD_STANCE_ACTION_BARS or 5
 
 ns.ENGINE_KEYS = KEYS
 ns.ENGINE_SPECIAL_KEYS, ns.ENGINE_SPECIAL_FACE, ns.ENGINE_SPECIAL_LABEL = SPECIAL_KEYS, SPECIAL_FACE, SPECIAL_LABEL
 
 local header, pending, yielding, radialWatcher, formBar
-local slotRefreshQueued
+local slotRefreshQueued, formRememberQueued, stanceFirst
 local slots, specials = {}, {}
 local mouseButtons = {}
 local formButtons = {}
@@ -558,21 +566,86 @@ function ns.EngineFormLayer()
   return header:GetAttribute("form-layer")
 end
 
--- The slot the stance bar's button for key index plays now; nil if the key keeps its own action. Worked out as
--- UpdateStanceBarState numbers its buttons, so it does not wait for the game's handler of the form change.
-function ns.EngineFormSlot(index)
-  local button = formButtons[index]
-  if not button then return end
-  local bar = formBar
+-- The layer the game's stance bar replaces, from the game's setting, with a form up or not; nil with "None".
+function ns.EngineFormLayerSetting()
+  return FormLayer()
+end
+
+-- The first slot of the active form's storage; nil without a form or for a bonus bar the gamepad has none for.
+local function ActiveStanceFirst()
+  local offset = GET_BONUS_BAR_OFFSET and GET_BONUS_BAR_OFFSET()
+  if not (offset and offset > 0 and (not HAS_BONUS_BAR or HAS_BONUS_BAR())) then return end
   local api = C_GamepadUI and C_GamepadUI.GetFirstGamepadActionBarStorageSlotIndexForActiveStance
   local first = api and api()
-  if first and bar and bar.actionButtons then
-    for position, candidate in ipairs(bar.actionButtons) do
-      if candidate == button then return first + position - 1 end
+  if first then return first, offset end
+end
+
+-- Bonus bar 1's first slot: checked against the game whenever a form is up, else the last value seen.
+local function StanceFirst()
+  local first, offset = ActiveStanceFirst()
+  if first then stanceFirst = first - (offset - 1) * STANCE_SLOTS end
+  return stanceFirst or STANCE_FIRST
+end
+
+-- The slot of bonus bar bonusBar that key index plays in that form; nil if the key keeps its own action. The
+-- stance bar's buttons are numbered in their actionButtons order (UpdateStanceBarState).
+function ns.EngineBonusSlot(bonusBar, index)
+  local button = formButtons[index]
+  if not (button and formBar and formBar.actionButtons and bonusBar) then return end
+  if bonusBar < 1 or bonusBar > STANCE_BARS then return end
+  for position, candidate in ipairs(formBar.actionButtons) do
+    if candidate == button then return StanceFirst() + (bonusBar - 1) * STANCE_SLOTS + position - 1 end
+  end
+end
+
+-- The slot the stance bar's button for key index plays now; nil if the key keeps its own action. Worked out
+-- from the bonus bar, so it does not wait for the game's handler of the form change; the bindings window edits
+-- the same slots (EngineBonusSlot).
+function ns.EngineFormSlot(index)
+  local offset = GET_BONUS_BAR_OFFSET and GET_BONUS_BAR_OFFSET()
+  local slot = offset and offset > 0 and ns.EngineBonusSlot(offset, index)
+  if slot then return slot end
+  local id = formButtons[index] and formButtons[index]:GetID()
+  if id and id > 0 then return id end
+end
+
+-- The forms this character has been in, by bonus bar (owner's decision): the game names the bonus bar only of
+-- the form the character is in now, so the bindings window offers a form once the character has entered it.
+-- The saved variables are shared by the account: kept per character. A druid's cat form with and without
+-- Prowl are two bonus bars, so stealth is kept with the form's spell.
+local function CharacterKey()
+  local name, realm = UnitName("player"), GetRealmName and GetRealmName()
+  if type(name) == "string" and name ~= "" and type(realm) == "string" then return name .. "-" .. realm end
+  local _, class = UnitClass("player")
+  return class
+end
+
+local function RememberForm()
+  local first, offset = ActiveStanceFirst()
+  local key = CharacterKey()
+  if not (first and key and offset <= STANCE_BARS) then return end
+  StanceFirst()
+  local forms = Setting("forms", true)
+  forms[key] = type(forms[key]) == "table" and forms[key] or {}
+  local form = GetShapeshiftForm and GetShapeshiftForm() or 0
+  local spell = form > 0 and GetShapeshiftFormInfo and select(4, GetShapeshiftFormInfo(form)) or nil
+  forms[key][offset] = { spell = spell, stealth = IsStealthed and IsStealthed() and true or nil }
+end
+
+-- { bar = n, spell = id or nil, stealth = true or nil }, in bonus bar order.
+function ns.EngineForms()
+  local forms = Setting("forms")
+  local mine = forms and forms[CharacterKey()]
+  local out = {}
+  if type(mine) == "table" then
+    for bar, form in pairs(mine) do
+      if type(bar) == "number" and type(form) == "table" then
+        out[#out + 1] = { bar = bar, spell = form.spell, stealth = form.stealth }
+      end
     end
   end
-  local id = button:GetID()
-  if id and id > 0 then return id end
+  table.sort(out, function(a, b) return a.bar < b.bar end)
+  return out
 end
 
 local function Sync()
@@ -601,6 +674,19 @@ function ns.InitEngine()
   ns.On("PLAYER_REGEN_ENABLED", Sync)
   -- the stance bar setting changed: Push reads its layer again (in combat after it)
   ns.On("GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED", ns.EngineChanged)
+  -- a form came or went: remembered once the game has settled on it. Entering and leaving Prowl changes the
+  -- bonus bar and the stealth state with separate events; the later reading wins.
+  local formEvents = { "UPDATE_BONUS_ACTIONBAR", "UPDATE_SHAPESHIFT_FORM", "UPDATE_STEALTH", "PLAYER_ENTERING_WORLD" }
+  for _, event in ipairs(formEvents) do
+    ns.On(event, function()
+      if formRememberQueued then return end
+      formRememberQueued = true
+      C_Timer.After(0, function()
+        formRememberQueued = nil
+        RememberForm()
+      end)
+    end)
+  end
   ns.On("ACTIONBAR_SLOT_CHANGED", function()
     if not header or slotRefreshQueued then return end
     slotRefreshQueued = true

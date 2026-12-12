@@ -212,6 +212,12 @@ local english = {
   ["Обновлено рангов: %d."] = "Upgraded %d ranks.",
   ["Перетащите заклинание или макрос (из списка или из книги заклинаний игры) на кнопку."] = "Drag a spell or macro from the list or spellbook onto a button.",
   ["Правый клик — очистить. Перетащите заклинание с кнопки, чтобы снять его."] = "Right-click to clear a button. You can also drag a spell off the button to remove it.",
+  ["Обычный"] = "Normal",
+  ["стелс"] = "stealth",
+  ["Стелс"] = "Stealth",
+  ["Форма %d"] = "Form %d",
+  ["Форма появится здесь после первого входа в неё."] = "A form appears here once you enter it.",
+  ["общий для всех целей"] = "shared by all targets",
 }
 
 function ns.ResolveOptionsLanguage(preference)

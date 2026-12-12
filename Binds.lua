@@ -27,6 +27,9 @@ local ROWS = {
 local KEY_NAMES = { "влево", "вверх", "вправо", "вниз", "X", "Y", "B", "A" }
 local window, status, listChild
 local copyButton, copyPicker, copyMenu
+local formPicker, formMenu, formHint
+local formChoices = {}
+local currentForm -- the bonus bar shown on the stance bar's row; nil: the tab's own page
 local actionMenu, ShowActionMenu
 local copySources = {}
 local copying
@@ -79,12 +82,58 @@ local function SetIconFrom(tex, src)
   return true
 end
 
+-- ---------- the forms (remembered by Engine.lua) ----------
+
+local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+local function FormOf(bar)
+  for _, form in ipairs(ns.EngineForms and ns.EngineForms() or {}) do
+    if form.bar == bar then return form end
+  end
+  return { bar = bar }
+end
+
+local function FormLabel(form)
+  local name = form.spell and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(form.spell)
+  if not name then return form.stealth and T("Стелс") or T("Форма %d"):format(form.bar) end
+  return form.stealth and (name .. " (" .. T("стелс") .. ")") or name
+end
+
+local function FormIcon(form)
+  return form.spell and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(form.spell) or QUESTION_MARK
+end
+
+-- a button of the form picker: form's icon and name, or "Обычный" for nil
+local function ShowFormChoice(button, form)
+  button.icon:SetShown(form ~= nil)
+  if form then button.icon:SetTexture(FormIcon(form)) end
+  button.text:ClearAllPoints()
+  if form then
+    button.text:SetPoint("LEFT", button.icon, "RIGHT", 4, 0)
+  else
+    button.text:SetPoint("LEFT", 8, 0)
+  end
+  button.text:SetPoint("RIGHT", -button.textRight, 0)
+  button.text:SetText(form and FormLabel(form) or T("Обычный"))
+end
+
+-- the row and, on the stance bar's row, the form: for the status line
+local function Where(b)
+  if not b.formSlot then return T(b.row.title) end
+  return T(b.row.title) .. ", " .. FormLabel(FormOf(currentForm))
+end
+
 -- ---------- the buttons of a panel ----------
 
-local function UpdateSlot(b, set, inherited)
+-- form: the bonus bar shown on the stance bar's row, else nil. A form's slots are the game's own storage for
+-- it: the same on the three tabs and with no special keys, as the game plays all 8 keys (owner's decision).
+local function UpdateSlot(b, set, inherited, form)
   local layer, i = b.row.layer, b.index
-  local special = ns.EngineSpecialOf(set, layer, i)
-  local slot = ns.GamepadPageSlot(set, layer, i)
+  local formSlot = form and ns.EngineBonusSlot and ns.EngineBonusSlot(form, i) or nil
+  if formSlot then inherited = false end
+  local special = not formSlot and ns.EngineSpecialOf(set, layer, i) or nil
+  local slot = formSlot or ns.GamepadPageSlot(set, layer, i)
+  b.formSlot = formSlot
   b.special, b.slot, b.inherited = special, not special and slot or nil, inherited
   b.navSkip = inherited
   b.navRightClick = not inherited and (slot ~= nil or special ~= nil)
@@ -112,8 +161,18 @@ local function RefreshTab()
   for _, tab in ipairs(TABS) do
     if tab.set == source then copyPicker.text:SetText(T(tab.title)) end
   end
+  -- With a form chosen the stance bar's row shows that form (owner's decision). The layer is the game's setting;
+  -- with "None" the game replaces no row and there is nothing to choose.
+  local formLayer = ns.EngineFormLayerSetting and ns.EngineFormLayerSetting()
+  if not formLayer then currentForm = nil end
+  formPicker:SetShown(formLayer ~= nil)
+  ShowFormChoice(formPicker, currentForm and FormOf(currentForm) or nil)
+  for _, row in ipairs(ROWS) do
+    local shared = currentForm and row.layer == formLayer
+    row.descText:SetText(shared and (T(row.desc) .. " · " .. T("общий для всех целей")) or T(row.desc))
+  end
   for _, b in ipairs(slotButtons) do
-    UpdateSlot(b, inUse, inUse ~= set)
+    UpdateSlot(b, inUse, inUse ~= set, b.row.layer == formLayer and currentForm or nil)
   end
   for i, t in ipairs(tabButtons) do
     local c = ns.LAYER_COLORS[TABS[i].color] or GOLD
@@ -124,6 +183,14 @@ end
 
 local function PlaceOn(b)
   if not CanEdit() or not GetCursorInfo() then return end
+  if b.formSlot then -- straight into the form's slot: no HexHUD pool, no special keys
+    if not pcall(PlaceAction, b.formSlot) or not HasAction(b.formSlot) then
+      return Say(T("Эта кнопка недоступна."), 1, 0.4, 0.3)
+    end
+    ClearCursor()
+    Say(T("Назначена кнопка %s (%s)."):format(b.key, Where(b)))
+    return RefreshTab()
+  end
   if b.inherited then return Say(T("Скопируйте привязки, чтобы изменить их на этой вкладке."), 1, 0.8, 0.4) end
   local set, layer = TABS[currentTab].set, b.row.layer
   local slot, allocated = ns.EngineSlotForSpell(set, layer, b.index)
@@ -143,6 +210,14 @@ end
 
 local function Clear(b)
   if b.inherited or not CanEdit() or GetCursorInfo() then return end
+  if b.formSlot then
+    if HasAction(b.formSlot) then
+      PickupAction(b.formSlot)
+      ClearCursor()
+    end
+    Say(T("Очищена кнопка %s (%s)."):format(b.key, Where(b)))
+    return RefreshTab()
+  end
   local set, layer = TABS[currentTab].set, b.row.layer
   local slot = ns.GamepadPageSlot(set, layer, b.index)
   if slot and HasAction(slot) then
@@ -312,21 +387,26 @@ local function UpgradeRanks()
 
   local byID, highest = HighestRanks()
   local seen, upgrades = {}, {}
+  local function Consider(slot, form)
+    if not slot or seen[slot] then return end
+    seen[slot] = true
+    local id = ActionSpell(slot)
+    local current = id and byID[id]
+    local best = current and highest[current.family]
+    if best and best.rank > current.rank then
+      upgrades[#upgrades + 1] = { slot = slot, original = id, spell = best, form = form }
+    end
+  end
   for _, tab in ipairs(TABS) do
     for _, row in ipairs(ROWS) do
       for i = 1, #KEY_NAMES do
-        local slot = ns.GamepadPageSlot(tab.set, row.layer, i)
-        if slot and not seen[slot] and not ns.EngineSpecialOf(tab.set, row.layer, i) then
-          seen[slot] = true
-          local id = ActionSpell(slot)
-          local current = id and byID[id]
-          local best = current and highest[current.family]
-          if best and best.rank > current.rank then
-            upgrades[#upgrades + 1] = { slot = slot, original = id, spell = best }
-          end
-        end
+        if not ns.EngineSpecialOf(tab.set, row.layer, i) then Consider(ns.GamepadPageSlot(tab.set, row.layer, i)) end
       end
     end
+  end
+  -- the remembered forms' slots as well; they are not in HexHUD's pool
+  for _, form in ipairs(ns.EngineForms and ns.EngineForms() or {}) do
+    for i = 1, #KEY_NAMES do Consider(ns.EngineBonusSlot(form.bar, i), true) end
   end
 
   local updated = 0
@@ -335,11 +415,11 @@ local function UpgradeRanks()
     if ActionSpell(upgrade.slot) == upgrade.original then
       local picked = pcall(upgrade.spell.pickup)
       if picked and GetCursorInfo() == "spell" then
-        ns.EngineOwnSlotChanging(upgrade.slot)
+        if not upgrade.form then ns.EngineOwnSlotChanging(upgrade.slot) end
         pcall(PlaceAction, upgrade.slot)
       end
       ClearCursor()
-      ns.EngineOwnSlotChanged(upgrade.slot)
+      if not upgrade.form then ns.EngineOwnSlotChanged(upgrade.slot) end
       if ActionSpell(upgrade.slot) == upgrade.spell.spellID then updated = updated + 1 end
     end
   end
@@ -634,12 +714,15 @@ end
 
 ShowActionMenu = function(button)
   copyMenu:Hide()
+  formMenu:Hide()
   if not actionMenu then
     actionMenu = CreateBindsMenu(window, #ns.ENGINE_SPECIAL_KEYS + 1)
+    actionMenu.items = {}
     for i = 1, #ns.ENGINE_SPECIAL_KEYS + 1 do
       local special = ns.ENGINE_SPECIAL_KEYS[i]
       local item = Button(actionMenu, special and ns.ENGINE_SPECIAL_LABEL[special] or "Очистить", 130)
-      item:SetPoint("TOPLEFT", 4, -3 - (i - 1) * 26)
+      item.special = special
+      actionMenu.items[i] = item
       item:SetScript("OnClick", function()
         local target = actionMenu.target
         actionMenu:Hide()
@@ -652,6 +735,17 @@ ShowActionMenu = function(button)
     end
   end
   if actionMenu:IsShown() and actionMenu.target == button then return actionMenu:Hide() end
+  -- a form's slot takes no special keys: only "Очистить"
+  local shown = 0
+  for _, item in ipairs(actionMenu.items) do
+    local show = not (button.formSlot and item.special)
+    item:SetShown(show)
+    if show then
+      item:SetPoint("TOPLEFT", 4, -3 - shown * 26)
+      shown = shown + 1
+    end
+  end
+  actionMenu:SetHeight(4 + shown * 26)
   actionMenu.target = button
   actionMenu:ClearAllPoints()
   actionMenu:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -10)
@@ -687,6 +781,7 @@ local function BuildCopyControls(parent, x)
 
   copyButton:SetScript("OnClick", function()
     copyMenu:Hide()
+    formMenu:Hide()
     if actionMenu then actionMenu:Hide() end
     local set = TABS[currentTab].set
     local _, legacySource = ns.GamepadPageInheritance(set)
@@ -702,6 +797,7 @@ local function BuildCopyControls(parent, x)
   copyButton:SetScript("OnLeave", function() if not GameTooltip:IsForbidden() then GameTooltip:Hide() end end)
   copyPicker:SetScript("OnClick", function()
     if copyMenu:IsShown() then return copyMenu:Hide() end
+    formMenu:Hide()
     if actionMenu then actionMenu:Hide() end
     local i = 1
     for index, tab in ipairs(TABS) do
@@ -713,6 +809,73 @@ local function BuildCopyControls(parent, x)
       end
     end
     copyMenu:Show()
+  end)
+end
+
+-- The form picker (owner's decision): "Обычный" or a form this character has been in. The stance bar's row then
+-- shows and edits that form's actions, without entering the form.
+local function FormButton(parent, width, right)
+  local b = Button(parent, "", width)
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetSize(18, 18)
+  b.icon:SetPoint("LEFT", 5, 0)
+  b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  b.text:SetJustifyH("LEFT")
+  b.text:SetWordWrap(false)
+  b.textRight = right
+  return b
+end
+
+local function BuildFormControls(parent, x, y)
+  formPicker = FormButton(parent, 174, 20)
+  formPicker:SetPoint("TOPLEFT", x, y)
+  local arrow = formPicker:CreateTexture(nil, "OVERLAY")
+  arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+  arrow:SetSize(14, 14)
+  arrow:SetPoint("RIGHT", -5, 0)
+
+  formMenu = CreateBindsMenu(parent, 1)
+  formMenu:SetWidth(182)
+  formMenu:SetPoint("TOPRIGHT", formPicker, "BOTTOMRIGHT", 0, -2)
+  formHint = Text(formMenu, 10)
+  formHint:SetPoint("TOPLEFT", 8, -33)
+  formHint:SetWidth(166)
+  formHint:SetJustifyH("LEFT")
+  formHint:SetTextColor(0.75, 0.77, 0.82)
+  formHint:SetText(T("Форма появится здесь после первого входа в неё."))
+
+  formPicker:SetScript("OnClick", function()
+    if formMenu:IsShown() then return formMenu:Hide() end
+    copyMenu:Hide()
+    if actionMenu then actionMenu:Hide() end
+    local choices = { false } -- false: the tab's own page
+    for _, form in ipairs(ns.EngineForms and ns.EngineForms() or {}) do choices[#choices + 1] = form end
+    for i, form in ipairs(choices) do
+      local choice = formChoices[i]
+      if not choice then
+        choice = FormButton(formMenu, 174, 6)
+        choice:SetPoint("TOPLEFT", 4, -3 - (i - 1) * 26)
+        choice:SetScript("OnClick", function(self)
+          formMenu:Hide()
+          currentForm = self.bar
+          Say("")
+          RefreshTab()
+        end)
+        formChoices[i] = choice
+      end
+      choice.bar = form and form.bar or nil
+      ShowFormChoice(choice, form or nil)
+      local chosen = choice.bar == currentForm
+      choice.text:SetTextColor(chosen and GOLD[1] or 1, chosen and GOLD[2] or 1, chosen and GOLD[3] or 1)
+      choice:Show()
+    end
+    for i = #choices + 1, #formChoices do formChoices[i]:Hide() end
+    -- no form seen yet: say how one gets here
+    formHint:SetShown(#choices == 1)
+    local height = 4 + #choices * 26
+    if #choices == 1 then height = height + formHint:GetStringHeight() + 8 end
+    formMenu:SetHeight(height)
+    formMenu:Show()
   end)
 end
 
@@ -770,6 +933,7 @@ local function Create(parent)
     t:SetPoint("TOPLEFT", x0 + (i - 1) * 136, -42)
     t:SetScript("OnClick", function()
       copyMenu:Hide()
+      formMenu:Hide()
       if actionMenu then actionMenu:Hide() end
       currentTab = i
       Say("")
@@ -778,6 +942,7 @@ local function Create(parent)
     tabButtons[i] = t
   end
   BuildCopyControls(window, x0)
+  BuildFormControls(window, x0 + 256, -73)
   local y = -106
   for _, row in ipairs(ROWS) do
     local c = ns.LAYER_COLORS[row.color] or GOLD
@@ -789,6 +954,7 @@ local function Create(parent)
     d:SetPoint("LEFT", t, "RIGHT", 8, 0)
     d:SetText(T(row.desc))
     d:SetTextColor(0.6, 0.62, 0.68)
+    row.descText = d
     for i = 1, 8 do
       local b = CreateSlot(window, row, i)
       local x = x0 + (i - 1) * (SIZE + GAP) + (i > 4 and 14 or 0)
@@ -808,15 +974,18 @@ local function Create(parent)
   window:SetScript("OnShow", function() RefreshList(); RefreshTab() end)
   window:SetScript("OnHide", function()
     copyMenu:Hide()
+    formMenu:Hide()
     if actionMenu then actionMenu:Hide() end
   end)
   window:SetScript("OnEvent", function(_, event)
     if not window:IsVisible() or copying then return end
-    if event == "ACTIONBAR_SLOT_CHANGED" then RefreshTab() else RefreshList() end
+    if event == "UPDATE_MACROS" or event == "SPELLS_CHANGED" then RefreshList() else RefreshTab() end
   end)
   window:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
   window:RegisterEvent("UPDATE_MACROS")
   window:RegisterEvent("SPELLS_CHANGED")
+  -- the stance bar setting names the form's row; not every client has the event
+  pcall(window.RegisterEvent, window, "GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED")
   RefreshTab()
 end
 
@@ -828,5 +997,6 @@ end
 function ns.BindsMenu()
   if not window or not window:IsVisible() then return end
   if actionMenu and actionMenu:IsShown() then return actionMenu end
+  if formMenu and formMenu:IsShown() then return formMenu end
   return copyMenu
 end
