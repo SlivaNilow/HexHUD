@@ -6,6 +6,17 @@ local PAGES = { none = 1, enemy = 2, friend = 3 }
 local LAYERS = { base = "topBar", L = "leftBar", R = "rightBar", LR = "bottomBar" }
 local CONDITION = "[vehicleui][overridebar][possessbar][petbattle] game; [@target,harm,nodead] enemy;"
   .. " [@target,help,nodead] friend; none"
+-- A bonus bar (stealth, a druid form, a warrior stance): the state is its number, so a switch from one form to
+-- another also runs UPDATE and the mouse click target takes the new form's slot.
+local FORM_CONDITION = "[bonusbar:1] 1; [bonusbar:2] 2; [bonusbar:3] 3; [bonusbar:4] 4; [bonusbar:5] 5;"
+  .. " [bonusbar] 6; 0"
+-- The bar the game's stance bar replaces (GamepadStanceBarOverride, Blizzard_GamepadActionBars/StanceBar.lua).
+-- HexHUD takes only its layer and replaces it in all three sets; "None" replaces nothing (owner's decision).
+local FORM_LAYERS = {
+  Page1LeftBar = "L", Page1RightBar = "R", Page1BottomBar = "LR",
+  Page2TopBar = "base", Page2LeftBar = "L", Page2RightBar = "R", Page2BottomBar = "LR",
+  Page3TopBar = "base", Page3LeftBar = "L", Page3RightBar = "R", Page3BottomBar = "LR",
+}
 local SPECIAL_KEYS = { "interact", "menu", "cancel", "jump" }
 local SPECIAL_FACE = { interact = 5, menu = 6, cancel = 7, jump = 8 }
 local SPECIAL_LABEL = { interact = "Взаимод.", menu = "Меню цели", cancel = "Отмена", jump = "Прыжок" }
@@ -22,10 +33,11 @@ local PLACE_ACTION = _G.PlaceAction or (C_ActionBar and C_ActionBar.PutActionInS
 ns.ENGINE_KEYS = KEYS
 ns.ENGINE_SPECIAL_KEYS, ns.ENGINE_SPECIAL_FACE, ns.ENGINE_SPECIAL_LABEL = SPECIAL_KEYS, SPECIAL_FACE, SPECIAL_LABEL
 
-local header, pending, yielding, radialWatcher
+local header, pending, yielding, radialWatcher, formBar
 local slotRefreshQueued
 local slots, specials = {}, {}
 local mouseButtons = {}
+local formButtons = {}
 
 local function Setting(name, create)
   local engine = ns.db.engine
@@ -291,15 +303,22 @@ local UPDATE = [[
   local layer = "base"
   if l2 and r2 then layer = "LR" elseif l2 then layer = "L" elseif r2 then layer = "R" end
   local key = (self:GetAttribute("use-" .. mode) or mode) .. "-" .. layer
+  -- While a bonus bar is up the keys of the stance bar's layer press the stance bar's own buttons: the game
+  -- replaces all 8, A/X/Y/B too, so the layer's special keys give way as well.
+  local form = (tonumber(self:GetAttribute("state-form")) or 0) > 0 and self:GetAttribute("form-layer") == layer
   for i = 1, 8 do
     local pad = self:GetAttribute("key" .. i)
-    local special = self:GetAttribute("special-" .. key .. "-" .. i)
+    local formButton = form and self:GetAttribute("formbutton" .. i)
+    local special = not formButton and self:GetAttribute("special-" .. key .. "-" .. i)
     local proxy = self:GetFrameRef("action" .. i)
     local slot = not special and (self:GetAttribute("slot-" .. key .. "-" .. i) or 0) or 0
+    if formButton then slot = self:GetFrameRef("form" .. i):GetID() or 0 end
     proxy:SetAttribute("type", slot > 0 and "action" or nil)
     proxy:SetAttribute("action", slot > 0 and slot or nil)
     proxy:EnableMouse(proxy:GetAttribute("mouse-ready") == true)
-    if special == "jump" then
+    if formButton then
+      self:SetBindingClick(false, pad, formButton)
+    elseif special == "jump" then
       self:SetBinding(false, pad, "JUMP")
     elseif special and self:GetAttribute("gamebutton-" .. special) then
       self:SetBindingClick(false, pad, self:GetAttribute("gamebutton-" .. special))
@@ -346,6 +365,16 @@ local function PageFilled(set)
   return false
 end
 
+-- The layer the game's stance bar replaces, read as the game reads it (GamepadOverrideBarMixin); nil for "None".
+local function FormLayer()
+  local enum = Enum and Enum.GamepadStanceBarOverride
+  local value = GetCVar and tonumber(GetCVar("GamepadStanceBarOverride"))
+  if not (enum and value) then return end
+  for name, layer in pairs(FORM_LAYERS) do
+    if enum[name] == value then return layer end
+  end
+end
+
 local function Push()
   -- The full layouts are artwork. Keep the original mouse hitboxes from
   -- intercepting clicks while their cells are covered by the full layout.
@@ -353,6 +382,7 @@ local function Push()
   for _, button in ipairs(mouseButtons) do
     if button:GetAttribute("mouse-ready") ~= mouseReady then button:SetAttribute("mouse-ready", mouseReady) end
   end
+  header:SetAttribute("form-layer", FormLayer())
   for set in pairs(PAGES) do
     for layer in pairs(LAYERS) do
       local key = Panel(set, layer)
@@ -385,6 +415,7 @@ local function Create()
   header:SetAttribute("update", UPDATE)
   header:SetAttribute("_onstate-mode", [[ self:RunAttribute("update") ]])
   header:SetAttribute("_onstate-refresh", [[ self:RunAttribute("update") ]])
+  header:SetAttribute("_onstate-form", [[ self:RunAttribute("update") ]])
   header:SetFrameRef("triggers", CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate"))
   for i, key in ipairs(KEYS) do
     header:SetAttribute("key" .. i, key)
@@ -409,6 +440,18 @@ local function Create()
     if name and _G[name] == button then header:SetAttribute("gamebutton-" .. special, name) end
     header:SetAttribute("gameaction-" .. special, "GAMEPADACTIONBUTTON" .. i)
   end
+  -- The stance bar's buttons take the active form's slots themselves (UpdateStanceBarState), in combat too.
+  -- A key whose button has no usable name keeps its own action.
+  formBar = bars.stanceBar
+  for i = 1, #KEYS do
+    local button = formBar and ns.GameButton(formBar, ns.SLOTS[i])
+    local name = button and button:GetName()
+    if name and _G[name] == button then
+      header:SetAttribute("formbutton" .. i, name)
+      header:SetFrameRef("form" .. i, button)
+      formButtons[i] = button
+    end
+  end
   for _, trigger in ipairs({ { "l2", "HexHUDEngineL2" }, { "r2", "HexHUDEngineR2" } }) do
     local button = CreateFrame("Button", trigger[2], UIParent, "SecureHandlerClickTemplate")
     button:RegisterForClicks("AnyDown", "AnyUp")
@@ -417,8 +460,9 @@ local function Create()
     button:SetAttribute("_onclick", TRIGGER)
   end
 
+  -- The stance bar is not here: its layer is played through its buttons instead (UPDATE).
   local count = 0
-  for _, key in ipairs({ "friendlyTargetingBar", "hostileTargetingBar", "stanceBar", "possessBar", "shortcutsBar" }) do
+  for _, key in ipairs({ "friendlyTargetingBar", "hostileTargetingBar", "possessBar", "shortcutsBar" }) do
     local bar = bars[key]
     if bar then
       count = count + 1
@@ -445,6 +489,7 @@ local function Create()
     radialWatcher = watcher
   end
   RegisterStateDriver(header, "mode", CONDITION)
+  RegisterStateDriver(header, "form", FORM_CONDITION)
   return true
 end
 
@@ -507,6 +552,29 @@ function ns.EngineSpecial(key, index)
   return specials[key] and specials[key][index]
 end
 
+-- The layer the active form replaces, as UPDATE binds it; nil without a form or with "None".
+function ns.EngineFormLayer()
+  if not header or (tonumber(header:GetAttribute("state-form")) or 0) == 0 then return end
+  return header:GetAttribute("form-layer")
+end
+
+-- The slot the stance bar's button for key index plays now; nil if the key keeps its own action. Worked out as
+-- UpdateStanceBarState numbers its buttons, so it does not wait for the game's handler of the form change.
+function ns.EngineFormSlot(index)
+  local button = formButtons[index]
+  if not button then return end
+  local bar = formBar
+  local api = C_GamepadUI and C_GamepadUI.GetFirstGamepadActionBarStorageSlotIndexForActiveStance
+  local first = api and api()
+  if first and bar and bar.actionButtons then
+    for position, candidate in ipairs(bar.actionButtons) do
+      if candidate == button then return first + position - 1 end
+    end
+  end
+  local id = button:GetID()
+  if id and id > 0 then return id end
+end
+
 local function Sync()
   if InCombatLockdown() then return end
   MoveOldPool()
@@ -531,6 +599,8 @@ function ns.InitEngine()
   end)
   ns.On("PLAYER_ENTERING_WORLD", ns.ApplyEngine)
   ns.On("PLAYER_REGEN_ENABLED", Sync)
+  -- the stance bar setting changed: Push reads its layer again (in combat after it)
+  ns.On("GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED", ns.EngineChanged)
   ns.On("ACTIONBAR_SLOT_CHANGED", function()
     if not header or slotRefreshQueued then return end
     slotRefreshQueued = true

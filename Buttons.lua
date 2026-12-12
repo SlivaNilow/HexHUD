@@ -1690,10 +1690,14 @@ local function NativeArtwork(pu)
   end
 end
 
-local function RenderEngineRow(buttons, view, topBar)
+-- formLayer: the layer the active form replaces (ns.EngineFormLayer); its keys show the form's slots, an empty
+-- one stays empty as in the game (owner's decision), and no special keys.
+local function RenderEngineRow(buttons, view, topBar, formLayer)
+  local form = formLayer ~= nil and view:match("%-(%a+)$") == formLayer
   for i, h in ipairs(buttons) do
-    local special = ns.EngineSpecial(view, i)
-    local slot = ns.EngineSlot(view, i) or 0
+    local formSlot = form and ns.EngineFormSlot(i)
+    local special = not formSlot and ns.EngineSpecial(view, i) or nil
+    local slot = formSlot or ns.EngineSlot(view, i) or 0
     local what = special or (slot > 0 and slot) or "empty"
     if special or what ~= h.what then
       h.btn, h.bar, h.key = nil, nil, nil
@@ -1725,12 +1729,12 @@ local function ForgetHexes(buttons)
   end
 end
 
-local function ShowFullRows(view, topBar, activeLayer)
+local function ShowFullRows(view, topBar, activeLayer, formLayer)
   local set = view:match("^(%a+)%-")
   for layer, row in pairs(fullRows) do
     local key = set .. "-" .. layer
     row.frame:SetAlpha(layer == activeLayer and 1 or 0.67)
-    RenderEngineRow(row, key, topBar)
+    RenderEngineRow(row, key, topBar, formLayer)
   end
 end
 
@@ -1767,12 +1771,16 @@ local function Follow(elapsed)
   -- LB/RB and the class wheels give input back to the game. The honeycomb
   -- mirrors that active bar even if the secure engine still reports its old view.
   local layer = BarLayer(bar, pu)
-  local view = not preview and type(layer) == "number" and ns.EngineView() or nil
+  -- While a form is up the game's stance bar can be the native active bar: the engine plays it too (Engine.lua).
+  local engineBar = type(layer) == "number" or (bar ~= nil and bar == (pu.actionBars and pu.actionBars.stanceBar))
+  local view = not preview and engineBar and ns.EngineView() or nil
+  -- only the live view: the preview shows the page itself
+  local formLayer = view and ns.EngineFormLayer() or nil
   local shownView = view or (settingsPreview and ns.EnginePreviewView())
   if shownView and topBar then bar = topBar end
   -- A window can temporarily own the keys even though the player is still
   -- using the same normal action bar. Keep the selected artwork in place.
-  local showFull = panelLayout ~= "single" and (preview or placingLayout or looting or type(layer) == "number")
+  local showFull = panelLayout ~= "single" and (preview or placingLayout or looting or engineBar)
   local fullView = showFull and (shownView or ns.EnginePreviewView()) or nil
   local full = fullView ~= nil
   if full ~= ns.EngineFullPanelVisible then
@@ -1814,12 +1822,12 @@ local function Follow(elapsed)
   lastBar, lastView = bar, displayView
   UpdateLayers(pu)
   if full then
-    ShowFullRows(fullView, topBar, activeLayer or (preview and "base"))
+    ShowFullRows(fullView, topBar, activeLayer or (preview and "base"), formLayer)
     pageLabel:SetText("")
     return
   end
   if shownView then
-    RenderEngineRow(hexes, shownView, topBar)
+    RenderEngineRow(hexes, shownView, topBar, formLayer)
   else
     for _, h in ipairs(hexes) do
       if h.what then h.what, h.eslot, h.sbtn, h.btn = nil, nil, nil, nil end -- back from the engine: redraw
@@ -1923,6 +1931,11 @@ function ns.InitNativeGamepadSkin()
   -- a different controller (Xbox / PlayStation glyphs) or changed modifier bindings
   for _, e in ipairs({ "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONNECTED", "UPDATE_BINDINGS" }) do
     ns.On(e, function() ns.ApplyButtons() end)
+  end
+  -- a form came or went, or the stance bar setting changed: render the engine rows on the next frame. The engine
+  -- learns of a form a frame later (its state driver); the next 0.05 s pass of Follow shows that.
+  for _, e in ipairs({ "UPDATE_BONUS_ACTIONBAR", "GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED" }) do
+    ns.On(e, function() wait = 0 end)
   end
 
   -- range and usability change without an event
