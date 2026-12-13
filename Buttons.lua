@@ -1295,6 +1295,8 @@ local function CreateHex(name, info, size, parent)
   h.active = ns.Tex(over, "ARTWORK", ns.HexBorder(size - 6), size - 6, size - 6, 1, 1, 1, 0.9, "ADD")
   h.active:Hide()
   h.pushed = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.14, "ADD")
+  h.hover = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.08, "ADD") -- the mouse over it (H59)
+  h.hover:Hide()
   h.pushed:Hide()
   local _, color = ns.GetGamepadBorderColor()
   h.border = ns.Tex(over, "OVERLAY", ns.HexBorder(size), size, size, unpack(color))
@@ -1332,91 +1334,6 @@ function ns.ApplyButtons()
   UpdateAll()
 end
 
--- ---------- something dropped on a cell (H57) ----------
--- The cells are artwork: the mouse goes through them, in the full layouts always (Engine.lua takes it only in the
--- single one) and in the single one while the game has the keys (a window open, the bags too). Below lie the game's
--- gamepad buttons, invisible, of the game's own page (the one with no target) and only under some cells; past them
--- the game takes a drop for one on the world and offers to destroy the item. So while something is on the cursor,
--- out of combat, each cell on screen has a secure button of HexHUD's over it, set to the slot the cell shows (the
--- target's panel, or the game's bar it copies), and the game itself puts the cursor there: a click through the
--- template's UseAction, a drop through the secure wrap's "action" pickup. Not HexHUD's own PlaceAction: its
--- ACTIONBAR_SLOT_CHANGED is a synchronous event, run inside HexHUD's call, and what the game's gamepad bar writes
--- then stays HexHUD's (tainted) and later blocks its interact target (H29). What the slot held goes onto the cursor,
--- as on the game's buttons; a key that does a game action takes nothing. The buttons belong to UIParent and are put
--- over their cells as they turn on: anchored to a cell, a protected frame would forbid moving the cell in combat.
-local DROP_WRAP = [[
-  local slot = self:GetAttribute("action")
-  if kind and slot then return "action", slot end
-  return false
-]]
-local dropHeader, dropsOn
-
--- after the game has placed it: HexHUD's own entry for a pool slot remembers what the slot holds now (Engine.lua)
-local function AfterDrop(self)
-  local slot = self:GetAttribute("action")
-  if slot then ns.EngineOwnSlotChanged(slot) end
-end
-
-local function AddDropTarget(h)
-  if InCombatLockdown() or not SecureHandlerWrapScript then return end
-  if not dropHeader then dropHeader = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate") end
-  local drop = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
-  drop:SetFrameStrata("MEDIUM")
-  drop:SetFrameLevel(40) -- above Engine.lua's secure buttons (30), which take no drop
-  drop:EnableMouse(false)
-  drop:RegisterForClicks("LeftButtonDown", "LeftButtonUp") -- the template acts on one, as the game's setting says
-  SecureHandlerWrapScript(drop, "OnReceiveDrag", dropHeader, DROP_WRAP)
-  drop:HookScript("OnClick", AfterDrop)
-  drop:HookScript("OnReceiveDrag", AfterDrop)
-  h.drop = drop
-end
-
--- Out of combat only. On: the slot the cell shows (none on a game action's key: the drop stays on the cursor) and
--- the button over the cell, in UIParent's scale; a secret place or size keeps the last (H29).
-local function SetDrop(h, on)
-  local drop = h.drop
-  if not drop then return end
-  local slot = on and (h.eslot or (h.btn and h.key ~= "special" and ButtonSlot(h.btn))) or nil
-  if drop:GetAttribute("action") ~= slot then
-    drop:SetAttribute("type", slot and "action" or nil)
-    drop:SetAttribute("action", slot)
-  end
-  if on then
-    local x, y = h:GetCenter()
-    local width, height = h:GetSize()
-    local own, screen = h:GetEffectiveScale(), UIParent:GetEffectiveScale()
-    if x and y and not ns.AnySecret(x, y, width, height, own, screen) and screen > 0 then
-      local k = own / screen
-      drop:ClearAllPoints()
-      drop:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * k, y * k)
-      drop:SetSize(width * k, height * k)
-    end
-  end
-  if drop:IsMouseEnabled() ~= on then drop:EnableMouse(on) end
-end
-
-local function SetDrops(buttons, on)
-  for i = 1, #buttons do SetDrop(buttons[i], on) end
-end
-
--- off as combat begins (PLAYER_REGEN_DISABLED comes before the lockdown)
-local function DropsOff()
-  dropsOn = nil
-  SetDrops(hexes, false)
-  for _, row in pairs(fullRows) do SetDrops(row, false) end
-end
-
--- on the cursor's changes, the panel shown or hidden, single or full, and each redraw while they are on (Follow);
--- an error turns them off (ns.Guard)
-local UpdateDrops = ns.Guard("cell drops", function()
-  if InCombatLockdown() then return end
-  local shown = GetCursorInfo() ~= nil and ns.EnginePanelVisible or false
-  local full = shown and ns.EngineFullPanelVisible or false
-  dropsOn = shown or nil
-  SetDrops(hexes, shown and not full)
-  for _, row in pairs(fullRows) do SetDrops(row, full) end
-end, DropsOff)
-
 local function SetFullCellShape(h, octagonal)
   local shape = octagonal and "minimap_8_mask" or "hex"
   local border = octagonal and "action_octagon_border" or ns.HexBorder(h.size)
@@ -1425,6 +1342,7 @@ local function SetFullCellShape(h, octagonal)
   h.SquareMask:SetTexture(ns.MEDIA .. shape, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
   h.cooldown:SetSwipeTexture(ns.MEDIA .. shape)
   h.pushed:SetTexture(ns.MEDIA .. shape)
+  h.hover:SetTexture(ns.MEDIA .. shape)
   h.border:SetTexture(ns.MEDIA .. border)
   h.active:SetTexture(ns.MEDIA .. border)
   h.proc:SetTexture(ns.MEDIA .. glow)
@@ -1610,7 +1528,6 @@ local function CreateFullRows()
       h.badge.ring:SetSize(13, 13)
       h.badge.tex:SetSize(8, 8)
       h.badge.text:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
-      AddDropTarget(h)
       row[i] = h
     end
     fullRows[definition[1]] = row
@@ -2207,6 +2124,62 @@ local function SetPressed(h, down)
   if down then h.flash:Stop(); h.flash:Play() end
 end
 
+-- ---------- the mouse on a cell (H59) ----------
+-- Each cell on screen has a secure button of HexHUD's over it (Engine.lua: click, drag out, drop in, as the game's
+-- gamepad buttons). These post-hooks on it, insecure, only draw on HexHUD's own cell: the tooltip of what the cell
+-- does, the hover highlight and the pressed look, which Follow keeps with the controller's.
+local function CellTip(self)
+  if GameTooltip:IsForbidden() then return end
+  if GetCVar("UberTooltips") == "1" then
+    GameTooltip_SetDefaultAnchor(GameTooltip, self)
+  else
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  end
+  local slot = self:GetAttribute("dragslot")
+  if slot and GameTooltip:SetAction(slot) then
+    self.UpdateTooltip = CellTip
+    return
+  end
+  self.UpdateTooltip = nil
+  local label = ns.ENGINE_SPECIAL_LABEL and ns.ENGINE_SPECIAL_LABEL[self:GetAttribute("special")]
+  if label then
+    GameTooltip:SetText(ns.OptionsText(label))
+    GameTooltip:Show()
+  else
+    GameTooltip:Hide()
+  end
+end
+
+local function CellEnter(self)
+  self.cell.hover:Show()
+  CellTip(self)
+end
+
+local function CellLeave(self)
+  self.cell.hover:Hide()
+  self.UpdateTooltip = nil
+  if not GameTooltip:IsForbidden() and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+end
+
+local function CellMouseDown(self)
+  self.cell.mouseDown = true
+  SetPressed(self.cell, true)
+end
+
+local function CellMouseUp(self)
+  self.cell.mouseDown = nil
+  SetPressed(self.cell, false)
+end
+
+function ns.CellMouse(button, cell)
+  button.cell = cell
+  button:HookScript("OnEnter", CellEnter)
+  button:HookScript("OnLeave", CellLeave)
+  button:HookScript("OnMouseDown", CellMouseDown)
+  button:HookScript("OnMouseUp", CellMouseUp)
+  button:HookScript("OnDragStart", CellMouseUp) -- a drag takes the press: no mouse-up comes
+end
+
 local function ControllerDown(i)
   local ok, down = pcall(IsKeyDown, ns.ENGINE_KEYS[i])
   return ok and not (issecretvalue and issecretvalue(down)) and down == true
@@ -2287,7 +2260,6 @@ local function Follow(elapsed)
       for _, row in pairs(fullRows) do DimHexes(row) end
       ns.EnginePanelVisible, ns.EngineFullPanelVisible, lastShown, lastBar, lastView = nil, nil, false, nil, nil
       ns.SetLayersUnlocked(layersUnlocked)
-      UpdateDrops()
     end
     -- true: nothing to follow, the follower sleeps until ns.WakeGamepadPanel (H11). A gap between the game's bars
     -- and a secret visibility of its bar are read again next frame.
@@ -2297,7 +2269,6 @@ local function Follow(elapsed)
     wait = 0
     ns.EnginePanelVisible, lastShown = true, true
     ns.SetLayersUnlocked(layersUnlocked)
-    UpdateDrops()
     ForgetHexes(hexes)
     for _, row in pairs(fullRows) do ForgetHexes(row) end
   end
@@ -2331,7 +2302,6 @@ local function Follow(elapsed)
       for _, row in pairs(fullRows) do DimHexes(row) end
     end
     RefreshPlacementHandles()
-    UpdateDrops()
     lastBar = nil
   end
   -- Follow the native fade without inheriting the alpha used to suppress PageUnit; each frame, so set only when it
@@ -2345,7 +2315,7 @@ local function Follow(elapsed)
     if not looting and view then activeLayer = view:match("%-(%a+)$") end
     if targeting then activeLayer = "base" end
     for key, row in pairs(fullRows) do
-      for i, h in ipairs(row) do SetPressed(h, key == activeLayer and ControllerDown(i) or false) end
+      for i, h in ipairs(row) do SetPressed(h, key == activeLayer and ControllerDown(i) or h.mouseDown or false) end
     end
   else
     for i, h in ipairs(hexes) do
@@ -2354,7 +2324,7 @@ local function Follow(elapsed)
       -- a secret button state of the game's button is not compared (H29): the hex keeps its look that pass (H50)
       if not ns.AnySecret(state) then
         local down = view and ControllerDown(i) or state == "PUSHED"
-        SetPressed(h, down or false)
+        SetPressed(h, down or h.mouseDown or false)
       end
     end
   end
@@ -2369,7 +2339,6 @@ local function Follow(elapsed)
   if full then
     ShowFullRows(fullView, topBar, activeLayer or (preview and "base"), formLayer, targeting and bar, layer)
     pageLabel:SetText("")
-    if dropsOn then UpdateDrops() end
     return
   end
   if shownView then
@@ -2377,7 +2346,6 @@ local function Follow(elapsed)
   else
     CopyBarRow(hexes, bar, layer)
   end
-  if dropsOn then UpdateDrops() end
 
   -- the game's page (LB + D-pad), shown when it is not page 1 or while the game's page tracker is open
   local tracker = pu.PageTracker
@@ -2403,7 +2371,6 @@ function ns.InitNativeGamepadSkin()
   ns.EngineDisplayButtons = hexes
   for i, info in ipairs(SLOTS) do
     hexes[i] = CreateHex("HexHUDButton" .. i, info, L.btnR * 2, singleFrame)
-    AddDropTarget(hexes[i])
   end
   CreateFullRows()
   ns.OnUnitPlacement(function()
@@ -2421,9 +2388,6 @@ function ns.InitNativeGamepadSkin()
   CreateLayers()
   ns.ApplyGamepadPanelLayout()
   ns.On("PLAYER_REGEN_ENABLED", ns.ApplyGamepadPanelLayout)
-  ns.On("CURSOR_CHANGED", UpdateDrops)
-  ns.On("PLAYER_REGEN_DISABLED", DropsOff)
-  ns.On("PLAYER_REGEN_ENABLED", UpdateDrops)
   ns.On("LOOT_OPENED", function() lootOpen = true end)
   ns.On("LOOT_CLOSED", function() lootOpen = nil end)
   ns.On("PLAYER_ENTERING_WORLD", function() lootOpen = nil end)
@@ -2445,7 +2409,6 @@ function ns.InitNativeGamepadSkin()
     else
       self:SetScript("OnUpdate", nil)
       ns.engineDisplayFailed, ns.EnginePanelVisible, ns.EngineFullPanelVisible = true, nil, nil
-      UpdateDrops()
       if placementEditor then placementEditor:Hide() end
       ns.SetLayersUnlocked(false)
       cluster:SetAlpha(0)

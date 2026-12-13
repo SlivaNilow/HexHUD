@@ -17,6 +17,7 @@
 --   Engine.lua        own secure header: override bindings to its own buttons, to the game's top bar buttons
 --                     (special keys) and stance bar buttons (forms); secure show / hide watchers (own child frames)
 --                     on the targeting, possess and shortcut bars and on GamepadRadial; action slots 169-180 (bar 8)
+--                     own secure buttons over the cells: a /click macro on the game's top bar buttons (special keys)
 --   Binds.lua         action slots written from the bindings tab: gamepad pages, stance bars, 169-180
 --   MapKey.lua        priority override binding Select (PADBACK) -> TOGGLEWORLDMAP
 --   DesktopBars.lua   keyboard bars: their buttons' "actionpage" attribute (secure state driver), Shift / Ctrl / Alt
@@ -91,7 +92,7 @@
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
 --   * an action slot changed by addon code (PlaceAction, PickupAction): ACTIONBAR_SLOT_CHANGED is a synchronous
 --     event, so what the game's gamepad bar writes then stays HexHUD's; a HUD cell lets the game do it (secure
---     buttons, Buttons.lua, H57); the bindings window and the consumables button still do it themselves (H58)
+--     buttons and wraps, Engine.lua, H57, H59); the bindings window and the consumables button still do it (H58)
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
 --
 -- Work each frame and on frequent events (H11):
@@ -109,7 +110,8 @@
 --   Layout.lua        sizes and positions (same numbers as HexPad), unit placement, Edit Mode layout copies
 --   Hider.lua         the game's frames made transparent or faded: XP bars, chat, quest list, bars, buffs, cooldowns
 --   Buttons.lua       the game's gamepad buttons in the hex look, and HexHUD's own gamepad panels over them
---   Engine.lua        HexHUD's gamepad panels by target: secure override bindings, pages, forms, the slot pool
+--   Engine.lua        HexHUD's gamepad panels by target: secure override bindings, pages, forms, the slot pool, the
+--                     cells' mouse
 --   Units.lua         HexHUD art on Blizzard's player, target, focus, boss, ToT and pet frames; pet nameplates
 --   Party.lua         the game's party frames (PartyFrame) in the same look
 --   Auras.lua         target auras, target info tooltip, hexagon look for the player buffs

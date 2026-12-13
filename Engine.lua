@@ -48,6 +48,8 @@ local header, pending, yielding, radialWatcher, formBar
 local slotRefreshQueued, formRememberQueued, stanceFirst
 local slots, specials = {}, {}
 local mouseButtons = {}
+local rowButtons = {} -- the full layouts' cells' buttons (H59)
+local locksSet, lockedSeen
 local formButtons = {}
 
 local function Setting(name, create)
@@ -283,6 +285,7 @@ end
 -- Trigger bindings have a different owner so layer changes never clear the
 -- bindings used to deliver their release events.
 local UPDATE = [[
+  self:RunAttribute("rows")
   local mode = self:GetAttribute("state-mode") or "none"
   local triggers = self:GetFrameRef("triggers")
   local gameBar = false
@@ -322,11 +325,7 @@ local UPDATE = [[
     local formButton = form and self:GetAttribute("formbutton" .. i)
     local special = not formButton and self:GetAttribute("special-" .. key .. "-" .. i)
     local proxy = self:GetFrameRef("action" .. i)
-    local slot = not special and (self:GetAttribute("slot-" .. key .. "-" .. i) or 0) or 0
-    if formButton then slot = self:GetFrameRef("form" .. i):GetID() or 0 end
-    proxy:SetAttribute("type", slot > 0 and "action" or nil)
-    proxy:SetAttribute("action", slot > 0 and slot or nil)
-    proxy:EnableMouse(proxy:GetAttribute("mouse-ready") == true)
+    self:RunAttribute("cell", "action" .. i, key, i, form, proxy:GetAttribute("mouse-ready") == true)
     if formButton then
       self:SetBindingClick(false, pad, formButton)
     elseif special == "jump" then
@@ -356,6 +355,124 @@ local REFRESH = [[
   local owner = self:GetFrameRef("header")
   owner:SetAttribute("state-refresh", (owner:GetAttribute("state-refresh") or 0) + 1)
 ]]
+
+-- ---------- the mouse on the cells (H59) ----------
+-- Each cell on screen has a secure button over it that does what the cell shows, as the game's gamepad buttons do:
+-- a click uses the action (or puts what is on the cursor there: the template's UseAction), a drag picks it up (with
+-- "Lock action bars" only with the pickup modifier), a drop puts the cursor's action in and picks up what was there.
+-- The game does both drags (the secure wrap's "action" pickup), never HexHUD's PlaceAction / PickupAction: their
+-- ACTIONBAR_SLOT_CHANGED is a synchronous event, and what the game's gamepad bar writes then would stay HexHUD's
+-- (tainted) and later block its interact target (H29, H57). The single panel's are the key buttons themselves
+-- (HexHUDEngineButton1-8), the full layouts' rows have their own; Buttons.lua draws the tooltip, hover and press.
+local DRAG_OUT = [[
+  local slot = self:GetAttribute("dragslot")
+  if not slot or (self:GetAttribute("locked") and not IsModifiedClick("PICKUPACTION")) then return false end
+  return "action", slot
+]]
+
+local DROP_IN = [[
+  local slot = self:GetAttribute("dragslot")
+  if kind and slot then return "action", slot end
+  return false
+]]
+
+-- One cell's button, for key i of panel key: a form's key acts on the form's slot (the stance bar button's ID), a
+-- special key presses and releases the game's top bar button that does it, as its key's binding click (a secure
+-- /click macro: a frame handle in "clickbutton" is not a frame, and the template's click is the release only, which
+-- the game's button skips with "ActionButtonUseKeyDown"); jump and a special without such a button do nothing; the
+-- others use their slot.
+local CELL = [[
+  local ref, key, i, form, on = ...
+  local button = self:GetFrameRef(ref)
+  local formButton = form and self:GetAttribute("formbutton" .. i) and self:GetFrameRef("form" .. i)
+  local special = not formButton and self:GetAttribute("special-" .. key .. "-" .. i)
+  local slot = 0
+  if formButton then
+    slot = formButton:GetID() or 0
+  elseif not special then
+    slot = self:GetAttribute("slot-" .. key .. "-" .. i) or 0
+  end
+  local name = special and special ~= "jump" and self:GetAttribute("gamebutton-" .. special)
+  button:SetAttribute("type", name and "macro" or (slot > 0 and "action") or nil)
+  button:SetAttribute("macrotext", name and ("/click " .. name .. " LeftButton 1\n/click " .. name) or nil)
+  button:SetAttribute("action", slot > 0 and slot or nil)
+  button:SetAttribute("dragslot", slot > 0 and slot or nil)
+  button:SetAttribute("special", special or nil)
+  button:EnableMouse(on == true)
+]]
+
+-- The full layouts' rows, each its layer of the target's panel. The keys may be the game's (a window open): the
+-- rows still show that panel and act on it. None takes the mouse while the game's gamepad bar is hidden (no Gamepad
+-- UI: no panel either), in the game's Edit Mode (rows-blocked), after the panel's display stopped, in a vehicle or
+-- pet battle, or with the possess or shortcuts bar or the Start radial up (the panel shows the game's bar then);
+-- while LB/RB hold a targeting bar the base row shows that bar and takes none.
+local ROWS = [[
+  local mode = self:GetAttribute("state-mode") or "none"
+  local main = self:GetFrameRef("main")
+  local on = self:GetAttribute("enabled") and self:GetAttribute("full-layout") and mode ~= "game"
+    and not self:GetAttribute("rows-blocked") and not self:GetAttribute("display-failed")
+    and main and main:IsVisible()
+  local targeting = false
+  for i = 1, self:GetAttribute("gamebar-count") or 0 do
+    local bar = self:GetFrameRef("gamebar" .. i)
+    if bar and bar:IsShown() then
+      if self:GetAttribute("gamebar-targeting" .. i) then targeting = true else on = false end
+    end
+  end
+  local radial = self:GetFrameRef("radial")
+  if radial and radial:IsVisible() then on = false end
+  local use = self:GetAttribute("use-" .. mode) or mode
+  local form = (tonumber(self:GetAttribute("state-form")) or 0) > 0 and self:GetAttribute("form-layer")
+  for r = 1, 4 do
+    local layer = self:GetAttribute("rowlayer" .. r)
+    for i = 1, 8 do
+      local ref = "row-" .. layer .. i
+      if self:GetFrameRef(ref) then
+        local rowOn = on and not (targeting and layer == "base")
+        self:RunAttribute("cell", ref, use .. "-" .. layer, i, form == layer, rowOn)
+      end
+    end
+  end
+]]
+local ROW_LAYERS = { "base", "L", "R", "LR" }
+
+-- after the game's drag, or a click with something on the cursor: HexHUD's own entry for a pool slot remembers what
+-- the slot holds now (a plain click or key press, in combat too, changes nothing and is left alone)
+local function AfterDrag(self)
+  local slot = self:GetAttribute("dragslot")
+  if slot then ns.EngineOwnSlotChanged(slot) end
+end
+
+local function NoteCursor(self)
+  self.cursorHeld = GetCursorInfo() ~= nil
+end
+
+local function AfterClick(self)
+  if self.cursorHeld then AfterDrag(self) end
+end
+
+local function SetupMouse(button, cell)
+  button:RegisterForDrag("LeftButton", "RightButton")
+  SecureHandlerWrapScript(button, "OnDragStart", header, DRAG_OUT)
+  SecureHandlerWrapScript(button, "OnReceiveDrag", header, DROP_IN)
+  button:HookScript("OnDragStart", AfterDrag)
+  button:HookScript("OnReceiveDrag", AfterDrag)
+  button:HookScript("PreClick", NoteCursor)
+  button:HookScript("OnClick", AfterClick)
+  if ns.CellMouse then ns.CellMouse(button, cell) end
+end
+
+-- the game's "Lock action bars" for the drag out (DRAG_OUT); out of combat (Push, Sync)
+local function SetLocks()
+  local get = Settings and Settings.GetValue
+  local ok, locked = false, nil
+  if get then ok, locked = pcall(get, "lockActionBars") end
+  locked = ok and not ns.AnySecret(locked) and locked == true or nil
+  if locksSet and locked == lockedSeen then return end
+  locksSet, lockedSeen = true, locked
+  for _, button in ipairs(mouseButtons) do button:SetAttribute("locked", locked) end
+  for _, button in ipairs(rowButtons) do button:SetAttribute("locked", locked) end
+end
 
 -- A page with nothing of the player's on it (no action, no special key chosen in the bindings window) is used
 -- as the page before it, friend -> enemy -> none, as 1.1.3 did (owner's decision): an empty page left every
@@ -387,12 +504,17 @@ local function FormLayer()
 end
 
 local function Push()
-  -- The full layouts are artwork. Keep the original mouse hitboxes from
-  -- intercepting clicks while their cells are covered by the full layout.
+  -- The single panel's key buttons take the mouse only in its layout: a full layout's cells cover theirs and have
+  -- their own buttons (ROWS, H59).
   local mouseReady = ns.GamepadPanelAcceptsMouse()
   for _, button in ipairs(mouseButtons) do
     if button:GetAttribute("mouse-ready") ~= mouseReady then button:SetAttribute("mouse-ready", mouseReady) end
   end
+  -- the full layouts take the mouse on their own rows instead (ROWS, H59)
+  if header:GetAttribute("full-layout") ~= not mouseReady then header:SetAttribute("full-layout", not mouseReady) end
+  local failed = ns.engineDisplayFailed or nil
+  if header:GetAttribute("display-failed") ~= failed then header:SetAttribute("display-failed", failed) end
+  SetLocks()
   header:SetAttribute("form-layer", FormLayer())
   for set in pairs(PAGES) do
     for layer in pairs(LAYERS) do
@@ -420,10 +542,14 @@ local function Create()
   if header then return true end
   local pu = ns.GamepadPageUnit()
   local bars = pu and pu.actionBars
-  if not (bars and bars.topBar and ns.EngineDisplayButtons and RegisterStateDriver) then return false end
+  if not (bars and bars.topBar and ns.EngineDisplayButtons and ns.EngineFullRows and RegisterStateDriver) then
+    return false
+  end
 
   header = CreateFrame("Frame", "HexHUDEngine", UIParent, "SecureHandlerStateTemplate")
   header:SetAttribute("update", UPDATE)
+  header:SetAttribute("cell", CELL)
+  header:SetAttribute("rows", ROWS)
   header:SetAttribute("_onstate-mode", [[ self:RunAttribute("update") ]])
   header:SetAttribute("_onstate-refresh", [[ self:RunAttribute("update") ]])
   header:SetAttribute("_onstate-form", [[ self:RunAttribute("update") ]])
@@ -441,9 +567,31 @@ local function Create()
       button:SetFrameStrata("MEDIUM")
       button:SetFrameLevel(30)
       mouseButtons[#mouseButtons + 1] = button
+      SetupMouse(button, cell)
     end
     button:EnableMouse(false)
     header:SetFrameRef("action" .. i, button)
+  end
+  -- the full layouts' cells: own buttons, set by ROWS (H59)
+  for r, layer in ipairs(ROW_LAYERS) do
+    header:SetAttribute("rowlayer" .. r, layer)
+    local row = ns.EngineFullRows[layer]
+    for i = 1, #KEYS do
+      local cell = row and row[i]
+      if cell then
+        local button = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+        button:RegisterForClicks("AnyDown", "AnyUp")
+        button:SetAttribute("checkselfcast", true)
+        button:SetAttribute("checkfocuscast", true)
+        button:SetAllPoints(cell)
+        button:SetFrameStrata("MEDIUM")
+        button:SetFrameLevel(30)
+        button:EnableMouse(false)
+        SetupMouse(button, cell)
+        header:SetFrameRef("row-" .. layer .. i, button)
+        rowButtons[#rowButtons + 1] = button
+      end
+    end
   end
   for special, i in pairs(SPECIAL_FACE) do
     local button = ns.GameButton(bars.topBar, ns.SLOTS[i])
@@ -478,6 +626,9 @@ local function Create()
     if bar then
       count = count + 1
       header:SetFrameRef("gamebar" .. count, bar)
+      if key == "friendlyTargetingBar" or key == "hostileTargetingBar" then
+        header:SetAttribute("gamebar-targeting" .. count, true)
+      end
       local watcher = CreateFrame("Frame", nil, bar, "SecureHandlerShowHideTemplate")
       watcher:SetSize(1, 1)
       watcher:SetFrameRef("header", header)
@@ -486,6 +637,17 @@ local function Create()
     end
   end
   header:SetAttribute("gamebar-count", count)
+  -- the game's gamepad bar: hidden, no row takes the mouse (ROWS). Its watcher is referenced, as the radial's: it is
+  -- protected, so its handle can be read in combat.
+  local main = _G.GamepadMainActionBarFrame
+  if main then
+    local watcher = CreateFrame("Frame", nil, main, "SecureHandlerShowHideTemplate")
+    watcher:SetSize(1, 1)
+    watcher:SetFrameRef("header", header)
+    watcher:SetAttribute("_onshow", REFRESH)
+    watcher:SetAttribute("_onhide", REFRESH)
+    header:SetFrameRef("main", watcher)
+  end
   -- The Start radial menu takes the D-pad, B, the shoulders and the right stick, not A/X/Y, and Sync does not
   -- run in combat: its own watcher gives all the keys back to the game while it is open. The watcher is
   -- referenced instead of the radial: it is protected, so its handle can be read in combat.
@@ -672,6 +834,13 @@ local function Sync()
   MoveOldPool()
   if pending then return ns.ApplyEngine() end
   if not header or not header:GetAttribute("enabled") then return end
+  SetLocks()
+  -- the game's Edit Mode selects its own bars with the mouse: the rows give it way (ROWS)
+  local blocked = ns.IsLayoutEditing() or nil
+  if blocked ~= header:GetAttribute("rows-blocked") then
+    header:SetAttribute("rows-blocked", blocked)
+    header:Execute([[ self:RunAttribute("rows") ]])
+  end
   local want = GameWantsInput()
   if want ~= yielding then
     yielding = want
