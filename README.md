@@ -50,7 +50,7 @@ moved.
   or with `/hexhud`.
 - Optional **HexHUD panels by target** use actions for no target, a living enemy or a living ally, with
   a base, LT, RT and LT+RT layer for each. The game handles its own targeting and special bars. Use the
-  **Gamepad** editor to assign actions and **Copy from** to make an editable copy of another tab.
+  **Bindings** tab to assign actions and **Copy from** to make an editable copy of another tab.
   In stealth or a form one layer of every set plays the game's stance bar, as the game's own bar does. The layer
   comes from the game's stance bar setting in the gamepad options (`GamepadStanceBarOverride`): left bar — LT,
   right — RT, bottom — LT+RT, top — base; the page in it does not matter.
@@ -78,7 +78,7 @@ Choose Game language, English or Русский using **Language** next to the H
 | `/hexhud unitposition top` · `middle` · `bottom` | HexHUD controls layout |
 | `/hexhud selectmap on` · `off` | Select opens the world map |
 | `/hexhud engine on` · `off` | HexHUD gamepad panels by target |
-| `/hexhud binds` | settings window on the Gamepad tab |
+| `/hexhud binds` | settings window on the Bindings tab |
 | `/hexhud bars` | page rules for built-in keyboard and mouse action bars |
 | `/hexhud glow <spellID> <count\|off> [combo\|mana\|rage\|focus\|energy\|shards\|holy]` | highlight an action when its resource reaches the threshold |
 | `/hexhud dump` | diagnostic report, saved to SavedVariables |
@@ -143,8 +143,8 @@ HexPad забирал себе кнопки геймпада и прятал ф�
   вкладки. Откройте настройки кнопкой **HexHUD** в меню игры, кнопкой **H** на миникарте
   или командой `/hexhud`.
 - По желанию можно включить **панели HexHUD по цели**. У наборов «Без цели», «Враг» и «Союзник» по четыре
-  слоя (база, LT, RT, LT+RT). Выбор цели и специальные панели обрабатывает игра. В редакторе на вкладке
-  **«Геймпад»** можно назначить действия и сделать редактируемую копию другого набора через **«Скопировать с»**.
+  слоя (база, LT, RT, LT+RT). Выбор цели и специальные панели обрабатывает игра. На вкладке **«Бинды»**
+  можно назначить действия и сделать редактируемую копию другого набора через **«Скопировать с»**.
   В стелсе и в формах один слой каждого набора берёт действия панели стойки, как родная панель игры. Какой —
   задаёт настройка игры **«Наложение индикатора стойки»** (настройки геймпада, раздел «Панели команд»): левая
   панель — LT, правая — RT, нижняя — LT+RT, верхняя — база; страница в ней не важна.
