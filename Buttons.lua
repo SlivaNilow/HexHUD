@@ -21,6 +21,7 @@ local IsUsableAction = api("IsUsableAction")
 local IsActionInRange = api("IsActionInRange")
 local IsCurrentAction = api("IsCurrentAction")
 local IsAutoRepeatAction = api("IsAutoRepeatAction")
+local IsAttackAction = api("IsAttackAction")
 local GetActionDisplayCount = api("GetActionDisplayCount")
 local GetActionInfo = api("GetActionInfo")
 local GetSpellPowerCost = (C_Spell and C_Spell.GetSpellPowerCost) or _G.GetSpellPowerCost
@@ -1010,6 +1011,53 @@ function Try.ShowActive(active, slot)
   active:SetShown(IsCurrentAction(slot) or IsAutoRepeatAction(slot))
 end
 
+-- ---------- the attack flash (H61) ----------
+-- As the game's action buttons (ActionBarActionButtonMixin:UpdateFlash and OnUpdate): while auto attack or an
+-- auto-repeat spell (Shoot, a wand) is on, its cell's red flash turns on and off every ATTACK_BUTTON_FLASH_TIME
+-- (0.4 s), shown at once. One driver for all cells, running only while one flashes (H11).
+local FLASH_TIME = ATTACK_BUTTON_FLASH_TIME or 0.4
+local FLASH_ATLAS = "UI-HUD-ActionBar-IconFrame-Flash" -- Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml
+local attackFlash = { cells = {}, count = 0, on = true, left = 0 }
+attackFlash.driver = CreateFrame("Frame")
+attackFlash.driver:Hide()
+attackFlash.driver:SetScript("OnUpdate", function(_, elapsed)
+  local left = attackFlash.left - elapsed
+  if left <= 0 then
+    local over = -left
+    if over >= FLASH_TIME then over = 0 end
+    left = FLASH_TIME - over
+    attackFlash.on = not attackFlash.on
+    for h in pairs(attackFlash.cells) do h.attack:SetShown(attackFlash.on) end
+  end
+  attackFlash.left = left
+end)
+
+local function SetAttackFlash(h, on)
+  on = on and true or nil
+  local cells = attackFlash.cells
+  if cells[h] == on then return end
+  cells[h] = on
+  if on then
+    if attackFlash.count == 0 then
+      attackFlash.on, attackFlash.left = true, FLASH_TIME
+      attackFlash.driver:Show()
+    end
+    attackFlash.count = attackFlash.count + 1
+    h.attack:SetShown(attackFlash.on)
+  else
+    attackFlash.count = attackFlash.count - 1
+    h.attack:Hide()
+    if attackFlash.count <= 0 then
+      attackFlash.count = 0
+      attackFlash.driver:Hide()
+    end
+  end
+end
+
+function Try.Attacking(slot)
+  return (IsAttackAction(slot) and IsCurrentAction(slot)) or IsAutoRepeatAction(slot) or false
+end
+
 local function UpdateUsable(h, slot)
   local icon = h.icon
   local source = h.btn and (h.btn.icon or h.btn.Icon)
@@ -1023,6 +1071,9 @@ local function UpdateUsable(h, slot)
   if not pcall(Try.ShowActive, h.active, slot) then
     h.active:Hide()
   end
+  -- a secret answer is not tested (H29): no flash that pass
+  local ok, attacking = pcall(Try.Attacking, slot)
+  SetAttackFlash(h, ok and not ns.AnySecret(attacking) and attacking)
 end
 
 -- In the simple look the game's proc is the halo around the cell and the resource rule the fill inside it; the
@@ -1086,6 +1137,7 @@ local function ClearHex(h)
   h.cooldown:Clear()
   h.count:SetText("")
   h.active:Hide()
+  SetAttackFlash(h, false)
   SetProc(h, false)
 end
 
@@ -1146,6 +1198,7 @@ end
 local function ShowCopy(h, btn, special, slot)
   h.count:SetText("")
   h.active:Hide()
+  SetAttackFlash(h, false) -- UpdateUsable lights it again for the slot the game's button shows
   SetProc(h, false)
   local src = special or btn.icon or btn.Icon
   if not (src and ns.ShownNotSecret(src) and (src:GetTexture() or (src.GetAtlas and src:GetAtlas()))) then
@@ -1294,6 +1347,18 @@ local function CreateHex(name, info, size, parent)
   for _, t in ipairs(h.resGlow) do t:SetSize(size * RESOURCE_GLOW_SCALE, size * RESOURCE_GLOW_SCALE) end
   h.active = ns.Tex(over, "ARTWORK", ns.HexBorder(size - 6), size - 6, size - 6, 1, 1, 1, 0.9, "ADD")
   h.active:Hide()
+  -- the attack flash: the game's own art, as its gamepad buttons stretch it over the whole button, in the cell's
+  -- shape (H61); a client without that art gets a red cell
+  h.attack = over:CreateTexture(nil, "ARTWORK", nil, -1)
+  h.attack:SetAllPoints(h)
+  if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(FLASH_ATLAS) then
+    h.attack:SetAtlas(FLASH_ATLAS)
+  else
+    h.attack:SetTexture(ns.MEDIA .. "hex")
+    h.attack:SetVertexColor(1, 0.15, 0.15, 0.55)
+  end
+  h.attack:AddMaskTexture(h.resMask)
+  h.attack:Hide()
   h.pushed = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.14, "ADD")
   h.hover = ns.Tex(over, "ARTWORK", "hex", size, size, 1, 1, 1, 0.08, "ADD") -- the mouse over it (H59)
   h.hover:Hide()
@@ -2195,7 +2260,10 @@ end
 
 -- Cells going out of sight put their glow out, so no animation runs unseen; the redraw lights it again.
 local function DimHexes(buttons)
-  for _, h in ipairs(buttons) do SetProc(h, false) end
+  for _, h in ipairs(buttons) do
+    SetProc(h, false)
+    SetAttackFlash(h, false)
+  end
 end
 
 -- A row of cells copying what one of the game's bars draws (LB/RB's targeting bars, possess, ...).
