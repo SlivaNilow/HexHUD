@@ -93,16 +93,16 @@ function ns.UseOwnGamepadPage(set)
   ns.EngineChanged()
 end
 
--- Does a target of this kind (enemy / friend) switch to its own panel? The check boxes on the bindings tab (H63):
--- off, such a target gets the No Target panel (Push); its own page stays as it is, still edited there.
+-- Does a target of this kind (enemy / friend) switch to its own panel? The bindings tab's check boxes, off by
+-- default (H63, H64): off, it gets the No Target panel (Push); its own page stays as it is, still edited there.
 function ns.GamepadPageSwitches(set)
-  local off = Setting("panelOff")
-  return not (off and off[set] == true)
+  local on = Setting("panelOn")
+  return on ~= nil and on[set] == true
 end
 
 function ns.SetGamepadPageSwitches(set, on)
   if set == "none" or not PAGES[set] then return end
-  Setting("panelOff", true)[set] = not on or nil
+  Setting("panelOn", true)[set] = on or nil
   ns.EngineChanged()
 end
 

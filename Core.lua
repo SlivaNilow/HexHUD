@@ -742,6 +742,8 @@ ns.On("ADDON_LOADED", function(_, name)
     db.optionsLanguage = oldLanguage
   end
   db.language = nil
+  -- H63 kept the enemy / ally panels on unless engine.panelOff said so; they are off unless engine.panelOn (H64)
+  if type(db.engine) == "table" then db.engine.panelOff = nil end
   -- the hooks ns.Guard stopped: one session back is kept. The last session's move to hookFailuresBefore (older ones
   -- are dropped) and this one's start empty, before ns.db is set: StopGuard writes only through ns.db
   db.hookFailuresBefore = type(db.hookFailures) == "table" and db.hookFailures or nil
