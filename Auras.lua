@@ -137,6 +137,15 @@ local function InitTargetAuras()
   -- (TargetFrame.buffsOnTop, on in the Gamepad preset) puts them above the health bar, above the combo points'
   -- row where the class has one (Units.lua); else under the power bar. The first row is the one next to the bars.
   local onTop
+  -- the rows under the power bar: the target's cast bar goes under them (CastBar.lua, H56)
+  local rowsShown = 0
+  local function SyncCastBar()
+    local below = onTop and 0 or rowsShown
+    if below ~= target.auraRowsBelow then
+      target.auraRowsBelow = below
+      if ns.PlaceTargetCastBar then ns.PlaceTargetCastBar() end
+    end
+  end
   local function Place()
     local top = TargetFrame and TargetFrame.buffsOnTop == true or false
     if top == onTop then return end
@@ -151,6 +160,7 @@ local function InitTargetAuras()
         icon:SetPoint("TOPRIGHT", target.power, "BOTTOMRIGHT", -column * step, -3 - row * step)
       end
     end
+    SyncCastBar()
   end
   Place()
   -- the setting changed in Edit Mode or a layout applied: a post-hook that only moves HexHUD's own icons, through
@@ -167,6 +177,8 @@ local function InitTargetAuras()
   local function Update()
     if not UnitExists(UNIT) then
       f:Hide()
+      rowsShown = 0
+      SyncCastBar()
       return
     end
     f:Show()
@@ -182,6 +194,8 @@ local function InitTargetAuras()
       end
     end
     for i = shown + 1, #icons do icons[i]:Hide() end
+    rowsShown = math.ceil(shown / columns)
+    SyncCastBar()
   end
 
   local ev = CreateFrame("Frame")

@@ -32,8 +32,9 @@
 --   Party.lua         PartyFrame members: hex portrait, bar masks, name placed anew; hooksecurefunc
 --                     PartyFrame.UpdateMemberFrames and each member's UpdateAurasInternal
 --   Auras.lua         BuffFrame / DebuffFrame buttons: hex mask and border, their square borders alpha 0
---   CastBar.lua       player, target, focus and boss cast bars: HexHUD art, text placed anew; HookScript OnShow and
---                     OnEvent
+--   CastBar.lua       player, focus and boss cast bars: HexHUD art, text placed anew; HookScript OnShow and
+--                     OnEvent. The target's: its regions alpha 0 (the frame's alpha untouched), HookScript OnShow,
+--                     OnHide and OnEvent for HexHUD's own copy under its power bar (H56)
 --   PlateSkin.lua     nameplate health bar: hex mask and art; nameplate cast bar: placed under it in HexHUD art;
 --                     hooksecurefunc on its ApplyStyleAndAnchoring and UpdateAnchors, HookScript OnShow
 --   DesktopChrome.lua micro menu and bag buttons (hooksecurefunc BagsBar.UpdateDividers), XP / swing / personal
@@ -117,7 +118,7 @@
 --   Consumables.lua   place bag consumables on a native keyboard bar
 --   JunkSale.lua      sells grey junk at vendors
 --   Minimap.lua       octagon look for the game's minimap, XP ring, dragging HexHUD's minimap buttons
---   CastBar.lua       HexHUD look for Blizzard's player, target, focus and boss cast bars
+--   CastBar.lua       HexHUD look for Blizzard's player, focus and boss cast bars; the target's: HexHUD's own copy
 --   Config.lua        /hexhud commands, the diagnostic dump, reports of blocked actions (gamepadFailures)
 --   Nav.lua           gamepad navigation in HexHUD's windows
 --   Options.lua       the settings window, its game menu and minimap buttons
