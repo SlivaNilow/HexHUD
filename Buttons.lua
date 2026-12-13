@@ -1332,6 +1332,62 @@ function ns.ApplyButtons()
   UpdateAll()
 end
 
+-- ---------- something dropped on a cell (H57) ----------
+-- The cells are artwork: the mouse goes through them, in the full layouts always (Engine.lua takes it only in the
+-- single one) and in the single one while the game has the keys (a window open, the bags too). Below lie the game's
+-- gamepad buttons, invisible, of the game's own page (the one with no target) and only under some cells; past them
+-- the game takes a drop for one on the world and offers to destroy the item. So while something is on the cursor,
+-- out of combat, each cell on screen takes the drop or click itself: into the slot it shows, the target's panel or
+-- the game's bar it copies. What the slot held goes onto the cursor, as on the game's buttons; a key that does a
+-- game action takes nothing.
+local PlaceOnSlot = _G.PlaceAction or (C_ActionBar and C_ActionBar.PutActionInSlot)
+
+local function DropOnCell(self)
+  if InCombatLockdown() or not GetCursorInfo() or not PlaceOnSlot then return end
+  local h = self.cell
+  local slot = h.eslot or (h.btn and h.key ~= "special" and ButtonSlot(h.btn))
+  if not slot then return end
+  ns.EngineOwnSlotChanging(slot)
+  pcall(PlaceOnSlot, slot)
+  ns.EngineOwnSlotChanged(slot)
+end
+
+-- an own button over the cell, its mouse off until something is on the cursor; above Engine.lua's secure buttons
+-- (level 30), which take no drop
+local function AddDropTarget(h)
+  local drop = CreateFrame("Button", nil, h)
+  drop.cell = h
+  drop:SetAllPoints()
+  drop:SetFrameLevel(math.max(h:GetFrameLevel(), 30) + 10)
+  drop:EnableMouse(false)
+  drop:RegisterForClicks("LeftButtonUp")
+  drop:SetScript("OnClick", DropOnCell)
+  drop:SetScript("OnReceiveDrag", DropOnCell)
+  h.drop = drop
+end
+
+local function SetDrops(buttons, on)
+  for i = 1, #buttons do
+    local drop = buttons[i].drop
+    if drop and drop:IsMouseEnabled() ~= on then drop:EnableMouse(on) end
+  end
+end
+
+-- the cells' mouse changes only out of combat: off as it begins (PLAYER_REGEN_DISABLED comes before the lockdown)
+local function DropsOff()
+  SetDrops(hexes, false)
+  for _, row in pairs(fullRows) do SetDrops(row, false) end
+end
+
+-- on the cursor's changes, the panel shown or hidden, single or full; an error turns the drops off (ns.Guard)
+local UpdateDrops = ns.Guard("cell drops", function()
+  if InCombatLockdown() then return end
+  local shown = GetCursorInfo() ~= nil and ns.EnginePanelVisible or false
+  local full = shown and ns.EngineFullPanelVisible or false
+  SetDrops(hexes, shown and not full)
+  for _, row in pairs(fullRows) do SetDrops(row, full) end
+end, DropsOff)
+
 local function SetFullCellShape(h, octagonal)
   local shape = octagonal and "minimap_8_mask" or "hex"
   local border = octagonal and "action_octagon_border" or ns.HexBorder(h.size)
@@ -1525,6 +1581,7 @@ local function CreateFullRows()
       h.badge.ring:SetSize(13, 13)
       h.badge.tex:SetSize(8, 8)
       h.badge.text:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+      AddDropTarget(h)
       row[i] = h
     end
     fullRows[definition[1]] = row
@@ -2201,6 +2258,7 @@ local function Follow(elapsed)
       for _, row in pairs(fullRows) do DimHexes(row) end
       ns.EnginePanelVisible, ns.EngineFullPanelVisible, lastShown, lastBar, lastView = nil, nil, false, nil, nil
       ns.SetLayersUnlocked(layersUnlocked)
+      UpdateDrops()
     end
     -- true: nothing to follow, the follower sleeps until ns.WakeGamepadPanel (H11). A gap between the game's bars
     -- and a secret visibility of its bar are read again next frame.
@@ -2210,6 +2268,7 @@ local function Follow(elapsed)
     wait = 0
     ns.EnginePanelVisible, lastShown = true, true
     ns.SetLayersUnlocked(layersUnlocked)
+    UpdateDrops()
     ForgetHexes(hexes)
     for _, row in pairs(fullRows) do ForgetHexes(row) end
   end
@@ -2243,6 +2302,7 @@ local function Follow(elapsed)
       for _, row in pairs(fullRows) do DimHexes(row) end
     end
     RefreshPlacementHandles()
+    UpdateDrops()
     lastBar = nil
   end
   -- Follow the native fade without inheriting the alpha used to suppress PageUnit; each frame, so set only when it
@@ -2312,6 +2372,7 @@ function ns.InitNativeGamepadSkin()
   ns.EngineDisplayButtons = hexes
   for i, info in ipairs(SLOTS) do
     hexes[i] = CreateHex("HexHUDButton" .. i, info, L.btnR * 2, singleFrame)
+    AddDropTarget(hexes[i])
   end
   CreateFullRows()
   ns.OnUnitPlacement(function()
@@ -2329,6 +2390,9 @@ function ns.InitNativeGamepadSkin()
   CreateLayers()
   ns.ApplyGamepadPanelLayout()
   ns.On("PLAYER_REGEN_ENABLED", ns.ApplyGamepadPanelLayout)
+  ns.On("CURSOR_CHANGED", UpdateDrops)
+  ns.On("PLAYER_REGEN_DISABLED", DropsOff)
+  ns.On("PLAYER_REGEN_ENABLED", UpdateDrops)
   ns.On("LOOT_OPENED", function() lootOpen = true end)
   ns.On("LOOT_CLOSED", function() lootOpen = nil end)
   ns.On("PLAYER_ENTERING_WORLD", function() lootOpen = nil end)
@@ -2350,6 +2414,7 @@ function ns.InitNativeGamepadSkin()
     else
       self:SetScript("OnUpdate", nil)
       ns.engineDisplayFailed, ns.EnginePanelVisible, ns.EngineFullPanelVisible = true, nil, nil
+      UpdateDrops()
       if placementEditor then placementEditor:Hide() end
       ns.SetLayersUnlocked(false)
       cluster:SetAlpha(0)
