@@ -698,9 +698,12 @@ function ns.InitActionAuras()
     if debuffs then RefreshList(debuffs) end
     local snapshot
     if poll then
-      snapshot = { spells = {}, unresolvedSlots = {} }
-      local context = debuffs and "enemy" or (buffs == targetBuffs and "friend" or "self")
-      ns.db.actionAuraCombat[context] = snapshot
+      -- the aura report's combat snapshot only with "Report after combat" on (off by default, H71)
+      if ns.db.auraAutoReport then
+        snapshot = { spells = {}, unresolvedSlots = {} }
+        local context = debuffs and "enemy" or (buffs == targetBuffs and "friend" or "self")
+        ns.db.actionAuraCombat[context] = snapshot
+      end
       nextSnapshot = GetTime() + 1
     end
     wipe(found)
@@ -827,7 +830,8 @@ function ns.InitActionAuras()
   end
   ns.On("PLAYER_REGEN_DISABLED", function()
     wipe(ns.db.actionAuraCombat)
-    trace = { start = GetTime(), spells = {}, casts = {} }
+    -- the aura report's trace only with "Report after combat" on (off by default, H71); off, nothing is kept
+    trace = ns.db.auraAutoReport and { start = GetTime(), spells = {}, casts = {} } or nil
     ns.db.actionAuraTrace = trace
     nextSnapshot = 0
     RefreshAll()

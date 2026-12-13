@@ -183,7 +183,7 @@ ns.defaults = {
   glowStyle = "retail", -- look of the proc and resource rule glows: retail, sparks or simple (Buttons.lua)
   actionAuraKinds = {},
   actionAuraCombat = {},
-  auraAutoReport = false, -- the aura report after combat: off unless chosen (owner's decision; a saved choice stays)
+  auraAutoReport = false, -- the aura report after combat and its recording: off unless chosen (Q30, H71)
   consumableActionBar = 0, -- native action bar with the placement button (0 = off)
   mapButtonTray = true, -- collect addon buttons next to the minimap
   mapButtonAngles = {}, -- angles around the minimap rim, in radians

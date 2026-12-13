@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1
+
+- Aura diagnostics (Appearance tab) record a combat only while **Report after combat** is on, and it is off by
+  default. Before, every combat was recorded into the saved settings.
+- README: the gamepad panels are edited on the Bindings tab.
+
 ## 2.0.0
 
 HexHUD 2.0 styles the game's own frames instead of drawing its own copies. After updating, restart the game client:
