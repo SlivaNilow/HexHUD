@@ -864,9 +864,8 @@ end
 
 -- ---------- controller glyphs ----------
 
+-- The connected controller's glyphs; 1.x let the player pick them (H66)
 function ns.GlyphSet()
-  local g = ns.db.glyphs
-  if g == "ps" or g == "xbox" then return g end
   local ok, style = pcall(function()
     local state = C_GamePad.GetDeviceMappedState(C_GamePad.GetActiveDeviceID())
     return state and state.labelStyle
@@ -911,15 +910,12 @@ local function SetGlyph(h)
       badge.text:Show()
     end
   end
-  local style = ns.db.glyphStyle
-  if style == "mono" then r, g, bl = 0.78, 0.8, 0.86 end
   badge.tex:SetVertexColor(r, g, bl)
   badge.text:SetTextColor(r, g, bl)
-  badge.ring:SetVertexColor(r, g, bl, style == "mono" and 0.5 or 0.9)
-  local scale = style == "small" and 0.75 or 1
-  badge:SetScale(scale)
+  badge.ring:SetVertexColor(r, g, bl, 0.9)
+  badge:SetScale(1)
   PlaceGlyphBadge(h)
-  badge:SetAlpha(style == "off" and 0 or 1)
+  badge:SetAlpha(1)
 end
 
 -- The cooldown the way the game's own action buttons work it out (ActionButton_UpdateCooldown): the action's

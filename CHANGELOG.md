@@ -71,9 +71,10 @@ HexHUD 2.0 styles the game's own frames instead of drawing its own copies. After
 - An error in one of HexHUD's hooks on a game frame now turns that hook off instead of repeating; `/hexhud dump`
   lists it.
 - Less work every frame.
-- Removed: the settings reset (`/hexhud reset`), the choice of controller glyphs (`/hexhud glyphs`,
-  `/hexhud icons`), `/hexhud minimap`, `/hexhud layersreset`, `/hexhud gamepadbar`, `/hexhud frames` and
-  `/hexhud gamecast`.
+- Controller glyphs follow the connected controller: the glyph choice (`/hexhud glyphs`, `/hexhud icons`) is
+  removed, and a choice made in 1.x is reset.
+- Removed: the settings reset (`/hexhud reset`), `/hexhud minimap`, `/hexhud layersreset`, `/hexhud gamepadbar`,
+  `/hexhud frames` and `/hexhud gamecast`.
 
 ## 1.1.3
 

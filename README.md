@@ -24,8 +24,8 @@ moved.
 ## What you get
 
 - **Honeycomb action bar** mirroring the game's gamepad bar: D-pad and X / Y / B / A, the layer in use
-  (colored border per layer), cooldowns, charges, usability, procs, page number. Mouse clicks on hexes use
-  their actions out of combat.
+  (colored border per layer), cooldowns, charges, usability, procs, page number. With HexHUD panels on, the
+  hexes take the mouse like the game's buttons, in combat too: click, drag, drop, tooltips.
 - **LB+LT / RB+RT buttons** (pet portrait, class flyout) as two small hexes, each movable.
 - **Unit frames**: hexagon portraits and styled bars for the player, target, focus, pet and target of target.
   The persistent target tooltip appears in Gamepad UI. Move the native frames and player cast bar in Edit Mode.
@@ -79,7 +79,6 @@ Install, log in, done. `/hexhud` opens the settings window. To move things (with
 | `/hexhud binds` | settings window on the Gamepad tab |
 | `/hexhud bars` | page rules for built-in keyboard and mouse action bars |
 | `/hexhud glow <spellID> <count\|off> [combo\|mana\|rage\|focus\|energy\|shards\|holy]` | highlight an action when its resource reaches the threshold |
-| `/hexhud layersreset` | default spots for this layout |
 | `/hexhud dump` | diagnostic report, saved to SavedVariables |
 
 ## Key bindings
@@ -117,7 +116,8 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 ## Что внутри
 
 - **Соты панели** повторяют панель геймпада: D-pad и X / Y / B / A, текущий слой (цвет рамки), кулдауны,
-  заряды, доступность, проки, номер страницы. Вне боя действия на сотах можно применять кликом мыши.
+  заряды, доступность, проки, номер страницы. При включённых панелях HexHUD соты работают с мышью, как кнопки
+  игры, и в бою: клик, перетаскивание, подсказки.
 - **Кнопки LB+LT / RB+RT** (портрет пета, классовое меню) — две маленькие соты, каждую можно передвинуть.
 - **Рамки персонажей**: шестиугольные портреты и оформление полос игрока, цели, фокуса, питомца и цели цели.
   Постоянная подсказка о цели показывается в режиме геймпада. Штатные рамки и полоса каста игрока передвигаются в режиме «Редактировать».

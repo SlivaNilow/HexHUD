@@ -151,8 +151,6 @@ ns.defaults = {
   gamepadPanelLayout = "single",
   gamepadPanelSpots = {},
   gamepadCustomProfiles = {},
-  glyphs = "auto",
-  glyphStyle = "color",
   classSpots = {},
   optionsLanguage = "auto",
   hideGamepadPanelLabels = false,
@@ -742,6 +740,9 @@ ns.On("ADDON_LOADED", function(_, name)
     db.optionsLanguage = oldLanguage
   end
   db.language = nil
+  -- 1.x let the player pick the controller glyphs (/hexhud glyphs, /hexhud icons); 2.0 has no way to change them:
+  -- an old choice is dropped, the glyphs follow the controller (H66)
+  db.glyphs, db.glyphStyle = nil, nil
   -- H63 kept the enemy / ally panels on unless engine.panelOff said so; they are off unless engine.panelOn (H64)
   if type(db.engine) == "table" then db.engine.panelOff = nil end
   -- the hooks ns.Guard stopped: one session back is kept. The last session's move to hookFailuresBefore (older ones
