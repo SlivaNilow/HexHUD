@@ -4,7 +4,10 @@
 # what to call it and what to leave out.
 
 package-as: HexHUD
-manual-changelog: CHANGELOG-CurseForge.txt
+# the notes release.ps1 writes from CHANGELOG.md are Markdown (headings, bold, code)
+manual-changelog:
+    filename: CHANGELOG-CurseForge.txt
+    markup-type: markdown
 
 ignore:
     - .github
