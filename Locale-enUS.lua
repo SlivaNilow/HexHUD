@@ -150,6 +150,8 @@ ns.AddLocale("enUS", "English", {
   -- Bindings tab
   BINDS_ENGINE = "HexHUD panels by target",
   BINDS_ENABLE_HINT = "Enable HexHUD panels by target to edit bindings.",
+  BINDS_PANEL_ENEMY = "Own panel for enemies",
+  BINDS_PANEL_ALLY = "Own panel for allies",
   BINDS_TAB_NONE = "No Target",
   BINDS_TAB_ENEMY = "Enemy",
   BINDS_TAB_ALLY = "Ally",

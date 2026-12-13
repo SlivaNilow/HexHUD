@@ -144,6 +144,8 @@ ns.AddLocale("ruRU", "Русский", {
   -- Bindings tab
   BINDS_ENGINE = "Панели HexHUD по цели",
   BINDS_ENABLE_HINT = "Включите «Панели HexHUD по цели», чтобы менять бинды.",
+  BINDS_PANEL_ENEMY = "Своя панель для врага",
+  BINDS_PANEL_ALLY = "Своя панель для союзника",
   BINDS_TAB_NONE = "Без цели",
   BINDS_TAB_ENEMY = "Враг",
   BINDS_TAB_ALLY = "Союзник",

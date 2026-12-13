@@ -531,6 +531,12 @@ end
 local function BuildGamepadBinds(page)
   if ns.isRetail then return end
   GamepadEngineToggle(page, 0)
+  -- a target of this kind switches to its own panel; off, it gets No Target's (H63)
+  for i, choice in ipairs({ { "enemy", "BINDS_PANEL_ENEMY" }, { "friend", "BINDS_PANEL_ALLY" } }) do
+    local set = choice[1]
+    Check(page, 266 + (i - 1) * 210, 0, choice[2], function() return ns.GamepadPageSwitches(set) end,
+      function(checked) ns.SetGamepadPageSwitches(set, checked) end, nil, CustomGamepadPanelsEnabled)
+  end
   local binds = CreateFrame("Frame", nil, page)
   binds:SetPoint("TOPLEFT", 0, -38)
   binds:SetPoint("BOTTOMRIGHT")
