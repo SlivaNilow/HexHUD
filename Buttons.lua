@@ -1071,9 +1071,21 @@ local function UpdateUsable(h, slot)
   if not pcall(Try.ShowActive, h.active, slot) then
     h.active:Hide()
   end
-  -- a secret answer is not tested (H29): no flash that pass
-  local ok, attacking = pcall(Try.Attacking, slot)
-  SetAttackFlash(h, ok and not ns.AnySecret(attacking) and attacking)
+end
+
+-- The attack flash of a cell: a copied game button flashes as that button does (the game flashes its interact
+-- key, X, for auto attack and a hunter's auto shot itself, with its checked look: GamepadMainActionBarFrameMixin:
+-- RefreshAttackFlash; the hostile targeting bar its ranged key), an action slot by its own state. A secret answer is
+-- not tested (H29): no flash that pass.
+local function UpdateAttackFlash(h, slot, btn)
+  local on = btn ~= nil and btn.flashing == 1
+  if on then
+    h.active:Show()
+  elseif slot then
+    local ok, attacking = pcall(Try.Attacking, slot)
+    on = ok and not ns.AnySecret(attacking) and attacking
+  end
+  SetAttackFlash(h, on)
 end
 
 -- In the simple look the game's proc is the halo around the cell and the resource rule the fill inside it; the
@@ -1164,6 +1176,7 @@ local function ShowSlot(h, slot)
   pcall(Try.ActionCount, h.count, slot)
   UpdateCooldown(h, slot)
   UpdateUsable(h, slot)
+  UpdateAttackFlash(h, slot)
   UpdateProc(h, slot)
   return true
 end
@@ -1198,7 +1211,6 @@ end
 local function ShowCopy(h, btn, special, slot)
   h.count:SetText("")
   h.active:Hide()
-  SetAttackFlash(h, false) -- UpdateUsable lights it again for the slot the game's button shows
   SetProc(h, false)
   local src = special or btn.icon or btn.Icon
   if not (src and ns.ShownNotSecret(src) and (src:GetTexture() or (src.GetAtlas and src:GetAtlas()))) then
@@ -1217,9 +1229,11 @@ local function ShowCopy(h, btn, special, slot)
     h.icon:SetDesaturated(grey or (not ns.AnySecret(alpha) and alpha < 0.9))
   end
   h.icon:Show()
+  local slotShown
   if not special then
     local matchesOK, matches = pcall(Try.SlotShowsIcon, slot, src)
     if matchesOK and matches then
+      slotShown = slot
       UpdateUsable(h, slot)
     else
       local costOK, lacksPower = pcall(Try.ButtonLacksPower, btn)
@@ -1229,6 +1243,8 @@ local function ShowCopy(h, btn, special, slot)
       end
     end
   end
+  -- set once per redraw: special cells are redrawn every pass, and a flash turned off and on restarts its beat
+  UpdateAttackFlash(h, slotShown, btn)
   -- the cooldown, worked out as the game's button does it: by its spell (stance, possess and flyout buttons
   -- carry a spellID), else by its action slot; only failing both, read off the game's cooldown widget
   local spellID = btn.spellID
@@ -2532,6 +2548,7 @@ function ns.InitNativeGamepadSkin()
     for _, h in ipairs(row) do
       if h.actionSlot and h.icon:IsVisible() then
         UpdateUsable(h, h.actionSlot)
+        UpdateAttackFlash(h, h.actionSlot)
         UpdateProc(h, h.actionSlot)
       end
     end
