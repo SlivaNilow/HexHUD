@@ -1,2 +1,73 @@
-- Fixed "ADDON_ACTION_BLOCKED: Frame:Show()" errors from the party frames when someone joined, left or
-  went offline during combat.
+HexHUD 2.0 styles the game's own frames instead of drawing its own copies. After updating, restart the game client:
+2.0 adds files that `/reload` does not load. Settings that no longer exist are removed at login.
+
+### Gamepad panels
+
+- HexHUD panels by target (the former button engine) are switched on from the Bindings tab.
+- Layouts on the Settings tab: Grid (Single panel, Cross, Base above) and Matrix (Column, Cross, Base above,
+  Stacked sides). All but Single panel show the base, LT, RT and LT+RT layers at once.
+- Custom layout editor with guides and undo (hold Shift to move without snapping), saved as named profiles.
+- Panel appearance: border color (class color too), hide panel labels, gamepad bar scale.
+- **Own panel for enemies** and **Own panel for allies** check boxes on the Bindings tab, off by default: without
+  them every target uses the No Target panel. Your Enemy and Ally actions are kept for when you turn them on.
+- In stealth or a form one layer of every set plays the game's stance bar, as the game's own bar does; the layer
+  follows the game's stance bar setting in the gamepad options. Pick a form on the Bindings tab to edit its actions.
+- With HexHUD panels on, the mouse works on every cell, in combat too: click to use, drag an action off (hold
+  Shift while action bars are locked), drop spells and items on a cell; tooltips and a hover highlight.
+- While a game window is open (bags, spellbook), the cells show your target's panel, and what you drop on them
+  lands there.
+- The layout stays in place while LB / RB hold the game's targeting bar and while looting.
+- Auto attack and auto shot flash red on their cells, like the game's buttons.
+- A cell's rim shows the time left on the buff or debuff from its spell.
+- No countdown numbers on the cells.
+- HexHUD keeps its own actions on action bar 8 (slots 169-180); actions in slots 145-168 from earlier versions
+  move there by themselves.
+
+### Glow (new tab)
+
+- Animated glows on the cells, with a choice of look: Retail, Sparks or Simple.
+- Glow rules: light up an action when combo points, mana, rage, energy, focus, Holy Power or Soul Shards reach
+  a threshold (Glow → My Rules, or `/hexhud glow`).
+- **Hide tracker** makes the game's cooldown tracker invisible; it stays on for the aura outlines (also
+  `/hexhud cdm on`).
+
+### Frames and minimap
+
+- The player, target, focus, pet, target of target, party and boss frames are the game's own in the HexHUD look.
+  Move them, the player cast bar and the minimap in the game's Edit Mode; boss frames can be previewed there.
+- Target and focus cast bars in the HexHUD look; the target's sits right under its power bar.
+- Target auras follow the game's "Buffs on top" setting.
+- The minimap is the game's own in a hexagon, with HexHUD's coordinates, XP ring and add-on tray. It no longer
+  sits in the middle of the HUD: the top, middle and bottom layouts follow where you put it.
+- `/hexhud unlock` now moves only the gamepad HUD and the LB+LT / RB+RT buttons, with HexHUD panels on.
+
+### Nameplates (new)
+
+- HexHUD look for the game's nameplates (Appearance → Nameplates): beveled health bar, current target marker,
+  the game's quest icon for quest mobs, and a cast bar right under the health bar with an outline when the cast
+  is aimed at you.
+
+### Consumables
+
+- The HexHUD consumables strip is gone. Choose one of the game's action bars on the PC Bars tab
+  (`/hexhud bars`) and click the refresh icon beside it to fill its free slots with food, drinks, potions,
+  elixirs and flasks (bandages and scrolls when turned on).
+
+### Keyboard and mouse
+
+- New PC Bars tab: page rules for the game's action bars by target, mouseover or modifier keys while the
+  Gamepad UI is off.
+
+### Other
+
+- Optional HexHUD look for the Esc menu, micro menu and bags, and hexagonal cooldown tracker icons
+  (Appearance → Interface).
+- Settings tabs are now Appearance, Visibility, Settings, Bindings, PC Bars and Glow.
+- New commands: `/hexhud bars`, `/hexhud glow`, `/hexhud cdm`, `/hexhud tot`, `/hexhud info`.
+- An error in one of HexHUD's hooks on a game frame now turns that hook off instead of repeating; `/hexhud dump`
+  lists it.
+- Less work every frame.
+- Controller glyphs follow the connected controller: the glyph choice (`/hexhud glyphs`, `/hexhud icons`) is
+  removed, and a choice made in 1.x is reset.
+- Removed: the settings reset (`/hexhud reset`), `/hexhud minimap`, `/hexhud layersreset`, `/hexhud gamepadbar`,
+  `/hexhud frames` and `/hexhud gamecast`.
