@@ -2278,9 +2278,12 @@ local function Follow(elapsed)
   -- While a form is up the game's stance bar can be the native active bar: the engine plays it too (Engine.lua).
   local engineBar = type(layer) == "number" or (bar ~= nil and bar == (pu.actionBars and pu.actionBars.stanceBar))
   local view = not preview and engineBar and ns.EngineView() or nil
+  -- A window has the keys: the panel shows the target's panel all the same, the single one too (Q34), with the
+  -- active form, as the cells' mouse acts on it (Engine.lua CELL).
+  local yielded = not preview and engineBar and not view and ns.EngineYielding()
   -- only the live view: the preview shows the page itself
-  local formLayer = view and ns.EngineFormLayer() or nil
-  local shownView = view or (settingsPreview and ns.EnginePreviewView())
+  local formLayer = (view or yielded) and ns.EngineFormLayer() or nil
+  local shownView = view or ((settingsPreview or yielded) and ns.EnginePreviewView()) or nil
   if shownView and topBar then bar = topBar end
   -- A window can temporarily own the keys even though the player is still
   -- using the same normal action bar. Keep the selected artwork in place.
@@ -2319,7 +2322,7 @@ local function Follow(elapsed)
     end
   else
     for i, h in ipairs(hexes) do
-      local btn = not preview and not view and GameButton(bar, h.info)
+      local btn = not preview and not shownView and GameButton(bar, h.info)
       local state = btn and btn.GetButtonState and btn:GetButtonState()
       -- a secret button state of the game's button is not compared (H29): the hex keeps its look that pass (H50)
       if not ns.AnySecret(state) then

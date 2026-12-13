@@ -303,7 +303,19 @@ local UPDATE = [[
     end
     self:SetAttribute("l2", nil)
     self:SetAttribute("r2", nil)
-    for i = 1, 8 do self:GetFrameRef("action" .. i):EnableMouse(false) end
+    -- A window has the keys (yield): the single panel still shows the target's panel, its base layer, as the full
+    -- layouts do, and its cells take the mouse on it (Q34). Else the mouse goes to the game.
+    local shown = self:GetAttribute("enabled") and mode ~= "game" and not gameBar
+    local key = (self:GetAttribute("use-" .. mode) or mode) .. "-base"
+    local form = (tonumber(self:GetAttribute("state-form")) or 0) > 0 and self:GetAttribute("form-layer") == "base"
+    for i = 1, 8 do
+      local proxy = self:GetFrameRef("action" .. i)
+      if shown then
+        self:RunAttribute("cell", "action" .. i, key, i, form, proxy:GetAttribute("mouse-ready") == true)
+      else
+        proxy:EnableMouse(false)
+      end
+    end
     self:SetAttribute("view", nil)
     return
   end
@@ -731,6 +743,12 @@ function ns.EnginePreviewView()
   local mode = header:GetAttribute("state-mode") or "none"
   if mode == "game" then mode = "none" end
   return (header:GetAttribute("use-" .. mode) or mode) .. "-base"
+end
+
+-- a window has the gamepad's keys (Sync), or Sync stopped and gave them to the game: the panels show the target's
+-- panel all the same (EnginePreviewView, Q34)
+function ns.EngineYielding()
+  return header ~= nil and header:GetAttribute("enabled") == true and yielding == true
 end
 
 function ns.EngineSlot(key, index)
