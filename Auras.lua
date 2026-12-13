@@ -1,5 +1,6 @@
 -- The target's extras that Blizzard's target frame had (its children went transparent with it):
---   * auras: small hexagons under the target's power bar, from the portrait inwards. Debuffs
+--   * auras: small hexagons under the target's power bar, from the portrait inwards; above its health bar when
+--     the game's Edit Mode setting "Buffs on top" of the target frame is on (H55). Debuffs
 --     first, colored by type (magic blue, curse purple, disease brown, poison green), then buffs.
 --     Mouse-over shows the tooltip; the icons do not take clicks.
 --   * target info: the mouse-over tooltip's text beside the target portrait.
@@ -130,12 +131,36 @@ local function InitTargetAuras()
   local icons = {}
   local step = A.size + A.gap
   local columns = math.max(1, math.floor((L.power.w + A.gap) / step))
-  for i = 1, columns * A.rows do
-    icons[i] = CreateIcon(f, A.size)
-    local column = (i - 1) % columns
-    local row = math.floor((i - 1) / columns)
-    icons[i]:SetPoint("TOPRIGHT", target.power, "BOTTOMRIGHT", -column * step, -3 - row * step)
+  for i = 1, columns * A.rows do icons[i] = CreateIcon(f, A.size) end
+
+  -- The rows' side follows the game's target frame (H55): its Edit Mode setting "Buffs on top"
+  -- (TargetFrame.buffsOnTop, on in the Gamepad preset) puts them above the health bar, above the combo points'
+  -- row where the class has one (Units.lua); else under the power bar. The first row is the one next to the bars.
+  local onTop
+  local function Place()
+    local top = TargetFrame and TargetFrame.buffsOnTop == true or false
+    if top == onTop then return end
+    onTop = top
+    local lift = 3 + (target.comboRowHeight or 0)
+    for i, icon in ipairs(icons) do
+      local column, row = (i - 1) % columns, math.floor((i - 1) / columns)
+      icon:ClearAllPoints()
+      if top then
+        icon:SetPoint("BOTTOMRIGHT", target.health, "TOPRIGHT", -L.health.topInset - column * step, lift + row * step)
+      else
+        icon:SetPoint("TOPRIGHT", target.power, "BOTTOMRIGHT", -column * step, -3 - row * step)
+      end
+    end
   end
+  Place()
+  -- the setting changed in Edit Mode or a layout applied: a post-hook that only moves HexHUD's own icons, through
+  -- ns.Guard (Core.lua, H29); the layouts' event as well, in the next frame, after the game has applied them
+  local placeHook = ns.Guard("target auras side", Place)
+  if TargetFrame and type(TargetFrame.UpdateSystemSettingBuffsOnTop) == "function" then
+    hooksecurefunc(TargetFrame, "UpdateSystemSettingBuffsOnTop", placeHook)
+  end
+  ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, placeHook) end)
+  ns.On("PLAYER_ENTERING_WORLD", placeHook)
 
   local filters = { all = { "HARMFUL", "HELPFUL" }, debuffs = { "HARMFUL" }, mine = { "HARMFUL|PLAYER" } }
 

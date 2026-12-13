@@ -154,10 +154,10 @@ ns.defaults = {
   unitPlacement = "top", -- top, middle (beside the minimap), or bottom
   gamepadLayoutCopies = {}, -- native Edit Mode copies and their HexHUD button layout
   pet = true,           -- small pet portrait above the player (Blizzard's pet frame hides with the player frame)
-  comboPoints = true,   -- combo points under the target's power bar
+  comboPoints = true,   -- combo points above the target's health bar
   targetCast = true,    -- HexHUD look for the game's target, focus and boss cast bars (CastBar.lua, with units on);
                         -- the nameplate's cast bar goes with plateSkin (PlateSkin.lua)
-  targetAuras = true,   -- the target's debuffs and buffs in a row above its name
+  targetAuras = true,   -- the target's debuffs and buffs below its power bar, or above with "Buffs on top" (H55)
   targetAuraFilter = "all",
   targetInfo = true,    -- the target's tooltip text (level, class, guild, quests) under its portrait
   targetInfoScale = 1,  -- text size of that panel

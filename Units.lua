@@ -593,7 +593,7 @@ local function UpdateIndicators(f)
 end
 
 -- ---------- combo points ----------
--- Small hexes just below the outer end of the target's power bar, lit per combo point on the target.
+-- Small hexes centred above the target's health bar, lit per combo point on the target.
 -- Shown only while there are combo points (Blizzard put them on its target portrait).
 local function ComboPoints()
   local ok, n = pcall(function()
@@ -620,6 +620,10 @@ local function CreateComboPips()
     p.border = ns.Tex(p, "OVERLAY", ns.HexBorder(size), size, size, 0.36, 0.39, 0.48, 1)
     pips[i] = p
   end
+  -- the height of this row above the health bar, kept free by the target's auras when they are above it (Auras.lua,
+  -- H55): for the classes with combo points only, so the auras keep their place when the first point appears
+  local _, class = UnitClass("player")
+  if class == "ROGUE" or class == "DRUID" then target.comboRowHeight = 3 + size end
   local function Update()
     local n = UnitExists("target") and ComboPoints() or 0
     f:SetShown(n > 0)

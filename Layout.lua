@@ -12,7 +12,8 @@ local L = {
   clusterX = 190,
   clusterY = -6,
   mapControls = { size = 25 },
-  -- Aura rows below the power bar, running inward from its portrait edge.
+  -- Aura rows below the power bar (above the health bar with the game's "Buffs on top", Auras.lua), running inward
+  -- from its portrait edge.
   auras = { size = 24, gap = 3, rows = 2 },
   -- health and power form one block; these numbers match the hp_* / pw_* textures
   bars = { inner = 114, top = 94, mid = 66, bottom = 57, tipY = 80, gap = 2 },
@@ -190,6 +191,9 @@ end
 local hw, hh, hx, hy = ShapeBox(L.bars.top, L.bars.mid)
 local pw, ph, px, py = ShapeBox(L.bars.mid, L.bars.bottom)
 L.health = { w = hw, h = hh, x = hx, y = hy }
+-- How far the health bar's top corner on the portrait side sits inside its box (the portrait's slope): the target's
+-- auras above the bar line up with that corner, as those below the power bar do with its bottom corner (H55).
+L.health.topInset = math.max(0, math.abs(L.bars.mid - L.portrait.y) - math.abs(L.bars.top - L.portrait.y)) / S3
 L.power = { w = pw, h = ph, x = px, y = py }
 
 -- Both sides of this strip have the same slope. Shift the crop up and along
