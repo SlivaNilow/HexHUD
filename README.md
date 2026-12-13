@@ -65,6 +65,8 @@ moved.
 Install, log in, done. `/hexhud` opens the settings window. To move things (with HexHUD gamepad panels on):
 `/hexhud unlock`, drag, then `/hexhud lock` (or A / B on the gamepad). `/hexhud help` lists every command.
 
+Choose Game language, English or Русский using **Language** next to the HexHUD title, then reload the UI.
+
 | Command | What it does |
 |---|---|
 | `/hexhud` | settings window |
@@ -156,6 +158,9 @@ HexPad забирал себе кнопки геймпада и прятал ф�
 
 Поставить, зайти, всё. `/hexhud` — окно настроек. Двигать (при включённых панелях HexHUD): `/hexhud unlock`,
 перетащить, `/hexhud lock` (или A / B на геймпаде). `/hexhud help` — все команды (таблица выше).
+
+В шапке окна рядом с названием HexHUD выберите язык аддона: «Как в игре», English или Русский. Перезагрузите
+интерфейс, чтобы применить изменение.
 
 ## Бинды
 
