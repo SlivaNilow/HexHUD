@@ -89,6 +89,9 @@
 --     (H49). Where "hidden" would make a part blink or go, it keeps the last readable state (hover) or counts as
 --     shown (native fades, tracker windows, aura outlines; a window that may be open keeps the gamepad's keys) (H50)
 --   * the game's layout called from addon code writes fields that the game reads later with secret values
+--   * an action slot changed by addon code (PlaceAction, PickupAction): ACTIONBAR_SLOT_CHANGED is a synchronous
+--     event, so what the game's gamepad bar writes then stays HexHUD's; a HUD cell lets the game do it (secure
+--     buttons, Buttons.lua, H57); the bindings window and the consumables button still do it themselves (H58)
 --   * the cause is in HexHUDDB.gamepadFailures (Config.lua): the bottom of the saved stack
 --
 -- Work each frame and on frequent events (H11):

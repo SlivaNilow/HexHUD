@@ -1337,53 +1337,82 @@ end
 -- single one) and in the single one while the game has the keys (a window open, the bags too). Below lie the game's
 -- gamepad buttons, invisible, of the game's own page (the one with no target) and only under some cells; past them
 -- the game takes a drop for one on the world and offers to destroy the item. So while something is on the cursor,
--- out of combat, each cell on screen takes the drop or click itself: into the slot it shows, the target's panel or
--- the game's bar it copies. What the slot held goes onto the cursor, as on the game's buttons; a key that does a
--- game action takes nothing.
-local PlaceOnSlot = _G.PlaceAction or (C_ActionBar and C_ActionBar.PutActionInSlot)
+-- out of combat, each cell on screen has a secure button of HexHUD's over it, set to the slot the cell shows (the
+-- target's panel, or the game's bar it copies), and the game itself puts the cursor there: a click through the
+-- template's UseAction, a drop through the secure wrap's "action" pickup. Not HexHUD's own PlaceAction: its
+-- ACTIONBAR_SLOT_CHANGED is a synchronous event, run inside HexHUD's call, and what the game's gamepad bar writes
+-- then stays HexHUD's (tainted) and later blocks its interact target (H29). What the slot held goes onto the cursor,
+-- as on the game's buttons; a key that does a game action takes nothing. The buttons belong to UIParent and are put
+-- over their cells as they turn on: anchored to a cell, a protected frame would forbid moving the cell in combat.
+local DROP_WRAP = [[
+  local slot = self:GetAttribute("action")
+  if kind and slot then return "action", slot end
+  return false
+]]
+local dropHeader, dropsOn
 
-local function DropOnCell(self)
-  if InCombatLockdown() or not GetCursorInfo() or not PlaceOnSlot then return end
-  local h = self.cell
-  local slot = h.eslot or (h.btn and h.key ~= "special" and ButtonSlot(h.btn))
-  if not slot then return end
-  ns.EngineOwnSlotChanging(slot)
-  pcall(PlaceOnSlot, slot)
-  ns.EngineOwnSlotChanged(slot)
+-- after the game has placed it: HexHUD's own entry for a pool slot remembers what the slot holds now (Engine.lua)
+local function AfterDrop(self)
+  local slot = self:GetAttribute("action")
+  if slot then ns.EngineOwnSlotChanged(slot) end
 end
 
--- an own button over the cell, its mouse off until something is on the cursor; above Engine.lua's secure buttons
--- (level 30), which take no drop
 local function AddDropTarget(h)
-  local drop = CreateFrame("Button", nil, h)
-  drop.cell = h
-  drop:SetAllPoints()
-  drop:SetFrameLevel(math.max(h:GetFrameLevel(), 30) + 10)
+  if InCombatLockdown() or not SecureHandlerWrapScript then return end
+  if not dropHeader then dropHeader = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate") end
+  local drop = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+  drop:SetFrameStrata("MEDIUM")
+  drop:SetFrameLevel(40) -- above Engine.lua's secure buttons (30), which take no drop
   drop:EnableMouse(false)
-  drop:RegisterForClicks("LeftButtonUp")
-  drop:SetScript("OnClick", DropOnCell)
-  drop:SetScript("OnReceiveDrag", DropOnCell)
+  drop:RegisterForClicks("LeftButtonDown", "LeftButtonUp") -- the template acts on one, as the game's setting says
+  SecureHandlerWrapScript(drop, "OnReceiveDrag", dropHeader, DROP_WRAP)
+  drop:HookScript("OnClick", AfterDrop)
+  drop:HookScript("OnReceiveDrag", AfterDrop)
   h.drop = drop
 end
 
-local function SetDrops(buttons, on)
-  for i = 1, #buttons do
-    local drop = buttons[i].drop
-    if drop and drop:IsMouseEnabled() ~= on then drop:EnableMouse(on) end
+-- Out of combat only. On: the slot the cell shows (none on a game action's key: the drop stays on the cursor) and
+-- the button over the cell, in UIParent's scale; a secret place or size keeps the last (H29).
+local function SetDrop(h, on)
+  local drop = h.drop
+  if not drop then return end
+  local slot = on and (h.eslot or (h.btn and h.key ~= "special" and ButtonSlot(h.btn))) or nil
+  if drop:GetAttribute("action") ~= slot then
+    drop:SetAttribute("type", slot and "action" or nil)
+    drop:SetAttribute("action", slot)
   end
+  if on then
+    local x, y = h:GetCenter()
+    local width, height = h:GetSize()
+    local own, screen = h:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    if x and y and not ns.AnySecret(x, y, width, height, own, screen) and screen > 0 then
+      local k = own / screen
+      drop:ClearAllPoints()
+      drop:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * k, y * k)
+      drop:SetSize(width * k, height * k)
+    end
+  end
+  if drop:IsMouseEnabled() ~= on then drop:EnableMouse(on) end
 end
 
--- the cells' mouse changes only out of combat: off as it begins (PLAYER_REGEN_DISABLED comes before the lockdown)
+local function SetDrops(buttons, on)
+  for i = 1, #buttons do SetDrop(buttons[i], on) end
+end
+
+-- off as combat begins (PLAYER_REGEN_DISABLED comes before the lockdown)
 local function DropsOff()
+  dropsOn = nil
   SetDrops(hexes, false)
   for _, row in pairs(fullRows) do SetDrops(row, false) end
 end
 
--- on the cursor's changes, the panel shown or hidden, single or full; an error turns the drops off (ns.Guard)
+-- on the cursor's changes, the panel shown or hidden, single or full, and each redraw while they are on (Follow);
+-- an error turns them off (ns.Guard)
 local UpdateDrops = ns.Guard("cell drops", function()
   if InCombatLockdown() then return end
   local shown = GetCursorInfo() ~= nil and ns.EnginePanelVisible or false
   local full = shown and ns.EngineFullPanelVisible or false
+  dropsOn = shown or nil
   SetDrops(hexes, shown and not full)
   for _, row in pairs(fullRows) do SetDrops(row, full) end
 end, DropsOff)
@@ -2340,6 +2369,7 @@ local function Follow(elapsed)
   if full then
     ShowFullRows(fullView, topBar, activeLayer or (preview and "base"), formLayer, targeting and bar, layer)
     pageLabel:SetText("")
+    if dropsOn then UpdateDrops() end
     return
   end
   if shownView then
@@ -2347,6 +2377,7 @@ local function Follow(elapsed)
   else
     CopyBarRow(hexes, bar, layer)
   end
+  if dropsOn then UpdateDrops() end
 
   -- the game's page (LB + D-pad), shown when it is not page 1 or while the game's page tracker is open
   local tracker = pu.PageTracker
